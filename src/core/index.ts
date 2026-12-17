@@ -11,6 +11,7 @@ export {
 } from './error-handler';
 export * from './devtools';
 export * from './scope';
+export * from './security';
 import { sanitizeHTML, validateSelector, isSafeURL, sanitizeStyleValue } from './security';
 
 export interface OneKitConfig {
