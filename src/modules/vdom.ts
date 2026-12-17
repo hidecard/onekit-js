@@ -1,7 +1,8 @@
 /* OneKit style: predictable DOM ownership, keyed updates, explicit prop diffing, and small renderer primitives. */
 
 import { isSafeURL, sanitizeStyleValue } from '../core/security';
-import { activate, ComponentInstance, destroy, updateComponentProps } from './component';
+import type { ComponentInstance } from './component';
+import { getComponentHost } from './component-host';
 
 export interface VNodeProps {
   [key: string]: unknown;
@@ -142,7 +143,7 @@ export function render(vnode: VNode | string): RenderNode {
     const childNode = render(child);
     element.appendChild(childNode);
     if (childNode.nodeType === Node.ELEMENT_NODE && (childNode as VElement)._componentInstance) {
-      activate((childNode as VElement)._componentInstance!);
+      getComponentHost().activate((childNode as VElement)._componentInstance!);
     }
   });
   (element as VElement)._vnode = vnode;
@@ -153,7 +154,7 @@ function patchNode(parent: Node, domNode: Node | null, next: VNode | string, pre
   if (previous === undefined || domNode === null) {
     const created = render(next);
     parent.appendChild(created);
-    if (created.nodeType === Node.ELEMENT_NODE && (created as VElement)._componentInstance) activate((created as VElement)._componentInstance!);
+    if (created.nodeType === Node.ELEMENT_NODE && (created as VElement)._componentInstance) getComponentHost().activate((created as VElement)._componentInstance!);
     return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.lastChild : created;
   }
   if (typeof next === 'string' && typeof previous === 'string') {
@@ -167,7 +168,7 @@ function patchNode(parent: Node, domNode: Node | null, next: VNode | string, pre
       const element = domNode as VElement;
         if (isStatefulComponent(next.tag as Function) && element._componentInstance) {
           const instance = element._componentInstance;
-          const current = updateComponentProps(instance, next.props);
+          const current = getComponentHost().updateComponentProps(instance, next.props);
           const currentElement = current?.nodeType === Node.ELEMENT_NODE ? current as Element : element;
           setProp(currentElement, 'ref', next.props.ref, previous.props.ref);
           if (current) {
@@ -192,7 +193,7 @@ function patchNode(parent: Node, domNode: Node | null, next: VNode | string, pre
       const previousElement = domNode as VElement;
       if (previousIsComponent && previousElement._componentInstance) {
         setProp(previousElement, 'ref', undefined, previous.props.ref);
-        destroy(previousElement._componentInstance);
+        getComponentHost().destroy(previousElement._componentInstance);
       } else {
         const renderedPrevious = previousIsComponent ? previousElement._componentVNode : undefined;
         cleanupVNode(renderedPrevious ?? previous, domNode);
@@ -201,7 +202,7 @@ function patchNode(parent: Node, domNode: Node | null, next: VNode | string, pre
     const created = nextIsComponent ? renderComponent(next as VNode) : render(next);
     if (domNode.parentNode === parent) parent.replaceChild(created, domNode);
     else parent.insertBefore(created, nextSibling);
-    if (created.nodeType === Node.ELEMENT_NODE && (created as VElement)._componentInstance) activate((created as VElement)._componentInstance!);
+    if (created.nodeType === Node.ELEMENT_NODE && (created as VElement)._componentInstance) getComponentHost().activate((created as VElement)._componentInstance!);
     return created;
   }
   if (typeof next === 'string' || typeof previous === 'string') {
@@ -297,7 +298,7 @@ function patchChildren(parent: Node, nextChildren: (VNode | string)[], previousC
     const created = render(nextChild);
     if (anchor && anchor.parentNode !== parent) anchor = null;
     parent.insertBefore(created, anchor);
-    if (created.nodeType === Node.ELEMENT_NODE && (created as VElement)._componentInstance) activate((created as VElement)._componentInstance!);
+    if (created.nodeType === Node.ELEMENT_NODE && (created as VElement)._componentInstance) getComponentHost().activate((created as VElement)._componentInstance!);
     anchor = created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.firstChild : created.nextSibling;
   });
 
@@ -307,7 +308,7 @@ function patchChildren(parent: Node, nextChildren: (VNode | string)[], previousC
       if (element?._componentInstance) {
         const previousRef = typeof entry.vnode === 'string' ? undefined : entry.vnode.props.ref;
         setProp(element, 'ref', undefined, previousRef);
-        destroy(element._componentInstance);
+        getComponentHost().destroy(element._componentInstance);
       } else cleanupVNode(entry.vnode, entry.node);
       if (entry.node.parentNode === parent) parent.removeChild(entry.node);
     }

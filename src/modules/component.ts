@@ -8,6 +8,7 @@ import { emitDevToolsEvent, getDevToolsTargetId, registerDevToolsInspector } fro
 import { createErrorBoundary } from '../core/error-handler';
 import type { VNode } from './vdom';
 import { render as renderVNode } from './vdom';
+import { registerComponentHost } from './component-host';
 
 export interface ComponentProps {
   [key: string]: unknown;
@@ -660,3 +661,6 @@ export function setupComponent(instance: ComponentInstance, setupFn: (props: Com
     currentInstance = prevInstance;
   }
 }
+
+// Register with the vdom renderer host (breaks the component <-> vdom cycle).
+registerComponentHost({ activate, destroy, updateComponentProps });
