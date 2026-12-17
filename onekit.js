@@ -2,8 +2,9 @@
  * OneKit - A lightweight, modern JavaScript library for DOM manipulation,
  * animations, reactive state, and API integration.
  *
- * Version: 2.0.5
+ * Version: 2.2.0
  * Author: OneKit Team
+
  */
 
 (function(global) {
@@ -36,6 +37,194 @@
     };
   }
 
+  // ==================== SECURITY UTILITIES ====================
+  
+  // Security configuration
+  const SecurityConfig = {
+    // Allowed HTML tags (whitelist approach)
+    ALLOWED_TAGS: ['div', 'span', 'p', 'a', 'img', 'strong', 'em', 'ul', 'ol', 'li', 
+                   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'hr', 'blockquote', 
+                   'code', 'pre', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'button', 'input', 'form', 'label'],
+    
+    // Allowed attributes per tag
+    ALLOWED_ATTRIBUTES: {
+      'a': ['href', 'title', 'target', 'rel'],
+      'img': ['src', 'alt', 'title', 'width', 'height'],
+      'input': ['type', 'name', 'value', 'placeholder', 'required', 'disabled', 'readonly'],
+      'button': ['type', 'disabled', 'class', 'id'],
+      '*': ['class', 'id', 'data-*', 'style']
+    },
+    
+    // Dangerous patterns to detect
+    DANGEROUS_PATTERNS: [
+      /javascript:/gi,
+      /on\w+\s*=/gi,
+      /<script/gi,
+      /<\/script>/gi,
+      /<iframe/gi,
+      /<object/gi,
+      /<embed/gi,
+      /expression\s*\(/gi,
+      /vbscript:/gi,
+      /data:text\/html/gi
+    ],
+    
+    // Enable security features by default
+    ENABLE_SANITIZATION: true,
+    ENABLE_VALIDATION: true
+  };
+
+  // Enhanced HTML sanitization
+  function sanitizeHTML(html) {
+    if (typeof html !== 'string' || !SecurityConfig.ENABLE_SANITIZATION) {
+      return html;
+    }
+
+    // Check for dangerous patterns first
+    for (const pattern of SecurityConfig.DANGEROUS_PATTERNS) {
+      if (pattern.test(html)) {
+        console.warn('OneKit Security: Dangerous pattern detected and removed');
+        html = html.replace(pattern, '');
+      }
+    }
+
+    // Create a temporary container
+    const temp = document.createElement('div');
+    temp.innerHTML = html;
+
+    // Remove dangerous tags
+    const dangerousTags = temp.querySelectorAll('script, iframe, object, embed, link, meta, style');
+    dangerousTags.forEach(el => el.remove());
+
+    // Sanitize all elements
+    const allElements = temp.querySelectorAll('*');
+    allElements.forEach(el => {
+      // Remove dangerous attributes
+      const attrs = Array.from(el.attributes);
+      attrs.forEach(attr => {
+        const attrName = attr.name.toLowerCase();
+        
+        // Remove event handlers
+        if (attrName.startsWith('on')) {
+          el.removeAttribute(attrName);
+          return;
+        }
+
+        // Remove javascript: protocol
+        if (attr.value && attr.value.toLowerCase().startsWith('javascript:')) {
+          el.removeAttribute(attrName);
+          return;
+        }
+
+        // Check if attribute is allowed
+        const tagName = el.tagName.toLowerCase();
+        const allowedAttrs = SecurityConfig.ALLOWED_ATTRIBUTES[tagName] || SecurityConfig.ALLOWED_ATTRIBUTES['*'];
+        
+        const isAllowed = allowedAttrs.some(allowed => {
+          if (allowed.endsWith('*')) {
+            return attrName.startsWith(allowed.slice(0, -1));
+          }
+          return attrName === allowed;
+        });
+
+        if (!isAllowed) {
+          el.removeAttribute(attrName);
+        }
+      });
+    });
+
+    return temp.innerHTML;
+  }
+
+  // Validate CSS selector to prevent injection
+  function validateSelector(selector) {
+    if (typeof selector !== 'string' || !SecurityConfig.ENABLE_VALIDATION) {
+      return true;
+    }
+
+    // Dangerous patterns in selectors
+    const dangerous = [
+      /<script/gi,
+      /javascript:/gi,
+      /on\w+\s*=/gi,
+      /expression\s*\(/gi
+    ];
+
+    for (const pattern of dangerous) {
+      if (pattern.test(selector)) {
+        console.error('OneKit Security: Invalid selector detected');
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  // Sanitize URL to prevent XSS
+  function sanitizeURL(url) {
+    if (typeof url !== 'string') {
+      return '';
+    }
+
+    // Remove dangerous protocols
+    const dangerousProtocols = ['javascript:', 'data:', 'vbscript:'];
+    const lowerUrl = url.toLowerCase().trim();
+
+    for (const protocol of dangerousProtocols) {
+      if (lowerUrl.startsWith(protocol)) {
+        console.warn('OneKit Security: Dangerous URL protocol blocked');
+        return '#';
+      }
+    }
+
+    return url;
+  }
+
+  // Deep clone with prototype pollution protection
+  function deepCloneSafe(obj) {
+    if (obj === null || typeof obj !== 'object') {
+      return obj;
+    }
+
+    // Prevent prototype pollution
+    if (obj.constructor !== Object && obj.constructor !== Array) {
+      return obj;
+    }
+
+    const clone = Array.isArray(obj) ? [] : {};
+
+    for (const key in obj) {
+      // Skip prototype properties
+      if (!obj.hasOwnProperty(key)) {
+        continue;
+      }
+
+      // Prevent __proto__ and constructor pollution
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        continue;
+      }
+
+      clone[key] = typeof obj[key] === 'object' ? deepCloneSafe(obj[key]) : obj[key];
+    }
+
+    return clone;
+  }
+
+  // Validate storage key to prevent prototype pollution
+  function validateStorageKey(key) {
+    if (typeof key !== 'string' || key.length === 0 || key.length > 100) {
+      return false;
+    }
+
+    // Prevent prototype pollution
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      console.error('OneKit Security: Invalid storage key (prototype pollution attempt blocked)');
+      return false;
+    }
+
+    return true;
+  }
+
   // Core OneKit function
   function ok(selector) {
     return new OneKit(selector);
@@ -66,30 +255,29 @@
 
       // Handle HTML strings
       if (typeof selector === 'string') {
+        // Validate selector for security
+        if (!validateSelector(selector)) {
+          console.error('OneKit: Invalid selector - potential security risk');
+          return this;
+        }
+
         if (selector.charAt(0) === '<' && selector.charAt(selector.length - 1) === '>') {
+          // Sanitize HTML before inserting
+          const sanitized = sanitizeHTML(selector);
           const div = document.createElement('div');
-          div.innerHTML = selector;
+          div.innerHTML = sanitized;
           for (let i = 0; i < div.childNodes.length; i++) {
             this.elements.push(div.childNodes[i]);
           }
           return this;
         }
 
-        // Handle CSS selectors with caching
-        const cacheKey = `selector:${selector}`;
-        let elements = OneKit._cache && OneKit._cache.get(cacheKey);
-        
-        if (!elements) {
-          elements = document.querySelectorAll(selector);
-          if (OneKit._cache) {
-            OneKit._cache.set(cacheKey, elements);
-          }
-        }
-        
-        for (let i = 0; i < elements.length; i++) {
-          this.elements.push(elements[i]);
-        }
-        return this;
+      // Handle CSS selectors
+      const elements = document.querySelectorAll(selector);
+      for (let i = 0; i < elements.length; i++) {
+        this.elements.push(elements[i]);
+      }
+      return this;
       }
 
       // Handle arrays or OneKit objects
@@ -188,13 +376,14 @@
       });
     }
 
-    // Get or set HTML content
+    // Get or set HTML content (with security sanitization)
     html(content) {
       if (content === undefined) {
         return this.elements.length > 0 ? this.elements[0].innerHTML : null;
       }
       return this.each(function() {
-        this.innerHTML = content;
+        // Sanitize HTML content to prevent XSS
+        this.innerHTML = sanitizeHTML(content);
       });
     }
 
@@ -323,11 +512,13 @@
       return new OneKit(elements);
     }
 
-    // Append elements
+    // Append elements (with security sanitization)
     append(content) {
       return this.each(function() {
         if (typeof content === 'string') {
-          this.insertAdjacentHTML('beforeend', content);
+          // Sanitize HTML before inserting
+          const sanitized = sanitizeHTML(content);
+          this.insertAdjacentHTML('beforeend', sanitized);
         } else if (content.nodeType) {
           this.appendChild(content);
         } else if (content.elements) {
@@ -338,11 +529,13 @@
       });
     }
 
-    // Prepend elements
+    // Prepend elements (with security sanitization)
     prepend(content) {
       return this.each(function() {
         if (typeof content === 'string') {
-          this.insertAdjacentHTML('afterbegin', content);
+          // Sanitize HTML before inserting
+          const sanitized = sanitizeHTML(content);
+          this.insertAdjacentHTML('afterbegin', sanitized);
         } else if (content.nodeType) {
           this.insertBefore(content, this.firstChild);
         } else if (content.elements) {
@@ -418,11 +611,11 @@
           const start = performance.now();
           
           function animate(time) {
-            const timeFraction = (time - start) / duration;
+            let timeFraction = (time - start) / duration;
             if (timeFraction > 1) timeFraction = 1;
-            
+
             element.style.opacity = timeFraction;
-            
+
             if (timeFraction < 1) {
               requestAnimationFrame(animate);
             } else {
@@ -447,11 +640,11 @@
           const start = performance.now();
           
           function animate(time) {
-            const timeFraction = (time - start) / duration;
+            let timeFraction = (time - start) / duration;
             if (timeFraction > 1) timeFraction = 1;
-            
+
             element.style.opacity = startOpacity * (1 - timeFraction);
-            
+
             if (timeFraction < 1) {
               requestAnimationFrame(animate);
             } else {
@@ -833,28 +1026,13 @@
       });
     }
 
-    // Sanitize HTML string before insertion
+    // Sanitize HTML string before insertion (enhanced security)
     clean(dirtyHtml) {
-      const div = document.createElement('div');
-      div.innerHTML = dirtyHtml;
-      
-      // Remove script tags
-      const scripts = div.querySelectorAll('script');
-      scripts.forEach(script => script.remove());
-      
-      // Remove elements with on* attributes
-      const allElements = div.querySelectorAll('*');
-      allElements.forEach(el => {
-        const attributes = el.attributes;
-        for (let i = attributes.length - 1; i >= 0; i--) {
-          const attrName = attributes[i].name;
-          if (attrName.startsWith('on')) {
-            el.removeAttribute(attrName);
-          }
-        }
-      });
-      
-      return div.innerHTML;
+      if (typeof dirtyHtml !== 'string') {
+        return '';
+      }
+      // Use the enhanced sanitizeHTML function
+      return sanitizeHTML(dirtyHtml);
     }
 
     // Debug: log element to console
@@ -1130,7 +1308,9 @@
           }
           
           if (html) {
-            const newElement = ok(html).first().elements[0];
+            // Sanitize HTML before rendering
+            const sanitized = sanitizeHTML(html);
+            const newElement = ok(sanitized).first().elements[0];
             this.element.innerHTML = newElement.innerHTML;
             
             // Re-attach event listeners after update
@@ -1168,10 +1348,14 @@
         html = html.replace(/<slot name="([^"]+)"><\/slot>/gi, (match, slotName) => {
           return instance.slots[slotName] || '';
         });
-        instance.element = ok(html).first().elements[0];
+        // Sanitize HTML before creating element
+        const sanitized = sanitizeHTML(html);
+        instance.element = ok(sanitized).first().elements[0];
       } else if (definition.render) {
         html = definition.render.call(instance);
-        instance.element = ok(html).first().elements[0];
+        // Sanitize HTML before creating element
+        const sanitized = sanitizeHTML(html);
+        instance.element = ok(sanitized).first().elements[0];
       }
       
       // Add lifecycle hooks
@@ -1290,16 +1474,33 @@
       const el = ok(element).first().elements[0];
       if (!el) return;
       
+      // Validate stateKey to prevent prototype pollution
+      if (stateKey === '__proto__' || stateKey === 'constructor' || stateKey === 'prototype') {
+        console.error('OneKit Security: Invalid state key (prototype pollution attempt blocked)');
+        return;
+      }
+      
       if (state[stateKey] !== undefined) {
         el[attribute] = state[stateKey];
       }
       
       el.addEventListener('input', function() {
-        state[stateKey] = el[attribute];
+        // Sanitize input value
+        let value = el[attribute];
+        if (typeof value === 'string') {
+          // For text inputs, sanitize but preserve content
+          value = value.replace(/\0/g, ''); // Remove null bytes
+        }
+        state[stateKey] = value;
       });
       
       watch(stateKey, function(newValue) {
-        el[attribute] = newValue;
+        // Sanitize output value for HTML attributes
+        if (typeof newValue === 'string' && attribute === 'innerHTML') {
+          el[attribute] = sanitizeHTML(newValue);
+        } else {
+          el[attribute] = newValue;
+        }
       });
     }
     
@@ -1682,6 +1883,12 @@
     }
     
     function request(url, options = {}) {
+      // Sanitize URL to prevent XSS
+      url = sanitizeURL(url);
+      if (url === '#') {
+        return Promise.reject(new Error('Invalid or dangerous URL blocked'));
+      }
+
       const { 
         method = 'GET', 
         headers = {}, 
@@ -1716,9 +1923,13 @@
       
       let processedBody = body;
       if (body && typeof body === 'object' && !(body instanceof FormData)) {
-        processedBody = JSON.stringify(body);
+        // Sanitize body to prevent prototype pollution
+        processedBody = JSON.stringify(deepCloneSafe(body));
         headers['Content-Type'] = headers['Content-Type'] || 'application/json';
       }
+      
+      // Add security headers
+      headers['X-Requested-With'] = headers['X-Requested-With'] || 'XMLHttpRequest';
       
       const makeRequest = (attempt = 0) => {
         return fetch(url, { method, headers, body: processedBody, signal: controller.signal })
@@ -2359,52 +2570,67 @@
     }
     
     function navigate(path, state = {}, replace = false) {
+      // Sanitize path to prevent XSS
+      if (typeof path === 'string') {
+        const sanitized = sanitizeURL(path);
+        if (sanitized === '#') {
+          console.error('OneKit Router: Invalid path');
+          return false;
+        }
+        path = sanitized;
+      }
+
       const match = matchRoute(path);
-      
+
       if (match) {
         const { route, params } = match;
-        
-        if (replace) {
-          history.replaceState(state, '', base + path);
-        } else {
-          history.pushState(state, '', base + path);
-        }
-        
+
+        window.location.hash = path;
+
         if (typeof route.component === 'string') {
-          const component = ok.component.create(route.component, { ...params, ...state });
+          // Sanitize params and state to prevent prototype pollution
+          const safeParams = deepCloneSafe({ ...params, ...state });
+          const component = ok.component.create(route.component, safeParams);
           ok.component.mount(component, '#app');
         } else if (typeof route.component === 'function') {
-          const result = route.component(params, state);
+          // Sanitize params and state
+          const safeParams = deepCloneSafe(params);
+          const safeState = deepCloneSafe(state);
+          const result = route.component(safeParams, safeState);
           if (typeof result === 'string') {
-            ok('#app').html(result);
+            ok('#app').html(result); // html() method will sanitize
           } else {
             ok.component.mount(result, '#app');
           }
         }
-        
-        currentRoute = { path, params, state };
-        
+
+        currentRoute = { path, params: deepCloneSafe(params), state: deepCloneSafe(state) };
+
         const event = new CustomEvent('routechange', { detail: { path, params, state }, bubbles: true, cancelable: true });
         document.dispatchEvent(event);
-        
+
         return true;
       } else if (notFoundRoute) {
+        window.location.hash = path;
+
         if (typeof notFoundRoute === 'string') {
-          const component = ok.component.create(notFoundRoute, { path });
+          const safePath = deepCloneSafe({ path });
+          const component = ok.component.create(notFoundRoute, safePath);
           ok.component.mount(component, '#app');
         } else if (typeof notFoundRoute === 'function') {
-          const result = notFoundRoute(path);
+          const safePath = typeof path === 'string' ? sanitizeURL(path) : path;
+          const result = notFoundRoute(safePath);
           if (typeof result === 'string') {
-            ok('#app').html(result);
+            ok('#app').html(result); // html() method will sanitize
           } else {
             ok.component.mount(result, '#app');
           }
         }
-        
-        currentRoute = { path: '404', params: { requestedPath: path }, state };
+
+        currentRoute = { path: '404', params: { requestedPath: path }, state: deepCloneSafe(state) };
         return false;
       }
-      
+
       return false;
     }
 
@@ -2420,25 +2646,39 @@
     
     function init() {
       window.addEventListener('popstate', handlePopState);
-      
+      window.addEventListener('hashchange', function(e) {
+        const hash = window.location.hash.substring(1);
+        if (hash) {
+          navigate(hash);
+        }
+      });
+
       document.addEventListener('click', function(e) {
         const target = e.target.closest('a');
         if (!target) return;
-        
+
         const href = target.getAttribute('href');
-        if (!href || href.startsWith('http') || href.startsWith('//') || href.startsWith('#')) {
+        if (!href || href.startsWith('http') || href.startsWith('//')) {
           return;
         }
-        
-        if (href.startsWith(base) || (base === '/' && href.startsWith('/'))) {
+
+        if (href.startsWith('#/')) {
+          e.preventDefault();
+          const path = href.substring(1);
+          navigate(path);
+        } else if (href.startsWith(base) || (base === '/' && href.startsWith('/'))) {
           e.preventDefault();
           navigate(href);
         }
       });
-      
-      const initialPath = window.location.pathname;
-      navigate(initialPath);
-      
+
+      const initialHash = window.location.hash.substring(1);
+      if (initialHash) {
+        navigate(initialHash);
+      } else {
+        navigate('/');
+      }
+
       return this;
     }
     
@@ -2478,11 +2718,28 @@
       return result.join('');
     }
     
-    function safeSet(key, value, type = 'local', encryptKey = null) {
+    async function safeSet(key, value, type = 'local', encryptKey = null) {
+      // Validate storage key to prevent prototype pollution
+      if (!validateStorageKey(key)) {
+        return false;
+      }
+
       try {
         const storage = getStorage(type);
-        const serialized = JSON.stringify(value);
-        const encrypted = encryptKey ? encrypt(serialized, encryptKey) : serialized;
+        // Sanitize value to prevent prototype pollution
+        const sanitizedValue = deepCloneSafe(value);
+        const serialized = JSON.stringify(sanitizedValue);
+
+        // Use crypto module for secure encryption if available and key provided
+        let encrypted = serialized;
+        if (encryptKey && ok.crypto && ok.crypto.encrypt) {
+          // Use Web Crypto API for secure encryption
+          encrypted = await ok.crypto.encrypt(serialized, encryptKey);
+        } else if (encryptKey) {
+          // Fallback to simple XOR encryption
+          encrypted = encrypt(serialized, encryptKey);
+        }
+
         storage.setItem(key, encrypted);
         return true;
       } catch (e) {
@@ -2492,12 +2749,35 @@
     }
     
     function get(key, defaultValue = null, type = 'local', encryptKey = null) {
+      // Validate storage key
+      if (!validateStorageKey(key)) {
+        return defaultValue;
+      }
+
       try {
         const storage = getStorage(type);
         const item = storage.getItem(key);
         if (item === null) return defaultValue;
-        const decrypted = encryptKey ? decrypt(item, encryptKey) : item;
-        return JSON.parse(decrypted);
+
+        // Use crypto module for secure decryption if available and key provided
+        let decrypted = item;
+        if (encryptKey && ok.crypto && ok.crypto.decrypt) {
+          // Use Web Crypto API for secure decryption - return Promise
+          return ok.crypto.decrypt(item, encryptKey).then(decryptedData => {
+            const parsed = JSON.parse(decryptedData);
+            return deepCloneSafe(parsed);
+          }).catch(e => {
+            console.error('Error decrypting stored value:', e);
+            return defaultValue;
+          });
+        } else if (encryptKey) {
+          // Fallback to simple XOR decryption
+          decrypted = decrypt(item, encryptKey);
+        }
+
+        const parsed = JSON.parse(decrypted);
+        // Return sanitized clone to prevent prototype pollution
+        return deepCloneSafe(parsed);
       } catch (e) {
         console.error('Error parsing stored value:', e);
         return defaultValue;
@@ -2505,6 +2785,11 @@
     }
     
     function remove(key, type = 'local') {
+      // Validate storage key
+      if (!validateStorageKey(key)) {
+        return false;
+      }
+
       try {
         const storage = getStorage(type);
         storage.removeItem(key);
@@ -2626,9 +2911,978 @@
     ok.storage = { set: safeSet, get, remove, clear, keys, reactive, collection, encrypt, decrypt };
   });
 
+  // Crypto Module
+  ok.module('crypto', function() {
+    const cryptoAPI = window.crypto || window.msCrypto;
+
+    function hash(data, algorithm = 'SHA-256') {
+      if (!cryptoAPI || !cryptoAPI.subtle) {
+        console.warn('Web Crypto API not available, falling back to basic hash');
+        return Promise.resolve(btoa(data).slice(0, 32));
+      }
+
+      return cryptoAPI.subtle.digest(algorithm, new TextEncoder().encode(data))
+        .then(hashBuffer => {
+          const hashArray = Array.from(new Uint8Array(hashBuffer));
+          return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+        });
+    }
+
+    function generateKey(algorithm = 'AES-GCM', length = 256) {
+      if (!cryptoAPI || !cryptoAPI.subtle) {
+        console.warn('Web Crypto API not available, cannot generate secure key');
+        return Promise.reject(new Error('Web Crypto API not supported'));
+      }
+
+      return cryptoAPI.subtle.generateKey(
+        {
+          name: algorithm,
+          length: length
+        },
+        true,
+        ['encrypt', 'decrypt']
+      );
+    }
+
+    function encrypt(data, key, algorithm = 'AES-GCM', iv = null) {
+      if (!cryptoAPI || !cryptoAPI.subtle) {
+        console.warn('Web Crypto API not available, using simple XOR encryption');
+        // Fallback to simple XOR (not secure)
+        const keyStr = typeof key === 'string' ? key : JSON.stringify(key);
+        const result = [];
+        for (let i = 0; i < data.length; i++) {
+          result.push(String.fromCharCode(data.charCodeAt(i) ^ keyStr.charCodeAt(i % keyStr.length)));
+        }
+        return Promise.resolve(btoa(result.join('')));
+      }
+
+      if (typeof key === 'string') {
+        // Convert string key to CryptoKey
+        return cryptoAPI.subtle.importKey(
+          'raw',
+          new TextEncoder().encode(key),
+          algorithm,
+          false,
+          ['encrypt']
+        ).then(cryptoKey => {
+          const initializationVector = iv || cryptoAPI.getRandomValues(new Uint8Array(12));
+          return cryptoAPI.subtle.encrypt(
+            {
+              name: algorithm,
+              iv: initializationVector
+            },
+            cryptoKey,
+            new TextEncoder().encode(data)
+          ).then(encrypted => {
+            const result = new Uint8Array(initializationVector.length + encrypted.byteLength);
+            result.set(initializationVector);
+            result.set(new Uint8Array(encrypted), initializationVector.length);
+            return btoa(String.fromCharCode.apply(null, result));
+          });
+        });
+      } else {
+        // Assume key is already a CryptoKey
+        const initializationVector = iv || cryptoAPI.getRandomValues(new Uint8Array(12));
+        return cryptoAPI.subtle.encrypt(
+          {
+            name: algorithm,
+            iv: initializationVector
+          },
+          key,
+          new TextEncoder().encode(data)
+        ).then(encrypted => {
+          const result = new Uint8Array(initializationVector.length + encrypted.byteLength);
+          result.set(initializationVector);
+          result.set(new Uint8Array(encrypted), initializationVector.length);
+          return btoa(String.fromCharCode.apply(null, result));
+        });
+      }
+    }
+
+    function decrypt(encryptedData, key, algorithm = 'AES-GCM') {
+      if (!cryptoAPI || !cryptoAPI.subtle) {
+        console.warn('Web Crypto API not available, using simple XOR decryption');
+        // Fallback to simple XOR (not secure)
+        const keyStr = typeof key === 'string' ? key : JSON.stringify(key);
+        const decoded = atob(encryptedData);
+        const result = [];
+        for (let i = 0; i < decoded.length; i++) {
+          result.push(String.fromCharCode(decoded.charCodeAt(i) ^ keyStr.charCodeAt(i % keyStr.length)));
+        }
+        return Promise.resolve(result.join(''));
+      }
+
+      const encryptedBytes = Uint8Array.from(atob(encryptedData), c => c.charCodeAt(0));
+      const iv = encryptedBytes.slice(0, 12);
+      const data = encryptedBytes.slice(12);
+
+      if (typeof key === 'string') {
+        // Convert string key to CryptoKey
+        return cryptoAPI.subtle.importKey(
+          'raw',
+          new TextEncoder().encode(key),
+          algorithm,
+          false,
+          ['decrypt']
+        ).then(cryptoKey => {
+          return cryptoAPI.subtle.decrypt(
+            {
+              name: algorithm,
+              iv: iv
+            },
+            cryptoKey,
+            data
+          ).then(decrypted => {
+            return new TextDecoder().decode(decrypted);
+          });
+        });
+      } else {
+        // Assume key is already a CryptoKey
+        return cryptoAPI.subtle.decrypt(
+          {
+            name: algorithm,
+            iv: iv
+          },
+          key,
+          data
+        ).then(decrypted => {
+          return new TextDecoder().decode(decrypted);
+        });
+      }
+    }
+
+    function randomBytes(length) {
+      if (!cryptoAPI || !cryptoAPI.getRandomValues) {
+        console.warn('Web Crypto API not available, using Math.random');
+        const result = new Uint8Array(length);
+        for (let i = 0; i < length; i++) {
+          result[i] = Math.floor(Math.random() * 256);
+        }
+        return result;
+      }
+
+      return cryptoAPI.getRandomValues(new Uint8Array(length));
+    }
+
+    function hmac(data, key, algorithm = 'SHA-256') {
+      if (!cryptoAPI || !cryptoAPI.subtle) {
+        console.warn('Web Crypto API not available, cannot generate HMAC');
+        return Promise.reject(new Error('Web Crypto API not supported'));
+      }
+
+      return cryptoAPI.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(key),
+        {
+          name: 'HMAC',
+          hash: algorithm
+        },
+        false,
+        ['sign']
+      ).then(cryptoKey => {
+        return cryptoAPI.subtle.sign('HMAC', cryptoKey, new TextEncoder().encode(data));
+      }).then(signature => {
+        const hashArray = Array.from(new Uint8Array(signature));
+        return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+      });
+    }
+
+    function pbkdf2(password, salt, iterations = 100000, keyLength = 256, hash = 'SHA-256') {
+      if (!cryptoAPI || !cryptoAPI.subtle) {
+        console.warn('Web Crypto API not available, cannot derive key');
+        return Promise.reject(new Error('Web Crypto API not supported'));
+      }
+
+      return cryptoAPI.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(password),
+        'PBKDF2',
+        false,
+        ['deriveBits']
+      ).then(key => {
+        return cryptoAPI.subtle.deriveBits(
+          {
+            name: 'PBKDF2',
+            salt: new TextEncoder().encode(salt),
+            iterations: iterations,
+            hash: hash
+          },
+          key,
+          keyLength
+        );
+      }).then(bits => {
+        return new Uint8Array(bits);
+      });
+    }
+
+    ok.crypto = { hash, generateKey, encrypt, decrypt, randomBytes, hmac, pbkdf2 };
+  });
+
+  // Physics Module for physics-based animations
+  ok.module('physics', function() {
+    const physicsElements = new Map();
+
+    function physics(selector, options = {}) {
+      const elements = ok(selector).elements;
+      const defaultOptions = {
+        gravity: 0.5,
+        bounce: 0.7,
+        friction: 0.1,
+        velocityX: 0,
+        velocityY: 0
+      };
+
+      const finalOptions = { ...defaultOptions, ...options };
+
+      elements.forEach(el => {
+        const rect = el.getBoundingClientRect();
+        const physicsData = {
+          ...finalOptions,
+          x: rect.left,
+          y: rect.top,
+          originalX: rect.left,
+          originalY: rect.top,
+          isAnimating: false
+        };
+
+        physicsElements.set(el, physicsData);
+
+        // Add drag functionality
+        let isDragging = false;
+        let dragStartX, dragStartY;
+
+        el.addEventListener('mousedown', (e) => {
+          isDragging = true;
+          dragStartX = e.clientX - physicsData.x;
+          dragStartY = e.clientY - physicsData.y;
+          physicsData.isAnimating = false;
+        });
+
+        document.addEventListener('mousemove', (e) => {
+          if (isDragging) {
+            physicsData.x = e.clientX - dragStartX;
+            physicsData.y = e.clientY - dragStartY;
+            el.style.transform = `translate(${physicsData.x - physicsData.originalX}px, ${physicsData.y - physicsData.originalY}px)`;
+          }
+        });
+
+        document.addEventListener('mouseup', () => {
+          if (isDragging) {
+            isDragging = false;
+            physicsData.velocityX = 0;
+            physicsData.velocityY = 0;
+            physicsData.isAnimating = true;
+            animatePhysics(el, physicsData);
+          }
+        });
+      });
+
+      return this;
+    }
+
+    function animatePhysics(el, data) {
+      if (!data.isAnimating) return;
+
+      // Apply gravity
+      data.velocityY += data.gravity;
+
+      // Apply friction
+      data.velocityX *= (1 - data.friction);
+      data.velocityY *= (1 - data.friction);
+
+      // Update position
+      data.x += data.velocityX;
+      data.y += data.velocityY;
+
+      // Bounce off edges
+      const rect = el.getBoundingClientRect();
+      const windowWidth = window.innerWidth;
+      const windowHeight = window.innerHeight;
+
+      if (data.x <= 0 || data.x + rect.width >= windowWidth) {
+        data.velocityX *= -data.bounce;
+        data.x = Math.max(0, Math.min(data.x, windowWidth - rect.width));
+      }
+
+      if (data.y <= 0 || data.y + rect.height >= windowHeight) {
+        data.velocityY *= -data.bounce;
+        data.y = Math.max(0, Math.min(data.y, windowHeight - rect.height));
+      }
+
+      el.style.transform = `translate(${data.x - data.originalX}px, ${data.y - data.originalY}px)`;
+
+      // Continue animation if still moving
+      if (Math.abs(data.velocityX) > 0.1 || Math.abs(data.velocityY) > 0.1) {
+        requestAnimationFrame(() => animatePhysics(el, data));
+      } else {
+        data.isAnimating = false;
+      }
+    }
+
+    // Spring physics for connected elements
+    function spring(anchorSelector, options = {}) {
+      const anchor = ok(anchorSelector).first().elements[0];
+      if (!anchor) return this;
+
+      const defaultOptions = {
+        stiffness: 0.2,
+        damping: 0.1
+      };
+
+      const finalOptions = { ...defaultOptions, ...options };
+
+      return this.each(function() {
+        const el = this;
+        const anchorRect = anchor.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+
+        const springData = {
+          anchorX: anchorRect.left + anchorRect.width / 2,
+          anchorY: anchorRect.top + anchorRect.height / 2,
+          ...finalOptions,
+          velocityX: 0,
+          velocityY: 0
+        };
+
+        function updateSpring() {
+          const currentRect = el.getBoundingClientRect();
+          const currentX = currentRect.left + currentRect.width / 2;
+          const currentY = currentRect.top + currentRect.height / 2;
+
+          const deltaX = springData.anchorX - currentX;
+          const deltaY = springData.anchorY - currentY;
+
+          const forceX = deltaX * springData.stiffness;
+          const forceY = deltaY * springData.stiffness;
+
+          springData.velocityX += forceX;
+          springData.velocityY += forceY;
+
+          springData.velocityX *= (1 - springData.damping);
+          springData.velocityY *= (1 - springData.damping);
+
+          const newX = currentX + springData.velocityX;
+          const newY = currentY + springData.velocityY;
+
+          el.style.transform = `translate(${newX - currentX}px, ${newY - currentY}px)`;
+
+          requestAnimationFrame(updateSpring);
+        }
+
+        updateSpring();
+      });
+    }
+
+    OneKit.prototype.physics = physics;
+    OneKit.prototype.spring = spring;
+  });
+
+  // Timeline Animation System Module
+  ok.module('timeline', function() {
+    class Timeline {
+      constructor() {
+        this.animations = [];
+        this.currentTime = 0;
+        this.isPlaying = false;
+        this.isPaused = false;
+      }
+
+      to(selector, props, duration = 1000, options = {}) {
+        const elements = ok(selector).elements;
+        const animation = {
+          type: 'to',
+          elements,
+          props,
+          duration,
+          startTime: this.currentTime,
+          endTime: this.currentTime + duration,
+          easing: options.easing || 'ease-out',
+          stagger: options.stagger || 0,
+          ...options
+        };
+        this.animations.push(animation);
+        this.currentTime += duration + (options.delay || 0);
+        return this;
+      }
+
+      from(selector, props, duration = 1000, options = {}) {
+        const elements = ok(selector).elements;
+        const animation = {
+          type: 'from',
+          elements,
+          props,
+          duration,
+          startTime: this.currentTime,
+          endTime: this.currentTime + duration,
+          easing: options.easing || 'ease-out',
+          stagger: options.stagger || 0,
+          ...options
+        };
+        this.animations.push(animation);
+        this.currentTime += duration + (options.delay || 0);
+        return this;
+      }
+
+      add(callback) {
+        const animation = {
+          type: 'callback',
+          callback,
+          startTime: this.currentTime,
+          endTime: this.currentTime
+        };
+        this.animations.push(animation);
+        return this;
+      }
+
+      play() {
+        if (this.isPlaying) return;
+        this.isPlaying = true;
+        this.isPaused = false;
+        this.startTime = performance.now();
+        this.animate();
+      }
+
+      pause() {
+        this.isPaused = true;
+      }
+
+      resume() {
+        if (this.isPaused) {
+          this.isPaused = false;
+          this.startTime = performance.now() - this.currentTime;
+          this.animate();
+        }
+      }
+
+      stop() {
+        this.isPlaying = false;
+        this.isPaused = false;
+        this.currentTime = 0;
+      }
+
+      animate() {
+        if (!this.isPlaying || this.isPaused) return;
+
+        const now = performance.now();
+        const elapsed = now - this.startTime;
+
+        this.animations.forEach((animation, index) => {
+          if (elapsed >= animation.startTime && elapsed <= animation.endTime) {
+            const progress = (elapsed - animation.startTime) / animation.duration;
+
+            if (animation.type === 'callback') {
+              if (!animation.executed) {
+                animation.callback();
+                animation.executed = true;
+              }
+            } else {
+              const easedProgress = this.ease(progress, animation.easing);
+
+              animation.elements.forEach((el, elIndex) => {
+                const delay = elIndex * (animation.stagger || 0);
+                const elementProgress = Math.max(0, Math.min(1, (elapsed - animation.startTime - delay) / animation.duration));
+
+                if (elementProgress > 0 && elementProgress <= 1) {
+                  const easedElementProgress = this.ease(elementProgress, animation.easing);
+
+                  Object.keys(animation.props).forEach(prop => {
+                    const startValue = animation.type === 'from' ? animation.props[prop] : parseFloat(window.getComputedStyle(el)[prop]) || 0;
+                    const endValue = animation.type === 'from' ? (parseFloat(window.getComputedStyle(el)[prop]) || 0) : animation.props[prop];
+                    const currentValue = startValue + (endValue - startValue) * easedElementProgress;
+
+                    if (typeof animation.props[prop] === 'string' && animation.props[prop].includes('px')) {
+                      el.style[prop] = currentValue + 'px';
+                    } else {
+                      el.style[prop] = currentValue;
+                    }
+                  });
+                }
+              });
+            }
+          }
+        });
+
+        if (elapsed < this.currentTime) {
+          requestAnimationFrame(() => this.animate());
+        } else {
+          this.isPlaying = false;
+        }
+      }
+
+      ease(t, type = 'ease-out') {
+        switch (type) {
+          case 'linear': return t;
+          case 'ease-in': return t * t;
+          case 'ease-out': return t * (2 - t);
+          case 'ease-in-out': return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+          default: return t;
+        }
+      }
+    }
+
+    ok.timeline = () => new Timeline();
+  });
+
+  // 3D Scene Helper Module
+  ok.module('scene3d', function() {
+    class Scene3D {
+      constructor(container) {
+        this.container = ok(container).first().elements[0];
+        this.camera = { x: 0, y: 0, z: 0, rotationX: 0, rotationY: 0, rotationZ: 0 };
+        this.objects = [];
+        this.container.style.perspective = '1000px';
+        this.container.style.transformStyle = 'preserve-3d';
+      }
+
+      add(selector) {
+        const element = ok(selector).first().elements[0];
+        if (element) {
+          element.style.transformStyle = 'preserve-3d';
+          element.style.position = 'absolute';
+          const obj = {
+            element,
+            x: 0, y: 0, z: 0,
+            rotationX: 0, rotationY: 0, rotationZ: 0,
+            scale: 1
+          };
+          this.objects.push(obj);
+          this.updateTransform(obj);
+          return obj;
+        }
+        return null;
+      }
+
+      updateTransform(obj) {
+        obj.element.style.transform = `
+          translate3d(${obj.x}px, ${obj.y}px, ${obj.z}px)
+          rotateX(${obj.rotationX}deg)
+          rotateY(${obj.rotationY}deg)
+          rotateZ(${obj.rotationZ}deg)
+          scale(${obj.scale})
+        `;
+      }
+
+      rotateX(obj, angle) {
+        if (obj) {
+          obj.rotationX = angle;
+          this.updateTransform(obj);
+        }
+        return this;
+      }
+
+      rotateY(obj, angle) {
+        if (obj) {
+          obj.rotationY = angle;
+          this.updateTransform(obj);
+        }
+        return this;
+      }
+
+      translateZ(obj, z) {
+        if (obj) {
+          obj.z = z;
+          this.updateTransform(obj);
+        }
+        return this;
+      }
+    }
+
+    ok.scene3d = (container) => new Scene3D(container);
+  });
+
+  // Content Security Policy Helper Module
+  ok.module('csp', function() {
+    let currentPolicy = {};
+    const violations = [];
+
+    function policy(newPolicy) {
+      currentPolicy = { ...currentPolicy, ...newPolicy };
+      return this;
+    }
+
+    function apply() {
+      const directives = [];
+
+      for (const [directive, values] of Object.entries(currentPolicy)) {
+        if (Array.isArray(values)) {
+          directives.push(`${directive} ${values.join(' ')}`);
+        } else {
+          directives.push(`${directive} ${values}`);
+        }
+      }
+
+      const metaTag = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+      if (metaTag) {
+        metaTag.setAttribute('content', directives.join('; '));
+      } else {
+        const newMetaTag = document.createElement('meta');
+        newMetaTag.setAttribute('http-equiv', 'Content-Security-Policy');
+        newMetaTag.setAttribute('content', directives.join('; '));
+        document.head.appendChild(newMetaTag);
+      }
+
+      return this;
+    }
+
+    function generateNonce() {
+      const array = new Uint8Array(16);
+      crypto.getRandomValues(array);
+      return btoa(String.fromCharCode.apply(null, array)).replace(/[^a-zA-Z0-9]/g, '');
+    }
+
+    function onViolation(callback) {
+      document.addEventListener('securitypolicyviolation', (e) => {
+        const violation = {
+          documentURI: e.documentURI,
+          violatedDirective: e.violatedDirective,
+          effectiveDirective: e.effectiveDirective,
+          originalPolicy: e.originalPolicy,
+          blockedURI: e.blockedURI,
+          statusCode: e.statusCode,
+          timestamp: Date.now()
+        };
+        violations.push(violation);
+        callback(violation);
+      });
+      return this;
+    }
+
+    function getViolations() {
+      return [...violations];
+    }
+
+    function reportTo(endpoint) {
+      onViolation((violation) => {
+        ok.http.post(endpoint, violation);
+      });
+      return this;
+    }
+
+    ok.csp = { policy, apply, generateNonce, onViolation, getViolations, reportTo };
+  });
+
+  // Command Line Interface Module
+  ok.module('cli', function() {
+    const commands = {};
+    const history = [];
+    let currentPrompt = '> ';
+
+    function register(name, handler, description = '') {
+      commands[name] = { handler, description };
+      return this;
+    }
+
+    function execute(commandString) {
+      const args = commandString.trim().split(/\s+/);
+      const command = args.shift();
+
+      if (command === 'help') {
+        const output = ['Available commands:'];
+        for (const [name, cmd] of Object.entries(commands)) {
+          output.push(`${name}: ${cmd.description}`);
+        }
+        output.push('help: Show this help message');
+        output.push('clear: Clear the console');
+        output.push('history: Show command history');
+        return output.join('\n');
+      }
+
+      if (command === 'clear') {
+        return '';
+      }
+
+      if (command === 'history') {
+        return history.join('\n');
+      }
+
+      if (commands[command]) {
+        history.push(commandString);
+        try {
+          return commands[command].handler(...args);
+        } catch (error) {
+          return `Error executing command '${command}': ${error.message}`;
+        }
+      }
+
+      return `Unknown command: ${command}. Type 'help' for available commands.`;
+    }
+
+    function setPrompt(prompt) {
+      currentPrompt = prompt;
+      return this;
+    }
+
+    function getPrompt() {
+      return currentPrompt;
+    }
+
+    function getHistory() {
+      return [...history];
+    }
+
+    function clearHistory() {
+      history.length = 0;
+      return this;
+    }
+
+    // Built-in commands
+    register('version', () => `OneKit CLI v${ok.version || '2.2.0'}`, 'Show OneKit version');
+    register('modules', () => Object.keys(modules).join(', '), 'List loaded modules');
+    register('elements', () => `Total elements tracked: ${document.querySelectorAll('*').length}`, 'Show DOM element count');
+    register('storage', () => {
+      const keys = ok.storage.keys();
+      return `Storage keys: ${keys.join(', ')}`;
+    }, 'Show storage keys');
+
+    ok.cli = { register, execute, setPrompt, getPrompt, getHistory, clearHistory };
+  });
+
+  // Component Stories Module
+  ok.module('stories', function() {
+    const stories = {};
+    let currentStorybook = null;
+
+    function add(category, name, story) {
+      if (!stories[category]) {
+        stories[category] = {};
+      }
+      stories[category][name] = story;
+      return this;
+    }
+
+    function get(category, name) {
+      return stories[category] && stories[category][name];
+    }
+
+    function getAll() {
+      return { ...stories };
+    }
+
+    function renderStorybook(container = null) {
+      const target = container || document.body;
+
+      if (currentStorybook) {
+        currentStorybook.remove();
+      }
+
+      currentStorybook = document.createElement('div');
+      currentStorybook.className = 'ok-storybook';
+      currentStorybook.style.cssText = `
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: #f5f5f5;
+        z-index: 9999;
+        overflow: auto;
+        font-family: Arial, sans-serif;
+      `;
+
+      const header = document.createElement('div');
+      header.style.cssText = `
+        background: #333;
+        color: white;
+        padding: 20px;
+        text-align: center;
+      `;
+      header.innerHTML = '<h1>OneKit Component Stories</h1>';
+      currentStorybook.appendChild(header);
+
+      const nav = document.createElement('div');
+      nav.style.cssText = `
+        background: #444;
+        padding: 10px;
+        display: flex;
+        flex-wrap: wrap;
+      `;
+
+      for (const category in stories) {
+        const catBtn = document.createElement('button');
+        catBtn.textContent = category;
+        catBtn.style.cssText = `
+          background: #555;
+          color: white;
+          border: none;
+          padding: 10px 15px;
+          margin: 5px;
+          cursor: pointer;
+          border-radius: 4px;
+        `;
+        catBtn.onclick = () => renderCategory(category);
+        nav.appendChild(catBtn);
+      }
+
+      currentStorybook.appendChild(nav);
+
+      const content = document.createElement('div');
+      content.id = 'ok-story-content';
+      content.style.cssText = `
+        padding: 20px;
+      `;
+      currentStorybook.appendChild(content);
+
+      target.appendChild(currentStorybook);
+
+      // Render first category by default
+      const firstCategory = Object.keys(stories)[0];
+      if (firstCategory) {
+        renderCategory(firstCategory);
+      }
+    }
+
+    function renderCategory(category) {
+      const content = document.getElementById('ok-story-content');
+      if (!content) return;
+
+      content.innerHTML = `<h2>${category}</h2>`;
+
+      for (const name in stories[category]) {
+        const story = stories[category][name];
+        const storyDiv = document.createElement('div');
+        storyDiv.style.cssText = `
+          border: 1px solid #ddd;
+          margin: 20px 0;
+          padding: 20px;
+          background: white;
+          border-radius: 8px;
+        `;
+
+        const title = document.createElement('h3');
+        title.textContent = name;
+        storyDiv.appendChild(title);
+
+        if (story.description) {
+          const desc = document.createElement('p');
+          desc.textContent = story.description;
+          desc.style.cssText = `
+            color: #666;
+            margin-bottom: 15px;
+          `;
+          storyDiv.appendChild(desc);
+        }
+
+        const componentDiv = document.createElement('div');
+        componentDiv.className = 'story-component';
+        storyDiv.appendChild(componentDiv);
+
+        if (typeof story.component === 'string') {
+          componentDiv.innerHTML = story.component;
+        } else if (typeof story.component === 'function') {
+          const result = story.component();
+          if (typeof result === 'string') {
+            componentDiv.innerHTML = result;
+          } else {
+            ok.component.mount(result, componentDiv);
+          }
+        }
+
+        content.appendChild(storyDiv);
+      }
+    }
+
+    function closeStorybook() {
+      if (currentStorybook) {
+        currentStorybook.remove();
+        currentStorybook = null;
+      }
+    }
+
+    ok.stories = { add, get, getAll, render: renderStorybook, close: closeStorybook };
+  });
+
+  // WebAssembly Loader Module
+  ok.module('wasm', function() {
+    const loadedModules = new Map();
+    const defaultImports = {
+      env: {
+        memory: new WebAssembly.Memory({ initial: 256 }),
+        table: new WebAssembly.Table({ initial: 0, element: 'anyfunc' }),
+        abort: function() { throw new Error('WebAssembly abort'); }
+      }
+    };
+
+    function load(url, imports = {}) {
+      if (loadedModules.has(url)) {
+        return Promise.resolve(loadedModules.get(url));
+      }
+
+      return fetch(url)
+        .then(response => {
+          if (!response.ok) {
+            throw new Error(`Failed to fetch WebAssembly module: ${response.status}`);
+          }
+          return response.arrayBuffer();
+        })
+        .then(bytes => WebAssembly.instantiate(bytes, { ...defaultImports, ...imports }))
+        .then(result => {
+          loadedModules.set(url, result.instance);
+          return result.instance;
+        })
+        .catch(error => {
+          console.error('WebAssembly loading error:', error);
+          throw error;
+        });
+    }
+
+    function loadFromBuffer(buffer, imports = {}) {
+      return WebAssembly.instantiate(buffer, { ...defaultImports, ...imports })
+        .then(result => result.instance)
+        .catch(error => {
+          console.error('WebAssembly instantiation error:', error);
+          throw error;
+        });
+    }
+
+    function compile(url) {
+      return fetch(url)
+        .then(response => {
+          if (!response.ok) {
+            throw new Error(`Failed to fetch WebAssembly module: ${response.status}`);
+          }
+          return response.arrayBuffer();
+        })
+        .then(bytes => WebAssembly.compile(bytes))
+        .catch(error => {
+          console.error('WebAssembly compilation error:', error);
+          throw error;
+        });
+    }
+
+    function instantiate(module, imports = {}) {
+      return WebAssembly.instantiate(module, { ...defaultImports, ...imports })
+        .then(result => result.instance)
+        .catch(error => {
+          console.error('WebAssembly instantiation error:', error);
+          throw error;
+        });
+    }
+
+    function setDefaultImports(imports) {
+      Object.assign(defaultImports, imports);
+      return this;
+    }
+
+    function getLoadedModules() {
+      return Array.from(loadedModules.keys());
+    }
+
+    function unload(url) {
+      loadedModules.delete(url);
+      return this;
+    }
+
+    function clearCache() {
+      loadedModules.clear();
+      return this;
+    }
+
+    ok.wasm = { load, loadFromBuffer, compile, instantiate, setDefaultImports, getLoadedModules, unload, clearCache };
+  });
+
   // ==================== INITIALIZATION ====================
 
-  const moduleNames = ['component', 'reactive', 'vdom', 'animation', 'gesture', 'api', 'utils', 'form', 'plugin', 'a11y', 'theme', 'router', 'storage'];
+  const moduleNames = ['component', 'reactive', 'vdom', 'animation', 'gesture', 'api', 'utils', 'form', 'plugin', 'a11y', 'theme', 'router', 'storage', 'crypto', 'physics', 'timeline', 'scene3d', 'csp', 'cli', 'stories', 'wasm', 'worker'];
   moduleNames.forEach(name => {
     if (modules[name]) {
       modules[name]();
@@ -2636,14 +3890,62 @@
   });
 
   ok.store = {
-    set(key, value) { if (typeof value === 'object') { value = JSON.stringify(value); } localStorage.setItem(key, value); },
-    get(key) { const v = localStorage.getItem(key); try { return JSON.parse(v); } catch (e) { return v; } },
-    del(key) { localStorage.removeItem(key); }
+    set(key, value) { 
+      // Validate key to prevent prototype pollution
+      if (!validateStorageKey(key)) {
+        return false;
+      }
+      if (typeof value === 'object') { 
+        value = JSON.stringify(deepCloneSafe(value)); 
+      } 
+      localStorage.setItem(key, value);
+      return true;
+    },
+    get(key) { 
+      // Validate key
+      if (!validateStorageKey(key)) {
+        return null;
+      }
+      const v = localStorage.getItem(key); 
+      try { 
+        const parsed = JSON.parse(v);
+        return deepCloneSafe(parsed);
+      } catch (e) { 
+        return v; 
+      } 
+    },
+    del(key) { 
+      // Validate key
+      if (!validateStorageKey(key)) {
+        return false;
+      }
+      localStorage.removeItem(key);
+      return true;
+    }
   };
 
   ok.wait = ok.utils.debounce;
   ok.flow = ok.utils.throttle;
   ok.plug = function(name, fn) { OneKit.prototype[name] = fn; };
+
+  // Expose security utilities
+  ok.security = {
+    sanitizeHTML: sanitizeHTML,
+    validateSelector: validateSelector,
+    sanitizeURL: sanitizeURL,
+    deepCloneSafe: deepCloneSafe,
+    validateStorageKey: validateStorageKey,
+    config: SecurityConfig,
+    // Enable/disable security features
+    enable: function() {
+      SecurityConfig.ENABLE_SANITIZATION = true;
+      SecurityConfig.ENABLE_VALIDATION = true;
+    },
+    disable: function() {
+      SecurityConfig.ENABLE_SANITIZATION = false;
+      SecurityConfig.ENABLE_VALIDATION = false;
+    }
+  };
 
   global.ok = ok;
   global.OneKit = OneKit;
@@ -2660,7 +3962,7 @@
 
   document.addEventListener('DOMContentLoaded', function() {
     if (ok.theme && ok.theme.load) { ok.theme.load(); }
-    if (ok.router && typeof ok.router.init === 'function') { ok.router.init(); }
+    // Router initialization is left to the user
   });
 
 })(typeof window !== 'undefined' ? window : this);

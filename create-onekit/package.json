@@ -1,0 +1,29 @@
+{
+  "name": "create-onekit",
+  "version": "1.0.10",
+  "description": "Create a OneKit JS application with the official OneKit CLI.",
+  "type": "module",
+  "bin": {
+    "create-onekit": "bin/create-onekit.js"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "onekit-js": "^3.1.19"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hidecard/onekit-js.git",
+    "directory": "create-onekit"
+  },
+  "homepage": "https://github.com/hidecard/onekit-js/tree/V3/create-onekit"
+}

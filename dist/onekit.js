@@ -1,0 +1,8381 @@
+(function (global, factory) {
+    typeof exports === 'object' && typeof module !== 'undefined' ? factory(exports) :
+    typeof define === 'function' && define.amd ? define(['exports'], factory) :
+    (global = typeof globalThis !== 'undefined' ? globalThis : global || self, factory(global.OneKit = {}));
+})(this, (function (exports) { 'use strict';
+
+    // OneKit DevTools foundation: opt-in, browser/SSR-safe event inspection.
+    const DEFAULT_HISTORY_SIZE = 100;
+    const DEFAULT_GLOBAL_NAME = '__ONEKIT_DEVTOOLS__';
+    let enabled = false;
+    let historySize = DEFAULT_HISTORY_SIZE;
+    let nextTargetId = 1;
+    let nextEffectId = 1;
+    let installedGlobalName = null;
+    const targetIds = new WeakMap();
+    const effectIds = new WeakMap();
+    const listeners = new Set();
+    const history = [];
+    const inspectors = new Map();
+    const resources = new Map();
+    const dependencies = new Map();
+    const scopeIds = new WeakMap();
+    let nextScopeId = 1;
+    function isDevToolsEnabled() {
+        return enabled;
+    }
+    function enableDevTools(options = {}) {
+        enabled = true;
+        historySize = Math.max(1, Math.floor(options.historySize ?? DEFAULT_HISTORY_SIZE));
+        while (history.length > historySize)
+            history.shift();
+        const bridge = {
+            get enabled() { return enabled; },
+            subscribe(listener) {
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+            },
+            getHistory() {
+                return history.map(event => devToolsSnapshot(event));
+            },
+            clearHistory() {
+                history.length = 0;
+            },
+            getMetadata() {
+                return {
+                    enabled,
+                    historySize,
+                    eventCount: history.length,
+                    listenerCount: listeners.size
+                };
+            },
+            getInspectors() {
+                const result = {};
+                inspectors.forEach((provider, name) => {
+                    try {
+                        result[name] = devToolsSnapshot(provider());
+                    }
+                    catch {
+                        result[name] = { error: 'inspector failed' };
+                    }
+                });
+                result.resources = getResourceGraph();
+                result.dependencies = getDependencyGraph();
+                return result;
+            },
+            getResourceGraph() {
+                return Array.from(resources.values(), resource => devToolsSnapshot(resource));
+            },
+            getDependencyGraph() {
+                return getDependencyGraph();
+            },
+            measure(name, task) {
+                return measureDevTools(name, task);
+            },
+            dispose() {
+                enabled = false;
+                listeners.clear();
+                history.length = 0;
+                resources.clear();
+                dependencies.clear();
+                if (installedGlobalName && typeof window !== 'undefined') {
+                    delete window[installedGlobalName];
+                }
+                installedGlobalName = null;
+            }
+        };
+        if (options.installGlobal && typeof window !== 'undefined') {
+            const globalName = options.globalName ?? DEFAULT_GLOBAL_NAME;
+            window[globalName] = bridge;
+            installedGlobalName = globalName;
+        }
+        return bridge;
+    }
+    function measureDevTools(name, task) {
+        const now = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const startedAt = now();
+        try {
+            const result = task();
+            if (result && typeof result.then === 'function') {
+                return Promise.resolve(result).then(value => {
+                    emitDevToolsEvent({ type: 'performance:measure', name, duration: Math.max(0, now() - startedAt), status: 'success' });
+                    return value;
+                }, error => {
+                    emitDevToolsEvent({ type: 'performance:measure', name, duration: Math.max(0, now() - startedAt), status: 'error' });
+                    throw error;
+                });
+            }
+            emitDevToolsEvent({ type: 'performance:measure', name, duration: Math.max(0, now() - startedAt), status: 'success' });
+            return result;
+        }
+        catch (error) {
+            emitDevToolsEvent({ type: 'performance:measure', name, duration: Math.max(0, now() - startedAt), status: 'error' });
+            throw error;
+        }
+    }
+    function recordDevToolsError(error, context = 'Unknown') {
+        const normalized = error instanceof Error ? error : new Error(String(error));
+        emitDevToolsEvent({
+            type: 'runtime:error',
+            context,
+            error: {
+                name: normalized.name || 'Error',
+                message: normalized.message,
+                ...(normalized.stack ? { stack: normalized.stack } : {})
+            }
+        });
+    }
+    function onDevToolsEvent(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+    }
+    function getDevToolsTargetId(target) {
+        const existing = targetIds.get(target);
+        if (existing)
+            return existing;
+        const id = nextTargetId++;
+        targetIds.set(target, id);
+        return id;
+    }
+    function getDevToolsScopeId(scope) {
+        const existing = scopeIds.get(scope);
+        if (existing)
+            return existing;
+        const id = nextScopeId++;
+        scopeIds.set(scope, id);
+        return id;
+    }
+    function registerDevToolsInspector(name, provider) {
+        inspectors.set(name, provider);
+        return () => inspectors.delete(name);
+    }
+    function getDevToolsEffectId(effect) {
+        const existing = effectIds.get(effect);
+        if (existing)
+            return existing;
+        const id = nextEffectId++;
+        effectIds.set(effect, id);
+        return id;
+    }
+    function registerDevToolsResource(resource) {
+        if (!enabled)
+            return;
+        resources.set(resource.resourceId, resource);
+    }
+    function disposeDevToolsResource(resourceId) {
+        resources.delete(resourceId);
+        dependencies.delete(resourceId);
+    }
+    function recordDevToolsDependency(effectId, targetId, key) {
+        if (!enabled)
+            return;
+        const effectDependencies = dependencies.get(effectId) ?? new Map();
+        const dependency = { effectId, targetId, key };
+        effectDependencies.set(`${targetId}:${key}`, dependency);
+        dependencies.set(effectId, effectDependencies);
+    }
+    function clearDevToolsDependencies(effectId) {
+        dependencies.delete(effectId);
+    }
+    function getDependencyGraph() {
+        return Array.from(dependencies.values()).flatMap(items => Array.from(items.values(), item => devToolsSnapshot(item)));
+    }
+    function getResourceGraph() {
+        return Array.from(resources.values(), resource => devToolsSnapshot(resource));
+    }
+    function devToolsSnapshot(value, seen = new WeakMap()) {
+        if (value === null || typeof value !== 'object')
+            return value;
+        const existing = seen.get(value);
+        if (existing)
+            return existing;
+        if (Array.isArray(value)) {
+            const result = [];
+            seen.set(value, result);
+            value.forEach(item => result.push(devToolsSnapshot(item, seen)));
+            return result;
+        }
+        const result = {};
+        seen.set(value, result);
+        Object.keys(value).forEach(key => {
+            result[key] = devToolsSnapshot(value[key], seen);
+        });
+        return result;
+    }
+    function emitDevToolsEvent(event) {
+        if (!enabled)
+            return;
+        history.push(devToolsSnapshot(event));
+        while (history.length > historySize)
+            history.shift();
+        listeners.forEach(listener => {
+            try {
+                listener(event);
+            }
+            catch {
+                // DevTools must never break application execution.
+            }
+        });
+    }
+
+    // Error handling system
+    let errorReporter = null;
+    function toError(error) {
+        return error instanceof Error ? error : new Error(String(error));
+    }
+    function setErrorReporter(reporter) {
+        const previous = errorReporter;
+        errorReporter = reporter;
+        return () => { errorReporter = previous; };
+    }
+    function createErrorReport(error, context = 'Unknown') {
+        const normalized = toError(error);
+        return {
+            context,
+            error: {
+                name: normalized.name || 'Error',
+                message: normalized.message,
+                ...(normalized.stack ? { stack: normalized.stack } : {})
+            }
+        };
+    }
+    function errorHandler(error, context = 'Unknown') {
+        console.error(`OneKit Error [${context}]:`, error);
+        const report = createErrorReport(error, context);
+        recordDevToolsError(error, context);
+        try {
+            errorReporter?.(report);
+        }
+        catch {
+            // User-provided reporters must never break application execution.
+        }
+        // Dispatch a custom error event only when a DOM is available.
+        if (typeof document !== 'undefined' && typeof CustomEvent !== 'undefined') {
+            const event = new CustomEvent('onekit-error', {
+                detail: { error, context, report },
+                bubbles: true,
+                cancelable: true
+            });
+            document.dispatchEvent(event);
+        }
+        return null;
+    }
+    // Safe method wrapper
+    function safeMethod(method) {
+        return function (...args) {
+            try {
+                return method.apply(this, args);
+            }
+            catch (error) {
+                errorHandler(error, method.name);
+                return this; // Return this for method chaining
+            }
+        };
+    }
+    function createErrorBoundary(options) {
+        const state = { error: null, pending: false };
+        let runToken = 0;
+        const reset = () => {
+            runToken += 1;
+            state.error = null;
+            state.pending = false;
+        };
+        const report = (error, context) => {
+            const normalized = toError(error);
+            state.error = normalized;
+            options.onError?.(normalized, context);
+            errorHandler(normalized, context);
+            return normalized;
+        };
+        const run = (work, context = 'boundary') => {
+            runToken += 1;
+            try {
+                state.error = null;
+                return work();
+            }
+            catch (error) {
+                throw report(error, context);
+            }
+        };
+        const runAsync = async (work, context = 'boundary') => {
+            const token = ++runToken;
+            state.pending = true;
+            state.error = null;
+            try {
+                const value = await work();
+                return value;
+            }
+            catch (error) {
+                if (token !== runToken)
+                    throw toError(error);
+                throw report(error, context);
+            }
+            finally {
+                if (token === runToken)
+                    state.pending = false;
+            }
+        };
+        const render = (work, context = 'render') => {
+            try {
+                return run(work, context);
+            }
+            catch (error) {
+                return options.fallback(toError(error), reset);
+            }
+        };
+        const renderAsync = async (work, context = 'render') => {
+            try {
+                return await runAsync(work, context);
+            }
+            catch (error) {
+                return options.fallback(toError(error), reset);
+            }
+        };
+        return { state, run, runAsync, render, renderAsync, reset };
+    }
+    function createLoadingBoundary() {
+        const state = { error: null, pending: false };
+        let value;
+        let runToken = 0;
+        const run = async (work) => {
+            const token = ++runToken;
+            state.pending = true;
+            state.error = null;
+            try {
+                const nextValue = await work();
+                if (token === runToken)
+                    value = nextValue;
+                return nextValue;
+            }
+            catch (error) {
+                if (token === runToken)
+                    state.error = toError(error);
+                throw toError(error);
+            }
+            finally {
+                if (token === runToken)
+                    state.pending = false;
+            }
+        };
+        const render = (loading, ready) => state.pending ? loading : (value ?? ready);
+        return { state, run, render };
+    }
+
+    let activeScope = null;
+    const activeScopes = new Set();
+    let leakTimer;
+    class ScopeImpl {
+        parent;
+        createdAt = Date.now();
+        id = getDevToolsScopeId(this);
+        cleanups = new Set();
+        children = new Set();
+        disposedState = false;
+        constructor(detached = false) {
+            this.parent = detached ? null : activeScope;
+            if (this.parent instanceof ScopeImpl)
+                this.parent.children.add(this);
+            activeScopes.add(this);
+            emitDevToolsEvent({ type: 'scope:lifecycle', scopeId: this.id, phase: 'create' });
+        }
+        get disposed() { return this.disposedState; }
+        run(fn) {
+            if (this.disposedState)
+                throw new Error('[OneKit] Cannot run a disposed scope');
+            const previous = activeScope;
+            activeScope = this;
+            try {
+                return fn();
+            }
+            finally {
+                activeScope = previous;
+            }
+        }
+        add(dispose) {
+            if (this.disposedState) {
+                dispose();
+                return () => undefined;
+            }
+            let active = true;
+            const wrapped = () => {
+                if (!active)
+                    return;
+                active = false;
+                this.cleanups.delete(wrapped);
+                dispose();
+            };
+            this.cleanups.add(wrapped);
+            return wrapped;
+        }
+        diagnostics() {
+            return {
+                id: this.id,
+                disposed: this.disposedState,
+                createdAt: this.createdAt,
+                ageMs: Math.max(0, Date.now() - this.createdAt),
+                cleanupCount: this.cleanups.size,
+                childCount: this.children.size,
+            };
+        }
+        dispose() {
+            if (this.disposedState)
+                return;
+            this.disposedState = true;
+            for (const child of Array.from(this.children))
+                child.dispose();
+            this.children.clear();
+            for (const cleanup of Array.from(this.cleanups).reverse()) {
+                try {
+                    cleanup();
+                }
+                catch (error) {
+                    console.warn('[OneKit] Scope cleanup failed', error);
+                }
+            }
+            this.cleanups.clear();
+            activeScopes.delete(this);
+            if (this.parent instanceof ScopeImpl)
+                this.parent.children.delete(this);
+            emitDevToolsEvent({ type: 'scope:lifecycle', scopeId: this.id, phase: 'dispose' });
+        }
+    }
+    function effectScope(detached = false) { return new ScopeImpl(detached); }
+    function getCurrentScope() { return activeScope; }
+    function onScopeDispose(dispose) {
+        if (!activeScope)
+            return () => undefined;
+        return activeScope.add(dispose);
+    }
+    function withScope(fn, detached = false) {
+        const scope = effectScope(detached);
+        return { value: scope.run(fn), scope };
+    }
+    function registerDisposable(resource) {
+        const dispose = resource.dispose ?? resource.stop ?? resource.unsubscribe;
+        if (dispose)
+            onScopeDispose(() => dispose.call(resource));
+        return resource;
+    }
+    function getActiveScopeDiagnostics() {
+        return Array.from(activeScopes, (scope) => scope.diagnostics());
+    }
+    function enableScopeLeakWarnings(options = {}) {
+        disableScopeLeakWarnings();
+        const thresholdMs = Math.max(1_000, options.thresholdMs ?? 60_000);
+        const intervalMs = Math.max(1_000, options.intervalMs ?? 30_000);
+        const warn = () => {
+            for (const scope of activeScopes) {
+                const diagnostics = scope.diagnostics();
+                if (diagnostics.ageMs < thresholdMs || diagnostics.cleanupCount === 0)
+                    continue;
+                const message = `[OneKit] Scope ${diagnostics.id} has been active for ${diagnostics.ageMs}ms with ${diagnostics.cleanupCount} pending cleanup(s)`;
+                if (options.onWarning)
+                    options.onWarning(diagnostics);
+                else
+                    console.warn(message, diagnostics);
+                emitDevToolsEvent({ type: 'scope:lifecycle', scopeId: diagnostics.id, phase: 'create' });
+            }
+        };
+        leakTimer = setInterval(warn, intervalMs);
+        return disableScopeLeakWarnings;
+    }
+    function disableScopeLeakWarnings() {
+        if (leakTimer !== undefined)
+            clearInterval(leakTimer);
+        leakTimer = undefined;
+    }
+
+    const DEFAULT_SECURITY_CONFIG = {
+        ALLOWED_TAGS: [
+            'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+            'ul', 'ol', 'li', 'a', 'img', 'br', 'strong', 'em', 'b', 'i',
+            'table', 'thead', 'tbody', 'tr', 'th', 'td', 'input', 'button',
+            'main', 'section', 'article', 'header', 'footer', 'nav', 'aside',
+            'form', 'label', 'select', 'option', 'textarea', 'output'
+        ],
+        ALLOWED_ATTRIBUTES: [
+            'id', 'class', 'style', 'href', 'src', 'alt', 'title', 'type',
+            'name', 'value', 'placeholder', 'disabled', 'checked', 'selected',
+            'width', 'height', 'colspan', 'rowspan', 'role', 'tabindex', 'target', 'rel', 'aria-*', 'inputmode', 'data-*'
+        ],
+        enableSanitization: true,
+        enableValidation: true
+    };
+    let securityConfig = { ...DEFAULT_SECURITY_CONFIG };
+    // Sanitize HTML content with enhanced security
+    function sanitizeHTML(html) {
+        if (!securityConfig.enableSanitization)
+            return html;
+        const div = document.createElement('div');
+        div.innerHTML = html;
+        const sanitizeNode = (node) => {
+            if (node.nodeType === Node.ELEMENT_NODE) {
+                const element = node;
+                const tagName = element.tagName.toLowerCase();
+                if (!securityConfig.ALLOWED_TAGS.includes(tagName)) {
+                    element.remove();
+                    return;
+                }
+                // Remove disallowed attributes and dangerous ones
+                const attributes = Array.from(element.attributes);
+                for (const attr of attributes) {
+                    const attrName = attr.name.toLowerCase();
+                    const attrValue = attr.value;
+                    // Check for dangerous attribute patterns
+                    const dangerousAttrPatterns = [
+                        /^on\w+$/i, // Event handlers
+                        /^javascript:/i,
+                        /^vbscript:/i,
+                        /^data:/i,
+                        /expression\s*\(/i,
+                        /eval\s*\(/i,
+                        /Function\s*\(/i
+                    ];
+                    const isDangerous = dangerousAttrPatterns.some(pattern => pattern.test(attrName) || pattern.test(attrValue));
+                    const isDirective = attrName.startsWith('ok-') && /^ok-[a-z][a-z0-9]*(?:\.[a-z0-9_-]+)*$/i.test(attrName);
+                    const isAllowed = isDirective || securityConfig.ALLOWED_ATTRIBUTES.some(allowed => {
+                        if (allowed.endsWith('*')) {
+                            return attrName.startsWith(allowed.slice(0, -1));
+                        }
+                        return attrName === allowed;
+                    });
+                    if (!isAllowed || isDangerous) {
+                        element.removeAttribute(attr.name);
+                    }
+                }
+                // Sanitize children
+                const children = Array.from(element.childNodes);
+                for (const child of children) {
+                    sanitizeNode(child);
+                }
+            }
+            else if (node.nodeType === Node.TEXT_NODE) {
+                // Ensure text nodes don't contain dangerous content
+                const textContent = node.textContent || '';
+                const dangerousTextPatterns = [
+                    /javascript:/i,
+                    /vbscript:/i,
+                    /data:/i,
+                    /on\w+\s*=/i
+                ];
+                if (dangerousTextPatterns.some(pattern => pattern.test(textContent))) {
+                    node.textContent = textContent.replace(/javascript:|vbscript:|data:|on\w+=/gi, '');
+                }
+            }
+        };
+        sanitizeNode(div);
+        return div.innerHTML;
+    }
+    // Validate CSS selector for security
+    function validateSelector(selector) {
+        if (!securityConfig.enableValidation)
+            return true;
+        // Basic validation - prevent script injection
+        const dangerousPatterns = [
+            /javascript:/i,
+            /vbscript:/i,
+            /data:/i,
+            /expression\s*\(/i,
+            /on\w+\s*=/i
+        ];
+        return !dangerousPatterns.some(pattern => pattern.test(selector));
+    }
+    // Validate URL protocols without requiring a browser global. Relative URLs are allowed.
+    function isSafeURL(url, base = 'http://onekit.invalid/') {
+        if (!securityConfig.enableValidation)
+            return true;
+        try {
+            const parsed = new URL(url, base);
+            return ['http:', 'https:'].includes(parsed.protocol);
+        }
+        catch {
+            return false;
+        }
+    }
+    // Sanitize URL
+    function sanitizeURL(url) {
+        if (!securityConfig.enableValidation)
+            return url;
+        try {
+            const origin = typeof window !== 'undefined' ? window.location.origin : 'http://onekit.invalid';
+            const parsed = new URL(url, origin);
+            if (!isSafeURL(url, `${origin}/`))
+                return '';
+            return parsed.href;
+        }
+        catch {
+            return '';
+        }
+    }
+    // Reject CSS values that can execute markup or trigger legacy CSS script bindings.
+    function sanitizeStyleValue(value) {
+        if (!securityConfig.enableValidation)
+            return value;
+        const unsafe = /(?:javascript|vbscript|data)\s*:|expression\s*\(|url\s*\(\s*["']?\s*(?:javascript|vbscript|data):|-moz-binding|behavior\s*:/i;
+        return unsafe.test(value) ? '' : value;
+    }
+    // Deep clone with security checks
+    function deepCloneSafe(obj) {
+        if (obj === null || typeof obj !== 'object')
+            return obj;
+        if (obj instanceof Date)
+            return new Date(obj);
+        if (obj instanceof RegExp)
+            return new RegExp(obj);
+        if (typeof obj === 'function')
+            return obj; // Functions are allowed but not cloned
+        if (Array.isArray(obj)) {
+            return obj.map(item => deepCloneSafe(item));
+        }
+        const cloned = Object.create(null);
+        for (const key of Object.keys(obj)) {
+            if (validateStorageKey(key) || !['__proto__', 'constructor', 'prototype'].includes(key)) {
+                cloned[key] = deepCloneSafe(obj[key]);
+            }
+        }
+        return cloned;
+    }
+    // Validate storage key
+    function validateStorageKey(key) {
+        if (!securityConfig.enableValidation)
+            return true;
+        // Prevent prototype pollution and other attacks
+        const dangerousKeys = [
+            '__proto__',
+            'constructor',
+            'prototype',
+            'toString',
+            'valueOf',
+            'hasOwnProperty',
+            'isPrototypeOf'
+        ];
+        return !dangerousKeys.includes(key) && typeof key === 'string' && key.length > 0;
+    }
+
+    // Core OneKit functionality
+    class OneKit {
+        elements = [];
+        static _cache = new Map();
+        constructor(selector) {
+            if (!selector) {
+                return;
+            }
+            if (selector instanceof Element) {
+                this.elements.push(selector);
+                return;
+            }
+            if (typeof selector === 'string') {
+                if (!validateSelector(selector)) {
+                    console.error('OneKit: Invalid selector - potential security risk');
+                    return;
+                }
+                if (selector.charAt(0) === '<' && selector.charAt(selector.length - 1) === '>') {
+                    const sanitized = sanitizeHTML(selector);
+                    const div = document.createElement('div');
+                    div.innerHTML = sanitized;
+                    for (let i = 0; i < div.childNodes.length; i++) {
+                        this.elements.push(div.childNodes[i]);
+                    }
+                    return;
+                }
+                const elements = document.querySelectorAll(selector);
+                for (let i = 0; i < elements.length; i++) {
+                    this.elements.push(elements[i]);
+                }
+                return;
+            }
+            if (selector instanceof NodeList) {
+                for (let i = 0; i < selector.length; i++) {
+                    this.elements.push(selector[i]);
+                }
+                return;
+            }
+            if (selector instanceof OneKit) {
+                this.elements = [...selector.elements];
+                return;
+            }
+            if (Array.isArray(selector)) {
+                this.elements = [...selector];
+                return;
+            }
+        }
+        // Core methods
+        first() {
+            if (this.elements.length > 0) {
+                return new OneKit(this.elements[0]);
+            }
+            return new OneKit();
+        }
+        last() {
+            if (this.elements.length > 0) {
+                return new OneKit(this.elements[this.elements.length - 1]);
+            }
+            return new OneKit();
+        }
+        each(callback) {
+            for (let i = 0; i < this.elements.length; i++) {
+                callback.call(this.elements[i], i, this.elements[i]);
+            }
+            return this;
+        }
+        find(selector) {
+            const elements = [];
+            this.each(function () {
+                const found = this.querySelectorAll(selector);
+                for (let i = 0; i < found.length; i++) {
+                    elements.push(found[i]);
+                }
+            });
+            return new OneKit(elements);
+        }
+        // DOM manipulation methods
+        class(className) {
+            return this.each(function () {
+                if (this.classList) {
+                    this.classList.add(className);
+                }
+                else {
+                    this.className += ' ' + className;
+                }
+            });
+        }
+        unclass(className) {
+            return this.each(function () {
+                if (this.classList) {
+                    this.classList.remove(className);
+                }
+                else {
+                    this.className = this.className.replace(new RegExp('(^|\\b)' + className.split(' ').join('|') + '(\\b|$)', 'gi'), ' ');
+                }
+            });
+        }
+        toggleClass(className) {
+            return this.each(function () {
+                if (this.classList) {
+                    this.classList.toggle(className);
+                }
+                else {
+                    const classes = this.className.split(' ');
+                    const existingIndex = classes.indexOf(className);
+                    if (existingIndex >= 0) {
+                        classes.splice(existingIndex, 1);
+                    }
+                    else {
+                        classes.push(className);
+                    }
+                    this.className = classes.join(' ');
+                }
+            });
+        }
+        html(content) {
+            if (content === undefined) {
+                return this.elements.length > 0 ? this.elements[0].innerHTML : null;
+            }
+            return this.each(function () {
+                this.innerHTML = sanitizeHTML(content);
+            });
+        }
+        text(content) {
+            if (content === undefined) {
+                return this.elements.length > 0 ? this.elements[0].textContent : null;
+            }
+            return this.each(function () {
+                this.textContent = content;
+            });
+        }
+        attr(name, value) {
+            const apply = (element, key, rawValue) => {
+                if (/^on/i.test(key))
+                    return;
+                const lowerKey = key.toLowerCase();
+                if (['href', 'src', 'action', 'formaction', 'poster'].includes(lowerKey) && !isSafeURL(rawValue)) {
+                    element.removeAttribute(key);
+                    return;
+                }
+                element.setAttribute(key, rawValue);
+            };
+            if (typeof name === 'object') {
+                return this.each(function () {
+                    for (const key of Object.keys(name))
+                        apply(this, key, name[key]);
+                });
+            }
+            if (value === undefined) {
+                return this.elements.length > 0 ? this.elements[0].getAttribute(name) || '' : '';
+            }
+            return this.each(function () { apply(this, name, value); });
+        }
+        unattr(name) {
+            return this.each(function () {
+                this.removeAttribute(name);
+            });
+        }
+        css(prop, value) {
+            const apply = (element, key, rawValue) => {
+                const safeValue = sanitizeStyleValue(String(rawValue));
+                if (safeValue)
+                    element.style[key] = safeValue;
+                else
+                    element.style[key] = '';
+            };
+            if (typeof prop === 'object') {
+                return this.each(function () {
+                    const element = this;
+                    for (const key of Object.keys(prop))
+                        apply(element, key, prop[key]);
+                });
+            }
+            if (value === undefined) {
+                if (this.elements.length > 0) {
+                    const styles = window.getComputedStyle(this.elements[0]);
+                    return styles.getPropertyValue(prop);
+                }
+                return null;
+            }
+            return this.each(function () { apply(this, prop, value); });
+        }
+        show() {
+            return this.each(function () {
+                this.style.display = '';
+            });
+        }
+        hide() {
+            return this.each(function () {
+                this.style.display = 'none';
+            });
+        }
+        toggle() {
+            return this.each(function () {
+                const element = this;
+                element.style.display = element.style.display === 'none' ? '' : 'none';
+            });
+        }
+        clone() {
+            const elements = [];
+            this.each(function () {
+                elements.push(this.cloneNode(true));
+            });
+            return new OneKit(elements);
+        }
+        parent() {
+            if (this.elements.length > 0) {
+                return new OneKit(this.elements[0].parentNode);
+            }
+            return new OneKit();
+        }
+        kids(selector) {
+            const elements = [];
+            this.each(function () {
+                const children = selector ?
+                    this.querySelectorAll(selector) :
+                    this.children;
+                for (let i = 0; i < children.length; i++) {
+                    elements.push(children[i]);
+                }
+            });
+            return new OneKit(elements);
+        }
+        sibs(selector) {
+            const elements = [];
+            this.each(function () {
+                if (this.parentNode) {
+                    const siblings = this.parentNode.children;
+                    for (let i = 0; i < siblings.length; i++) {
+                        if (siblings[i] !== this && (!selector || siblings[i].matches?.(selector))) {
+                            elements.push(siblings[i]);
+                        }
+                    }
+                }
+            });
+            return new OneKit(elements);
+        }
+        append(content) {
+            return this.each(function () {
+                if (typeof content === 'string') {
+                    const sanitized = sanitizeHTML(content);
+                    this.insertAdjacentHTML('beforeend', sanitized);
+                }
+                else if (content instanceof Element) {
+                    this.appendChild(content);
+                }
+                else if (content instanceof OneKit) {
+                    for (let i = 0; i < content.elements.length; i++) {
+                        this.appendChild(content.elements[i]);
+                    }
+                }
+            });
+        }
+        prepend(content) {
+            return this.each(function () {
+                if (typeof content === 'string') {
+                    const sanitized = sanitizeHTML(content);
+                    this.insertAdjacentHTML('afterbegin', sanitized);
+                }
+                else if (content instanceof Element) {
+                    this.insertBefore(content, this.firstChild);
+                }
+                else if (content instanceof OneKit) {
+                    for (let i = content.elements.length - 1; i >= 0; i--) {
+                        this.insertBefore(content.elements[i], this.firstChild);
+                    }
+                }
+            });
+        }
+        remove() {
+            return this.each(function () {
+                if (this.parentNode) {
+                    this.parentNode.removeChild(this);
+                }
+            });
+        }
+        on(event, selector, handler) {
+            if (typeof selector === 'function') {
+                handler = selector;
+                selector = undefined;
+            }
+            return this.each(function () {
+                if (selector && handler) {
+                    const delegatedSelector = selector;
+                    this.addEventListener(event, function (e) {
+                        if (e.target && e.target.matches?.(delegatedSelector)) {
+                            handler.call(e.target, e);
+                        }
+                    });
+                }
+                else if (handler) {
+                    this.addEventListener(event, handler);
+                }
+            });
+        }
+        off(event, handler) {
+            return this.each(function () {
+                this.removeEventListener(event, handler);
+            });
+        }
+        click(handler) {
+            return this.on('click', handler);
+        }
+        hover(enterHandler, leaveHandler) {
+            return this.on('mouseenter', enterHandler).on('mouseleave', leaveHandler);
+        }
+        focus(handler) {
+            return this.on('focus', handler);
+        }
+        // Animation methods
+        fade_in(duration = 400) {
+            return new Promise(resolve => {
+                this.each(function () {
+                    const element = this;
+                    element.style.opacity = '0';
+                    element.style.display = '';
+                    const start = performance.now();
+                    function animate(time) {
+                        let timeFraction = (time - start) / duration;
+                        if (timeFraction > 1)
+                            timeFraction = 1;
+                        element.style.opacity = timeFraction.toString();
+                        if (timeFraction < 1) {
+                            requestAnimationFrame(animate);
+                        }
+                        else {
+                            resolve(element);
+                        }
+                    }
+                    requestAnimationFrame(animate);
+                });
+            });
+        }
+        fade_out(duration = 400) {
+            return new Promise(resolve => {
+                this.each(function () {
+                    const element = this;
+                    const startOpacity = parseFloat(window.getComputedStyle(element).opacity);
+                    const start = performance.now();
+                    function animate(time) {
+                        let timeFraction = (time - start) / duration;
+                        if (timeFraction > 1)
+                            timeFraction = 1;
+                        element.style.opacity = (startOpacity * (1 - timeFraction)).toString();
+                        if (timeFraction < 1) {
+                            requestAnimationFrame(animate);
+                        }
+                        else {
+                            element.style.display = 'none';
+                            resolve(element);
+                        }
+                    }
+                    requestAnimationFrame(animate);
+                });
+            });
+        }
+        slide_up(duration = 400) {
+            return new Promise(resolve => {
+                this.each(function () {
+                    const element = this;
+                    const height = element.scrollHeight;
+                    element.style.height = height + 'px';
+                    element.style.overflow = 'hidden';
+                    element.style.transition = `height ${duration}ms`;
+                    element.offsetHeight; // Force reflow
+                    element.style.height = '0px';
+                    setTimeout(() => {
+                        element.style.display = 'none';
+                        element.style.height = '';
+                        element.style.overflow = '';
+                        element.style.transition = '';
+                        resolve(element);
+                    }, duration);
+                });
+            });
+        }
+        slide_down(duration = 400) {
+            return new Promise(resolve => {
+                this.each(function () {
+                    const element = this;
+                    element.style.display = '';
+                    const height = element.scrollHeight;
+                    element.style.height = '0px';
+                    element.style.overflow = 'hidden';
+                    element.style.transition = `height ${duration}ms`;
+                    element.offsetHeight; // Force reflow
+                    element.style.height = height + 'px';
+                    setTimeout(() => {
+                        element.style.height = '';
+                        element.style.overflow = '';
+                        element.style.transition = '';
+                        resolve(element);
+                    }, duration);
+                });
+            });
+        }
+        animate(props, duration = 400) {
+            return new Promise(resolve => {
+                this.each(function () {
+                    const element = this;
+                    const startValues = {};
+                    const changeValues = {};
+                    for (const prop in props) {
+                        const value = parseFloat(window.getComputedStyle(element)[prop]) || 0;
+                        startValues[prop] = value;
+                        changeValues[prop] = parseFloat(props[prop]) - value;
+                    }
+                    const start = performance.now();
+                    function animateStep(time) {
+                        let timeFraction = (time - start) / duration;
+                        if (timeFraction > 1)
+                            timeFraction = 1;
+                        for (const prop in props) {
+                            element.style[prop] = startValues[prop] + changeValues[prop] * timeFraction +
+                                (typeof props[prop] === 'string' && props[prop].includes('px') ? 'px' : '');
+                        }
+                        if (timeFraction < 1) {
+                            requestAnimationFrame(animateStep);
+                        }
+                        else {
+                            resolve(element);
+                        }
+                    }
+                    requestAnimationFrame(animateStep);
+                });
+            });
+        }
+        move(x, y, duration = 300) {
+            return new Promise(resolve => {
+                this.each(function () {
+                    const element = this;
+                    element.style.transition = `transform ${duration}ms ease-out`;
+                    element.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+                    const handleTransitionEnd = () => {
+                        element.removeEventListener('transitionend', handleTransitionEnd);
+                        resolve(element);
+                    };
+                    element.addEventListener('transitionend', handleTransitionEnd);
+                });
+            });
+        }
+        // Form methods
+        form_data() {
+            if (this.elements.length === 0)
+                return {};
+            const form = this.elements[0];
+            if (form.tagName !== 'FORM')
+                return {};
+            const data = {};
+            const inputs = form.querySelectorAll('input, select, textarea');
+            inputs.forEach(input => {
+                const inputEl = input;
+                if (inputEl.name && !inputEl.disabled) {
+                    if (inputEl.type === 'checkbox' || inputEl.type === 'radio') {
+                        if (inputEl.checked) {
+                            if (data[inputEl.name] === undefined) {
+                                data[inputEl.name] = inputEl.value;
+                            }
+                            else if (Array.isArray(data[inputEl.name])) {
+                                data[inputEl.name].push(inputEl.value);
+                            }
+                            else {
+                                data[inputEl.name] = [data[inputEl.name], inputEl.value];
+                            }
+                        }
+                    }
+                    else if (inputEl.type !== 'file') {
+                        data[inputEl.name] = inputEl.value;
+                    }
+                }
+            });
+            return data;
+        }
+        reset() {
+            return this.each(function () {
+                if (this.tagName === 'FORM') {
+                    this.reset();
+                }
+            });
+        }
+        // Utility methods
+        isVisible() {
+            if (this.elements.length === 0)
+                return false;
+            const el = this.elements[0];
+            const style = window.getComputedStyle(el);
+            return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+        }
+        inViewport(threshold = 0) {
+            if (this.elements.length === 0)
+                return false;
+            const el = this.elements[0];
+            const rect = el.getBoundingClientRect();
+            const windowHeight = window.innerHeight || document.documentElement.clientHeight;
+            const windowWidth = window.innerWidth || document.documentElement.clientWidth;
+            const vertInView = (rect.top <= windowHeight * (1 - threshold)) && ((rect.top + rect.height) >= windowHeight * threshold);
+            const horInView = (rect.left <= windowWidth * (1 - threshold)) && ((rect.left + rect.width) >= windowWidth * threshold);
+            return vertInView && horInView;
+        }
+        getDimensions() {
+            if (this.elements.length === 0)
+                return { width: 0, height: 0, innerWidth: 0, innerHeight: 0, top: 0, left: 0 };
+            const el = this.elements[0];
+            return {
+                width: el.offsetWidth,
+                height: el.offsetHeight,
+                innerWidth: el.clientWidth,
+                innerHeight: el.clientHeight,
+                top: el.offsetTop,
+                left: el.offsetLeft
+            };
+        }
+        log() {
+            if (this.elements.length > 0) {
+                console.log(this.elements[0]);
+            }
+            return this;
+        }
+        info() {
+            if (this.elements.length > 0) {
+                console.log({
+                    element: this.elements[0],
+                    tagName: this.elements[0].tagName,
+                    id: this.elements[0].id,
+                    className: this.elements[0].className,
+                    children: this.elements[0].children.length
+                });
+            }
+            return this;
+        }
+    }
+    // Main function
+    function ok(selector) {
+        return new OneKit(selector);
+    }
+    // Module registry
+    const modules = {};
+    ok.module = function (name, factory) {
+        modules[name] = factory;
+    };
+    // Static cache
+    OneKit._cache = new Map();
+    OneKit.clearCache = function () {
+        OneKit._cache.clear();
+    };
+    // Wrap critical methods with safeMethod
+    const criticalMethods = [
+        'find', 'html', 'text', 'attr', 'css', 'append', 'prepend',
+        'remove', 'on', 'off', 'fade_in', 'fade_out', 'slide_up',
+        'slide_down', 'animate', 'move'
+    ];
+    criticalMethods.forEach(methodName => {
+        if (OneKit.prototype[methodName]) {
+            const originalMethod = OneKit.prototype[methodName];
+            OneKit.prototype[methodName] = safeMethod(originalMethod);
+        }
+    });
+    // Initialize modules
+    const moduleNames = ['component', 'reactive', 'vdom', 'animation', 'gesture', 'api', 'utils', 'form', 'plugin', 'a11y', 'theme', 'router', 'storage', 'crypto', 'physics', 'timeline', 'scene3d', 'csp', 'cli', 'stories', 'wasm'];
+    moduleNames.forEach(name => {
+        if (modules[name]) {
+            modules[name]();
+        }
+    });
+    // Global error handlers are installed only in browser environments.
+    if (typeof window !== 'undefined') {
+        window.addEventListener('unhandledrejection', function (event) {
+            errorHandler(event.reason, 'Unhandled Promise Rejection');
+            event.preventDefault();
+        });
+        window.addEventListener('error', function (event) {
+            errorHandler(event.error, 'JavaScript Error');
+        });
+    }
+    // Expose to global
+    if (typeof window !== 'undefined') {
+        window.ok = ok;
+        window.OneKit = OneKit;
+    }
+    // Core OneKit functionality - Refactored into ES modules
+
+    class DependencyInjector {
+        services = new Map();
+        instances = new Map();
+        register(name, factory, dependencies = [], singleton = true) {
+            this.services.set(name, { factory, dependencies, singleton });
+        }
+        resolve(name) {
+            const service = this.services.get(name);
+            if (!service) {
+                throw new Error(`Service "${name}" not registered`);
+            }
+            if (service.singleton && this.instances.has(name)) {
+                return this.instances.get(name).instance;
+            }
+            const deps = service.dependencies?.map(dep => this.resolve(dep)) || [];
+            const instance = service.factory(...deps);
+            if (service.singleton) {
+                this.instances.set(name, { instance, singleton: true });
+            }
+            return instance;
+        }
+        has(name) {
+            return this.services.has(name);
+        }
+        clear() {
+            this.services.clear();
+            this.instances.clear();
+        }
+    }
+    const di = new DependencyInjector();
+
+    class OneKitPluginManager {
+        plugins = new Map();
+        installed = new Set();
+        register(plugin, options) {
+            if (this.plugins.has(plugin.name)) {
+                console.warn(`Plugin "${plugin.name}" is already registered. Overwriting...`);
+            }
+            this.plugins.set(plugin.name, plugin);
+            // Auto-install if not already installed
+            if (!this.installed.has(plugin.name)) {
+                try {
+                    plugin.install({}, options);
+                    this.installed.add(plugin.name);
+                }
+                catch (error) {
+                    console.error(`Failed to install plugin "${plugin.name}":`, error);
+                }
+            }
+        }
+        unregister(name) {
+            const plugin = this.plugins.get(name);
+            if (plugin && plugin.uninstall) {
+                try {
+                    plugin.uninstall({});
+                    this.installed.delete(name);
+                }
+                catch (error) {
+                    console.error(`Failed to uninstall plugin "${name}":`, error);
+                }
+            }
+            this.plugins.delete(name);
+        }
+        get(name) {
+            return this.plugins.get(name);
+        }
+        list() {
+            return Array.from(this.plugins.values());
+        }
+        clear() {
+            for (const [name, plugin] of this.plugins) {
+                if (plugin.uninstall && this.installed.has(name)) {
+                    try {
+                        plugin.uninstall({});
+                    }
+                    catch (error) {
+                        console.error(`Failed to uninstall plugin "${name}":`, error);
+                    }
+                }
+            }
+            this.plugins.clear();
+            this.installed.clear();
+        }
+    }
+    const pluginManager = new OneKitPluginManager();
+
+    // Reactive State Management Module (Vue 3-style)
+    // Global state
+    const state$1 = {};
+    const watchers = {};
+    // Dependency tracking
+    const targetMap = new WeakMap();
+    const proxyCache = new WeakMap();
+    let activeEffect = null;
+    const effectStack = [];
+    // Batch updates
+    let batchDepth = 0;
+    const updateQueue = new Set();
+    let isFlushing = false;
+    function queueJob(job) {
+        if (!updateQueue.has(job)) {
+            updateQueue.add(job);
+            if (!isFlushing) {
+                isFlushing = true;
+                queueMicrotask(flushJobs);
+            }
+        }
+    }
+    function flushJobs() {
+        updateQueue.forEach(job => job());
+        updateQueue.clear();
+        isFlushing = false;
+    }
+    function runCleanups(effectFn) {
+        const callbacks = effectFn.cleanups.splice(0);
+        callbacks.forEach(callback => {
+            try {
+                callback();
+            }
+            catch (error) {
+                console.error('OneKit effect cleanup failed:', error);
+            }
+        });
+    }
+    function cleanup$1(effectFn) {
+        clearDevToolsDependencies(getDevToolsEffectId(effectFn));
+        effectFn.deps.forEach(dep => dep.delete(effectFn));
+        effectFn.deps.length = 0;
+    }
+    function track(target, key) {
+        if (!activeEffect || activeEffect.stopped)
+            return;
+        let depsMap = targetMap.get(target);
+        if (!depsMap) {
+            depsMap = new Map();
+            targetMap.set(target, depsMap);
+        }
+        let dep = depsMap.get(key);
+        if (!dep) {
+            dep = new Set();
+            depsMap.set(key, dep);
+        }
+        if (!dep.has(activeEffect)) {
+            dep.add(activeEffect);
+            activeEffect.deps.push(dep);
+            recordDevToolsDependency(getDevToolsEffectId(activeEffect), getDevToolsTargetId(target), String(key));
+        }
+    }
+    function isArrayIndex(key) {
+        return typeof key === 'string' && /^(0|[1-9]\d*)$/.test(key);
+    }
+    function trigger(target, key, oldValue, newValue) {
+        emitDevToolsEvent({
+            type: 'reactive:trigger',
+            targetId: getDevToolsTargetId(target),
+            key: String(key),
+            oldValue,
+            newValue
+        });
+        const depsMap = targetMap.get(target);
+        if (!depsMap)
+            return;
+        const effectsToRun = new Set();
+        depsMap.get(key)?.forEach(effect => effectsToRun.add(effect));
+        // Array index additions change length, while shortening an array invalidates
+        // effects that read removed indexes. The implicit length write performed by
+        // push/splice is not consistently observable through a Proxy set trap.
+        if (Array.isArray(target)) {
+            if (isArrayIndex(key) && Number(key) >= target.length - 1) {
+                depsMap.get('length')?.forEach(effect => effectsToRun.add(effect));
+            }
+            if (key === 'length' && typeof newValue === 'number') {
+                depsMap.forEach((effects, depKey) => {
+                    if (isArrayIndex(depKey) && Number(depKey) >= newValue) {
+                        effects.forEach(effect => effectsToRun.add(effect));
+                    }
+                });
+            }
+        }
+        if (effectsToRun.size === 0)
+            return;
+        effectsToRun.forEach(effect => {
+            if (effect.options?.scheduler) {
+                effect.options.scheduler(effect);
+            }
+            else {
+                if (batchDepth > 0) {
+                    queueJob(effect);
+                }
+                else {
+                    effect();
+                }
+            }
+        });
+    }
+    function reactive(obj) {
+        const cached = proxyCache.get(obj);
+        if (cached)
+            return cached;
+        const proxy = new Proxy(obj, {
+            get(target, key, receiver) {
+                const result = Reflect.get(target, key, receiver);
+                track(target, key);
+                if (typeof result === 'object' && result !== null) {
+                    return reactive(result);
+                }
+                return result;
+            },
+            set(target, key, value, receiver) {
+                const oldValue = Reflect.get(target, key, receiver);
+                const result = Reflect.set(target, key, value, receiver);
+                if (oldValue !== value) {
+                    trigger(target, key, oldValue, value);
+                    // Also trigger watchers for backward compatibility
+                    if (watchers[key]) {
+                        watchers[key].forEach(watcher => {
+                            watcher.callback(value, oldValue, watcher.property);
+                        });
+                    }
+                }
+                return result;
+            }
+        });
+        proxyCache.set(obj, proxy);
+        return proxy;
+    }
+    function computed(getter) {
+        let value;
+        let dirty = true;
+        const effectFn = effect(() => {
+            value = getter();
+        }, {
+            lazy: true,
+            scheduler: () => {
+                dirty = true;
+                trigger(computedRef, 'value');
+            }
+        });
+        const computedRef = {
+            get value() {
+                if (dirty) {
+                    effectFn();
+                    dirty = false;
+                }
+                track(computedRef, 'value');
+                return value;
+            },
+            __isComputed: true
+        };
+        return computedRef;
+    }
+    function effect(fn, options = {}) {
+        const effectFn = (() => {
+            if (effectFn.stopped || effectStack.includes(effectFn)) {
+                return; // Prevent infinite recursion
+            }
+            emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'run' });
+            runCleanups(effectFn);
+            cleanup$1(effectFn);
+            try {
+                effectStack.push(effectFn);
+                activeEffect = effectFn;
+                const registerCleanup = callback => {
+                    if (!effectFn.stopped)
+                        effectFn.cleanups.push(callback);
+                };
+                return fn(registerCleanup);
+            }
+            finally {
+                effectStack.pop();
+                activeEffect = effectStack[effectStack.length - 1] || null;
+            }
+        });
+        effectFn.deps = [];
+        effectFn.cleanups = [];
+        effectFn.options = options;
+        const effectId = getDevToolsEffectId(effectFn);
+        const ownerScope = getCurrentScope();
+        registerDevToolsResource({
+            resourceId: effectId,
+            ownerId: ownerScope ? getDevToolsScopeId(ownerScope) : null,
+            resourceType: 'effect',
+            createdAt: Date.now(),
+        });
+        emitDevToolsEvent({
+            type: 'resource:lifecycle',
+            resourceId: effectId,
+            ownerId: ownerScope ? getDevToolsScopeId(ownerScope) : null,
+            resourceType: 'effect',
+            phase: 'create',
+        });
+        if (!options.lazy) {
+            effectFn();
+        }
+        onScopeDispose(() => {
+            emitDevToolsEvent({
+                type: 'resource:lifecycle',
+                resourceId: effectId,
+                ownerId: ownerScope ? getDevToolsScopeId(ownerScope) : null,
+                resourceType: 'effect',
+                phase: 'dispose',
+            });
+            disposeDevToolsResource(effectId);
+            stop(effectFn);
+        });
+        return effectFn;
+    }
+    function stop(runner) {
+        const effectFn = runner;
+        effectFn.stopped = true;
+        runCleanups(effectFn);
+        emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'stop' });
+        cleanup$1(effectFn);
+    }
+    // Alias for effect
+    const autorun = effect;
+    function watch(source, callback, options = {}) {
+        let getter;
+        let oldValue;
+        if (typeof source === 'string' || typeof source === 'symbol') {
+            const key = source;
+            getter = () => state$1[key];
+            // Backward compatibility
+            if (!watchers[key]) {
+                watchers[key] = [];
+            }
+            const watcher = { callback: callback, property: key };
+            watchers[key].push(watcher);
+            return () => {
+                const index = watchers[key].indexOf(watcher);
+                if (index > -1) {
+                    watchers[key].splice(index, 1);
+                }
+            };
+        }
+        else if (typeof source === 'function') {
+            getter = source;
+        }
+        else if (typeof source === 'object' && source !== null) {
+            getter = () => traverse(source, options.deep ?? true);
+        }
+        else {
+            throw new Error('Invalid watch source');
+        }
+        const job = () => {
+            const newValue = runner();
+            callback(newValue, oldValue);
+            oldValue = newValue;
+        };
+        const runner = effect(getter, {
+            lazy: true,
+            scheduler: job
+        });
+        if (options.immediate) {
+            job();
+        }
+        else {
+            oldValue = runner();
+        }
+        return () => {
+            stop(runner);
+        };
+    }
+    function traverse(value, deep = false, seen = new Set()) {
+        if (!deep || typeof value !== 'object' || value === null || seen.has(value)) {
+            return value;
+        }
+        seen.add(value);
+        if (Array.isArray(value)) {
+            const array = value;
+            // Read length explicitly so deep watchers observe push/pop/splice even
+            // when the mutation adds an index that did not exist during registration.
+            for (let index = 0; index < array.length; index += 1) {
+                traverse(array[index], true, seen);
+            }
+        }
+        else {
+            for (const key of Object.keys(value)) {
+                traverse(value[key], true, seen);
+            }
+        }
+        return value;
+    }
+    function batch(fn) {
+        batchDepth += 1;
+        try {
+            return fn();
+        }
+        finally {
+            batchDepth -= 1;
+            if (batchDepth === 0)
+                flushJobs();
+        }
+    }
+    function nextTick(callback) {
+        return Promise.resolve().then(() => callback?.());
+    }
+    function snapshot(obj) {
+        return deepCloneSafe(obj);
+    }
+    function bind(element, reactiveObj, property, attribute = 'value') {
+        const el = typeof element === 'string' ? document.querySelector(element) : element;
+        if (!el)
+            return;
+        // Validate property to prevent prototype pollution
+        if (!validateStorageKey(property)) {
+            console.error('OneKit Security: Invalid property key (prototype pollution attempt blocked)');
+            return;
+        }
+        // Set initial value
+        const initialValue = reactiveObj[property];
+        if (initialValue !== undefined) {
+            el[attribute] = initialValue;
+        }
+        el.addEventListener('input', function () {
+            // Sanitize input value
+            let value = this[attribute];
+            if (typeof value === 'string') {
+                // For text inputs, sanitize but preserve content
+                value = value.replace(/\0/g, ''); // Remove null bytes
+            }
+            reactiveObj[property] = value;
+        });
+        watch(property, function (newValue) {
+            // Sanitize output value for HTML attributes
+            if (typeof newValue === 'string' && attribute === 'innerHTML') {
+                el[attribute] = newValue; // Note: sanitization should be handled by caller
+            }
+            else {
+                el[attribute] = newValue;
+            }
+        });
+    }
+
+    const blockedIdentifiers = new Set(['globalThis', 'window', 'document', 'Function', 'eval', 'constructor', '__proto__', 'prototype', 'import', 'new']);
+    function tokenize(input) {
+        const tokens = [];
+        let index = 0;
+        while (index < input.length) {
+            const rest = input.slice(index);
+            const whitespace = rest.match(/^\s+/);
+            if (whitespace) {
+                index += whitespace[0].length;
+                continue;
+            }
+            const string = rest.match(/^("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/);
+            if (string) {
+                tokens.push({ type: 'string', value: string[0] });
+                index += string[0].length;
+                continue;
+            }
+            const number = rest.match(/^\d+(?:\.\d+)?/);
+            if (number) {
+                tokens.push({ type: 'number', value: number[0] });
+                index += number[0].length;
+                continue;
+            }
+            const identifier = rest.match(/^[A-Za-z_$][\w$]*/);
+            if (identifier) {
+                if (blockedIdentifiers.has(identifier[0]))
+                    throw new Error(`Blocked identifier: ${identifier[0]}`);
+                tokens.push({ type: 'identifier', value: identifier[0] });
+                index += identifier[0].length;
+                continue;
+            }
+            const operator = rest.match(/^(===|!==|==|!=|>=|<=|&&|\|\||[+\-*/%><!?:.,()[\]])/);
+            if (operator) {
+                const value = operator[0];
+                tokens.push({ type: value.match(/^[()[\].,?:]$/) ? 'punctuation' : 'operator', value });
+                index += value.length;
+                continue;
+            }
+            throw new Error(`Unsupported token near: ${rest.slice(0, 12)}`);
+        }
+        tokens.push({ type: 'eof', value: '' });
+        return tokens;
+    }
+    class Parser {
+        tokens;
+        context;
+        index = 0;
+        constructor(tokens, context) {
+            this.tokens = tokens;
+            this.context = context;
+        }
+        parse() {
+            const result = this.parseConditional();
+            if (this.peek().type !== 'eof')
+                throw new Error(`Unexpected token: ${this.peek().value}`);
+            return result;
+        }
+        peek() { return this.tokens[this.index]; }
+        take(value) {
+            const token = this.peek();
+            if (value && token.value !== value)
+                throw new Error(`Expected ${value}, received ${token.value}`);
+            this.index += 1;
+            return token;
+        }
+        parseConditional() {
+            const condition = this.parseOr();
+            if (this.peek().value !== '?')
+                return condition;
+            this.take('?');
+            const whenTrue = this.parseConditional();
+            this.take(':');
+            const whenFalse = this.parseConditional();
+            return condition ? whenTrue : whenFalse;
+        }
+        parseOr() {
+            let value = this.parseAnd();
+            while (this.peek().value === '||') {
+                this.take();
+                const right = this.parseAnd();
+                value = value || right;
+            }
+            return value;
+        }
+        parseAnd() {
+            let value = this.parseEquality();
+            while (this.peek().value === '&&') {
+                this.take();
+                const right = this.parseEquality();
+                value = value && right;
+            }
+            return value;
+        }
+        parseEquality() {
+            let value = this.parseComparison();
+            while (['===', '!==', '==', '!='].includes(this.peek().value)) {
+                const operator = this.take().value;
+                const right = this.parseComparison();
+                value = operator === '===' ? value === right : operator === '!==' ? value !== right : operator === '==' ? value == right : value != right;
+            }
+            return value;
+        }
+        parseComparison() {
+            let value = this.parseTerm();
+            while (['>', '<', '>=', '<='].includes(this.peek().value)) {
+                const operator = this.take().value;
+                const right = this.parseTerm();
+                if (operator === '>')
+                    value = value > right;
+                if (operator === '<')
+                    value = value < right;
+                if (operator === '>=')
+                    value = value >= right;
+                if (operator === '<=')
+                    value = value <= right;
+            }
+            return value;
+        }
+        parseTerm() {
+            let value = this.parseFactor();
+            while (['+', '-'].includes(this.peek().value)) {
+                const operator = this.take().value;
+                const right = this.parseFactor();
+                value = operator === '+' ? value + right : value - right;
+            }
+            return value;
+        }
+        parseFactor() {
+            let value = this.parseUnary();
+            while (['*', '/', '%'].includes(this.peek().value)) {
+                const operator = this.take().value;
+                const right = this.parseUnary();
+                if (operator === '*')
+                    value = value * right;
+                if (operator === '/')
+                    value = value / right;
+                if (operator === '%')
+                    value = value % right;
+            }
+            return value;
+        }
+        parseUnary() {
+            if (this.peek().value === '!') {
+                this.take();
+                return !this.parseUnary();
+            }
+            if (this.peek().value === '-') {
+                this.take();
+                return -this.parseUnary();
+            }
+            if (this.peek().value === '+') {
+                this.take();
+                return +this.parseUnary();
+            }
+            return this.parsePostfix().value;
+        }
+        parsePostfix() {
+            let reference = this.parsePrimary();
+            while (this.peek().value === '.' || this.peek().value === '[' || this.peek().value === '(') {
+                if (this.peek().value === '.') {
+                    this.take('.');
+                    const key = this.take().value;
+                    if (blockedIdentifiers.has(key))
+                        throw new Error(`Blocked property: ${key}`);
+                    const owner = reference.value;
+                    reference = { value: owner == null ? undefined : owner[key], owner };
+                }
+                else if (this.peek().value === '[') {
+                    this.take('[');
+                    const key = this.parseConditional();
+                    this.take(']');
+                    const owner = reference.value;
+                    reference = { value: owner == null ? undefined : owner[key], owner };
+                }
+                else {
+                    this.take('(');
+                    const args = [];
+                    if (this.peek().value !== ')') {
+                        do {
+                            args.push(this.parseConditional());
+                        } while (this.peek().value === ',' && (this.take(), true));
+                    }
+                    this.take(')');
+                    if (typeof reference.value !== 'function')
+                        throw new Error('Expression value is not callable');
+                    reference = { value: reference.value.apply(reference.owner ?? this.context, args), owner: this.context };
+                }
+            }
+            return reference;
+        }
+        parsePrimary() {
+            const token = this.take();
+            if (token.type === 'number')
+                return { value: Number(token.value), owner: this.context };
+            if (token.type === 'string')
+                return { value: JSON.parse(token.value[0] === '"' ? token.value : `"${token.value.slice(1, -1).replace(/"/g, '\\"')}"`), owner: this.context };
+            if (token.value === '(') {
+                const value = this.parseConditional();
+                this.take(')');
+                return { value, owner: this.context };
+            }
+            if (token.type === 'identifier') {
+                if (token.value === 'true')
+                    return { value: true, owner: this.context };
+                if (token.value === 'false')
+                    return { value: false, owner: this.context };
+                if (token.value === 'null')
+                    return { value: null, owner: this.context };
+                return { value: this.context[token.value], owner: this.context };
+            }
+            throw new Error(`Unexpected token: ${token.value}`);
+        }
+    }
+    function evaluateSafeExpression(expression, context) {
+        if (!expression.trim() || /[;{}]|=>|`/.test(expression))
+            return undefined;
+        try {
+            return new Parser(tokenize(expression), context ?? {}).parse();
+        }
+        catch {
+            return undefined;
+        }
+    }
+
+    // Template Engine Module with Directives
+    const directives = {};
+    // Register a directive
+    function registerDirective(name, handler) {
+        directives[name] = handler;
+    }
+    // Parse directive from attribute name
+    function parseDirective(attrName) {
+        const directiveRegex = /^ok-([a-zA-Z_][a-zA-Z0-9_]*)(?:\.(.*))?$/;
+        const match = attrName.match(directiveRegex);
+        if (!match)
+            return null;
+        const name = match[1];
+        const modifiers = match[2] ? match[2].split('.') : [];
+        return { name, modifiers, rawName: attrName };
+    }
+    // Evaluate the deliberately small, side-effect-limited expression grammar.
+    // No dynamic JavaScript compilation is used here.
+    function evaluateExpression(expression, context) {
+        return evaluateSafeExpression(expression, context ?? {});
+    }
+    function assignExpression(expression, context, value) {
+        const path = expression.trim().split('.');
+        if (!path.length || path.some(part => !/^[A-Za-z_$][\w$]*$/.test(part)))
+            return false;
+        let target = context;
+        for (const key of path.slice(0, -1)) {
+            if (target == null || typeof target !== 'object')
+                return false;
+            target = target[key];
+        }
+        if (target == null || typeof target !== 'object')
+            return false;
+        target[path[path.length - 1]] = value;
+        return true;
+    }
+    // Compile template with directives
+    function compileTemplate(template, context) {
+        // Create a temporary container
+        const container = document.createElement('div');
+        container.innerHTML = sanitizeHTML(template);
+        // Process all elements for directives
+        const elements = container.querySelectorAll('*');
+        const directiveBindings = [];
+        elements.forEach(element => {
+            const attributes = Array.from(element.attributes);
+            attributes.forEach(attr => {
+                const directive = parseDirective(attr.name);
+                if (!directive)
+                    return;
+                const { name, modifiers, rawName } = directive;
+                const expression = attr.value;
+                // Remove the directive attribute
+                element.removeAttribute(rawName);
+                // Store binding for later processing
+                directiveBindings.push({
+                    element,
+                    directive: name,
+                    expression,
+                    modifiers
+                });
+            });
+        });
+        // Process directive bindings
+        directiveBindings.forEach(binding => {
+            const handler = directives[binding.directive];
+            if (!handler) {
+                console.warn(`Unknown directive: o-${binding.directive}`);
+                return;
+            }
+            const directiveCtx = {
+                element: binding.element,
+                expression: binding.expression,
+                modifiers: binding.modifiers,
+                rootContext: context
+            };
+            // Create reactive binding
+            const getter = () => evaluateExpression(binding.expression, context);
+            if (handler.bind) {
+                // Event expressions must run only when the event fires, not during bind.
+                directiveCtx.value = binding.directive === 'on' ? undefined : getter();
+                handler.bind(directiveCtx);
+            }
+            if (handler.update) {
+                // Create effect for reactive updates
+                const effectFn = effect(() => {
+                    const newValue = getter();
+                    directiveCtx.oldValue = directiveCtx.value;
+                    directiveCtx.value = newValue;
+                    handler.update(directiveCtx);
+                });
+                binding.cleanup = () => {
+                    stop(effectFn);
+                    handler.unbind?.(directiveCtx);
+                };
+                binding.element.__onekitTemplateCleanup = binding.cleanup;
+            }
+        });
+        // Compile text interpolations into fine-grained text-node effects.
+        // Each effect updates only its own text node instead of replacing the root DOM.
+        const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+        const textNodes = [];
+        let currentNode = walker.nextNode();
+        while (currentNode) {
+            textNodes.push(currentNode);
+            currentNode = walker.nextNode();
+        }
+        textNodes.forEach((textNode) => {
+            const source = textNode.nodeValue ?? '';
+            if (!/\{\{[^}]+\}\}/.test(source))
+                return;
+            effect(() => {
+                const rendered = source.replace(/\{\{([^}]+)\}\}/g, (_match, expression) => {
+                    const value = evaluateExpression(String(expression).trim(), context);
+                    return value === undefined || value === null ? '' : String(value);
+                });
+                textNode.nodeValue = rendered;
+            });
+        });
+        // Return the first child (the actual template content)
+        return container.firstElementChild || container;
+    }
+    // Built-in directives
+    // ok-if directive
+    registerDirective('if', {
+        bind(ctx) {
+            ctx.element.style.display = ctx.value ? '' : 'none';
+        },
+        update(ctx) {
+            ctx.element.style.display = ctx.value ? '' : 'none';
+        }
+    });
+    // v-show directive
+    registerDirective('show', {
+        bind(ctx) {
+            ctx.element.style.display = ctx.value ? '' : 'none';
+        },
+        update(ctx) {
+            ctx.element.style.display = ctx.value ? '' : 'none';
+        }
+    });
+    // ok-for directive
+    registerDirective('for', {
+        bind(ctx) {
+            const forMatch = ctx.expression.match(/^\s*\(?(\w+)(?:\s*,\s*(\w+))?\)?\s+in\s+(.+)$/);
+            if (!forMatch) {
+                console.error('Invalid ok-for expression:', ctx.expression);
+                return;
+            }
+            const [, itemName, indexName, collectionExpr] = forMatch;
+            const templateElement = ctx.element.cloneNode(true);
+            const parent = ctx.element.parentElement;
+            if (!parent)
+                return;
+            parent.removeChild(ctx.element);
+            let blocks = new Map();
+            const itemKey = (item, index) => {
+                if (item && typeof item === 'object') {
+                    const record = item;
+                    const key = record.id ?? record.key;
+                    if (typeof key === 'string' || typeof key === 'number')
+                        return key;
+                }
+                return index;
+            };
+            const renderList = (items) => {
+                if (!Array.isArray(items)) {
+                    console.error('ok-for collection must be an array:', collectionExpr);
+                    return;
+                }
+                const nextBlocks = new Map();
+                const ordered = [];
+                const seenKeys = new Set();
+                items.forEach((item, index) => {
+                    const baseKey = itemKey(item, index);
+                    let key = baseKey;
+                    if (seenKeys.has(baseKey)) {
+                        key = `${String(baseKey)}::duplicate:${index}`;
+                        console.warn(`[OneKit] Duplicate ok-for key "${String(baseKey)}"; using a positional fallback for item ${index}.`);
+                    }
+                    seenKeys.add(key);
+                    const previous = blocks.get(key);
+                    if (previous) {
+                        previous.context[itemName] = item;
+                        if (indexName)
+                            previous.context[indexName] = index;
+                        nextBlocks.set(key, previous);
+                        ordered.push(previous.element);
+                        return;
+                    }
+                    const context = reactive({
+                        ...ctx.rootContext,
+                        [itemName]: item,
+                        ...(indexName ? { [indexName]: index } : {}),
+                    });
+                    const scope = effectScope(true);
+                    const element = scope.run(() => compileTemplate(templateElement.outerHTML, context));
+                    const block = { key, element, scope, context };
+                    nextBlocks.set(key, block);
+                    ordered.push(element);
+                });
+                blocks.forEach((block, key) => {
+                    if (!nextBlocks.has(key))
+                        block.scope.dispose();
+                });
+                ordered.forEach((element, index) => {
+                    const anchor = parent.childNodes[index] ?? null;
+                    if (anchor !== element)
+                        parent.insertBefore(element, anchor);
+                });
+                Array.from(parent.childNodes).forEach((node) => {
+                    if (!ordered.includes(node))
+                        parent.removeChild(node);
+                });
+                blocks = nextBlocks;
+            };
+            ctx.element.__onekitForUpdate = renderList;
+            ctx.element.__onekitForCollectionExpr = collectionExpr;
+            renderList(evaluateExpression(collectionExpr, ctx.rootContext));
+            onScopeDispose(() => {
+                blocks.forEach(block => block.scope.dispose());
+                blocks.clear();
+            });
+        },
+        update(ctx) {
+            const element = ctx.element;
+            const renderList = element.__onekitForUpdate;
+            const collectionExpr = element.__onekitForCollectionExpr;
+            renderList?.(collectionExpr ? evaluateExpression(collectionExpr, ctx.rootContext) : ctx.value);
+        }
+    });
+    // v-bind directive
+    registerDirective('bind', {
+        bind(ctx) {
+            updateBind(ctx);
+        },
+        update(ctx) {
+            updateBind(ctx);
+        }
+    });
+    function updateBind(ctx) {
+        const element = ctx.element;
+        const attrName = ctx.modifiers[0] || 'value'; // Default to 'value' if no modifier
+        if (attrName === 'class') {
+            element.className = ctx.value == null ? '' : String(ctx.value);
+        }
+        else if (attrName === 'style') {
+            if (ctx.value && typeof ctx.value === 'object') {
+                Object.assign(element.style, ctx.value);
+            }
+            else {
+                element.removeAttribute('style');
+            }
+        }
+        else if (attrName === 'href' || attrName === 'src') {
+            const safeURL = ctx.value == null ? '' : sanitizeURL(String(ctx.value));
+            if (safeURL)
+                element.setAttribute(attrName, safeURL);
+            else
+                element.removeAttribute(attrName);
+        }
+        else if (ctx.value == null || ctx.value === false) {
+            element.removeAttribute(attrName);
+        }
+        else {
+            element.setAttribute(attrName, String(ctx.value));
+        }
+    }
+    // o-model directive
+    registerDirective('model', {
+        bind(ctx) {
+            const element = ctx.element;
+            const eventType = getEventType(element);
+            // Set initial value
+            setElementValue(element, ctx.value);
+            // Listen for changes
+            const handler = () => {
+                const newValue = getElementValue(element);
+                if (!assignExpression(ctx.expression, ctx.rootContext, newValue)) {
+                    console.error('ok-model expression must be an assignable property path:', ctx.expression);
+                }
+            };
+            element.addEventListener(eventType, handler);
+            // Store cleanup
+            element._vmodelCleanup = handler;
+        },
+        update(ctx) {
+            const element = ctx.element;
+            setElementValue(element, ctx.value);
+        },
+        unbind(ctx) {
+            const element = ctx.element;
+            const handler = element._vmodelCleanup;
+            if (handler) {
+                const eventType = getEventType(element);
+                element.removeEventListener(eventType, handler);
+            }
+        }
+    });
+    function getEventType(element) {
+        const tagName = element.tagName.toLowerCase();
+        const type = element.type;
+        if (tagName === 'select')
+            return 'change';
+        if (type === 'checkbox' || type === 'radio')
+            return 'change';
+        return 'input';
+    }
+    function getElementValue(element) {
+        const tagName = element.tagName.toLowerCase();
+        if (tagName === 'select') {
+            const select = element;
+            if (select.multiple) {
+                return Array.from(select.selectedOptions).map(option => option.value);
+            }
+            return select.value;
+        }
+        const inputElement = element;
+        const type = inputElement.type;
+        if (type === 'checkbox') {
+            return inputElement.checked;
+        }
+        if (type === 'radio') {
+            return inputElement.checked ? inputElement.value : undefined;
+        }
+        if (type === 'number') {
+            return parseFloat(inputElement.value) || 0;
+        }
+        return inputElement.value;
+    }
+    function setElementValue(element, value) {
+        const tagName = element.tagName.toLowerCase();
+        if (tagName === 'select') {
+            const select = element;
+            if (select.multiple && Array.isArray(value)) {
+                Array.from(select.options).forEach(option => {
+                    option.selected = value.includes(option.value);
+                });
+            }
+            else {
+                select.value = value;
+            }
+            return;
+        }
+        const inputElement = element;
+        const type = inputElement.type;
+        if (type === 'checkbox') {
+            inputElement.checked = Boolean(value);
+            return;
+        }
+        if (type === 'radio') {
+            inputElement.checked = inputElement.value === value;
+            return;
+        }
+        inputElement.value = value;
+    }
+    // v-on directive
+    registerDirective('on', {
+        bind(ctx) {
+            const element = ctx.element;
+            const eventType = ctx.modifiers[0] || 'click'; // Default to click
+            const handler = (event) => {
+                // Prevent default if .prevent modifier
+                if (ctx.modifiers.includes('prevent')) {
+                    event.preventDefault();
+                }
+                // Stop propagation if .stop modifier
+                if (ctx.modifiers.includes('stop')) {
+                    event.stopPropagation();
+                }
+                // Preserve the reactive root Proxy so methods and state remain available.
+                const eventContext = new Proxy({ $event: event }, {
+                    get(target, key) {
+                        if (key === '$event')
+                            return target.$event;
+                        return ctx.rootContext?.[key];
+                    },
+                    has(_target, key) {
+                        return key === '$event' || key in (ctx.rootContext ?? {});
+                    },
+                });
+                evaluateExpression(ctx.expression, eventContext);
+            };
+            element.addEventListener(eventType, handler);
+            // Store cleanup
+            element._vonCleanup = { eventType, handler };
+        },
+        unbind(ctx) {
+            const element = ctx.element;
+            const cleanup = element._vonCleanup;
+            if (cleanup) {
+                element.removeEventListener(cleanup.eventType, cleanup.handler);
+            }
+        }
+    });
+    // Initialize built-in directives
+    function initTemplateEngine() {
+        // Directives are already registered above
+    }
+
+    /* OneKit style: predictable DOM ownership, keyed updates, explicit prop diffing, and small renderer primitives. */
+    const eventListeners = new WeakMap();
+    function createElement(tag, props = {}, ...children) {
+        const normalized = children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false).map(child => typeof child === 'object' ? child : String(child));
+        return {
+            tag,
+            props: props || {},
+            children: normalized,
+            key: props?.key
+        };
+    }
+    function isFragment(vnode) { return vnode.tag === 'fragment'; }
+    function setProp(element, prop, value, oldValue) {
+        if (prop === 'key' || prop === 'children')
+            return;
+        if (prop === 'ref') {
+            if (oldValue && oldValue !== value) {
+                if (typeof oldValue === 'function')
+                    oldValue(null);
+                else if (typeof oldValue === 'object')
+                    oldValue.current = null;
+            }
+            if (typeof value === 'function')
+                value(element);
+            else if (value && typeof value === 'object')
+                value.current = element;
+            return;
+        }
+        if (/^on/i.test(prop)) {
+            const event = prop.slice(2).toLowerCase();
+            const registered = eventListeners.get(element);
+            const previousListener = registered?.get(event);
+            if (previousListener && previousListener !== value) {
+                element.removeEventListener(event, previousListener);
+                registered?.delete(event);
+            }
+            else if (oldValue && typeof oldValue === 'function' && oldValue !== value) {
+                element.removeEventListener(event, oldValue);
+            }
+            if (typeof value === 'function' && value !== oldValue) {
+                element.addEventListener(event, value);
+                const listeners = registered ?? new Map();
+                listeners.set(event, value);
+                eventListeners.set(element, listeners);
+            }
+            return;
+        }
+        if (prop === 'className') {
+            if (value == null || value === false)
+                element.removeAttribute('class');
+            else
+                element.setAttribute('class', String(value));
+            return;
+        }
+        if (prop === 'style' && value && typeof value === 'object') {
+            const style = element.style;
+            const previous = (oldValue && typeof oldValue === 'object') ? oldValue : {};
+            Object.keys(previous).forEach(key => { if (!(key in value))
+                style.removeProperty(key); });
+            Object.entries(value).forEach(([key, item]) => {
+                const safeValue = sanitizeStyleValue(String(item));
+                if (safeValue)
+                    style.setProperty(key, safeValue);
+                else
+                    style.removeProperty(key);
+            });
+            return;
+        }
+        const propertyNames = new Set(['value', 'checked', 'selected', 'selectedIndex', 'disabled', 'readOnly', 'required', 'multiple', 'muted', 'hidden']);
+        if (propertyNames.has(prop) && prop in element) {
+            try {
+                element[prop] = value == null ? (typeof value === 'boolean' ? false : '') : value;
+            }
+            catch { /* fall through to attribute */ }
+        }
+        if (value == null || value === false) {
+            element.removeAttribute(prop);
+            const booleanProps = new Set(['checked', 'disabled', 'hidden', 'multiple', 'muted', 'required', 'readOnly', 'selected']);
+            if (booleanProps.has(prop) && prop in element) {
+                try {
+                    element[prop] = false;
+                }
+                catch { /* read-only DOM property */ }
+            }
+            return;
+        }
+        if (value === true) {
+            element.setAttribute(prop, '');
+            return;
+        }
+        if (['href', 'src', 'action', 'formaction', 'poster'].includes(prop.toLowerCase()) && !isSafeURL(String(value))) {
+            element.removeAttribute(prop);
+            return;
+        }
+        if (prop in element && typeof value !== 'string') {
+            try {
+                element[prop] = value;
+                return;
+            }
+            catch { /* fall through to attribute */ }
+        }
+        element.setAttribute(prop, String(value));
+    }
+    function updateProps(element, next, previous) {
+        const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+        keys.forEach(prop => setProp(element, prop, next[prop], previous[prop]));
+    }
+    function isStatefulComponent(tag) {
+        return tag.__onekitStateful === true;
+    }
+    function renderComponent(vnode) {
+        const result = vnode.tag(vnode.props);
+        if (result && typeof result === 'object' && 'element' in result && 'update' in result) {
+            const instance = result;
+            const node = instance.element ?? document.createElement('div');
+            if (node.nodeType === Node.ELEMENT_NODE) {
+                node._componentVNode = vnode;
+                node._componentInstance = instance;
+                setProp(node, 'ref', vnode.props.ref);
+            }
+            return node;
+        }
+        const rendered = result;
+        const node = render(rendered);
+        if (node.nodeType === Node.ELEMENT_NODE) {
+            node._componentVNode = rendered;
+            setProp(node, 'ref', vnode.props.ref);
+        }
+        return node;
+    }
+    function render(vnode) {
+        if (typeof vnode === 'string')
+            return document.createTextNode(vnode);
+        if (isFragment(vnode)) {
+            const fragment = document.createDocumentFragment();
+            vnode.children.forEach(child => fragment.appendChild(render(child)));
+            return fragment;
+        }
+        if (typeof vnode.tag === 'function')
+            return renderComponent(vnode);
+        const element = document.createElement(vnode.tag);
+        updateProps(element, vnode.props, {});
+        vnode.children.forEach(child => {
+            const childNode = render(child);
+            element.appendChild(childNode);
+            if (childNode.nodeType === Node.ELEMENT_NODE && childNode._componentInstance) {
+                activate(childNode._componentInstance);
+            }
+        });
+        element._vnode = vnode;
+        return element;
+    }
+    function patchNode(parent, domNode, next, previous) {
+        if (previous === undefined || domNode === null) {
+            const created = render(next);
+            parent.appendChild(created);
+            if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
+                activate(created._componentInstance);
+            return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.lastChild : created;
+        }
+        if (typeof next === 'string' && typeof previous === 'string') {
+            if (next !== previous && domNode.nodeValue !== next)
+                domNode.nodeValue = next;
+            return domNode;
+        }
+        const nextIsComponent = typeof next !== 'string' && typeof next.tag === 'function';
+        const previousIsComponent = typeof previous !== 'string' && typeof previous.tag === 'function';
+        if (nextIsComponent || previousIsComponent) {
+            if (nextIsComponent && previousIsComponent && next.tag === previous.tag && next.key === previous.key && domNode.nodeType === Node.ELEMENT_NODE) {
+                const element = domNode;
+                if (isStatefulComponent(next.tag) && element._componentInstance) {
+                    const instance = element._componentInstance;
+                    const current = updateComponentProps(instance, next.props);
+                    const currentElement = current?.nodeType === Node.ELEMENT_NODE ? current : element;
+                    setProp(currentElement, 'ref', next.props.ref, previous.props.ref);
+                    if (current) {
+                        current._componentVNode = next;
+                        current._componentInstance = instance;
+                        return current;
+                    }
+                    return domNode;
+                }
+                const previousRendered = element._componentVNode;
+                if (previousRendered !== undefined) {
+                    const nextRendered = next.tag(next.props);
+                    const updated = patchNode(parent, domNode, nextRendered, previousRendered);
+                    if (updated?.nodeType === Node.ELEMENT_NODE) {
+                        updated._componentVNode = nextRendered;
+                    }
+                    return updated;
+                }
+            }
+            const nextSibling = domNode.nextSibling;
+            if (typeof previous !== 'string') {
+                const previousElement = domNode;
+                if (previousIsComponent && previousElement._componentInstance) {
+                    setProp(previousElement, 'ref', undefined, previous.props.ref);
+                    destroy(previousElement._componentInstance);
+                }
+                else {
+                    const renderedPrevious = previousIsComponent ? previousElement._componentVNode : undefined;
+                    cleanupVNode(renderedPrevious ?? previous, domNode);
+                }
+            }
+            const created = nextIsComponent ? renderComponent(next) : render(next);
+            if (domNode.parentNode === parent)
+                parent.replaceChild(created, domNode);
+            else
+                parent.insertBefore(created, nextSibling);
+            if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
+                activate(created._componentInstance);
+            return created;
+        }
+        if (typeof next === 'string' || typeof previous === 'string') {
+            if (typeof previous !== 'string')
+                cleanupVNode(previous, domNode);
+            const created = render(next);
+            parent.replaceChild(created, domNode);
+            return created;
+        }
+        if (isFragment(next) || isFragment(previous)) {
+            const oldCount = countTopLevelNodes(previous);
+            const childNodes = Array.from(parent.childNodes);
+            const domIndex = childNodes.findIndex(node => node === domNode);
+            const anchor = childNodes[domIndex + oldCount] ?? null;
+            let current = domNode;
+            for (let index = 0; index < oldCount && current; index += 1) {
+                const following = current.nextSibling;
+                parent.removeChild(current);
+                current = following;
+            }
+            const created = render(next);
+            parent.insertBefore(created, anchor);
+            return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.childNodes[Math.max(0, Array.from(parent.childNodes).indexOf(anchor) - 1)] ?? null : created;
+        }
+        if (next.tag !== previous.tag || next.key !== previous.key) {
+            cleanupVNode(previous, domNode);
+            const created = render(next);
+            parent.replaceChild(created, domNode);
+            return created;
+        }
+        const element = domNode;
+        updateProps(element, next.props, previous.props);
+        patchChildren(element, next.children, previous.children);
+        element._vnode = next;
+        return element;
+    }
+    function countTopLevelNodes(vnode) {
+        if (typeof vnode === 'string' || !isFragment(vnode))
+            return 1;
+        return vnode.children.reduce((count, child) => count + countTopLevelNodes(child), 0);
+    }
+    function patchChildren(parent, nextChildren, previousChildren) {
+        // Fragments can occupy more than one DOM node, so retain the fragment-specific
+        // path until the renderer has explicit range ownership. The keyed path below
+        // deliberately handles one-node element/text children only.
+        if (nextChildren.some(child => typeof child !== 'string' && isFragment(child)) ||
+            previousChildren.some(child => typeof child !== 'string' && isFragment(child))) {
+            patchChildrenLegacy(parent, nextChildren, previousChildren);
+            return;
+        }
+        const domChildren = Array.from(parent.childNodes);
+        const entries = previousChildren.map((vnode, index) => ({
+            vnode,
+            node: domChildren[index],
+            used: false,
+        })).filter(entry => Boolean(entry.node));
+        const keyed = new Map();
+        const unkeyed = entries.filter(entry => typeof entry.vnode === 'string' || entry.vnode.key === undefined);
+        entries.forEach(entry => {
+            if (typeof entry.vnode !== 'string' && entry.vnode.key !== undefined) {
+                const bucket = keyed.get(entry.vnode.key) ?? [];
+                bucket.push(entry);
+                keyed.set(entry.vnode.key, bucket);
+            }
+        });
+        let unkeyedIndex = 0;
+        let anchor = parent.firstChild;
+        nextChildren.forEach(nextChild => {
+            const nextKey = typeof nextChild === 'string' ? undefined : nextChild.key;
+            let entry;
+            if (nextKey !== undefined) {
+                entry = keyed.get(nextKey)?.find(candidate => !candidate.used);
+            }
+            else {
+                while (unkeyedIndex < unkeyed.length && unkeyed[unkeyedIndex].used)
+                    unkeyedIndex += 1;
+                entry = unkeyed[unkeyedIndex++];
+            }
+            if (entry) {
+                entry.used = true;
+                const updated = patchNode(parent, entry.node, nextChild, entry.vnode);
+                if (updated) {
+                    if (anchor && anchor.parentNode !== parent)
+                        anchor = null;
+                    if (updated !== anchor)
+                        parent.insertBefore(updated, anchor);
+                    anchor = updated.nextSibling;
+                }
+                return;
+            }
+            const created = render(nextChild);
+            if (anchor && anchor.parentNode !== parent)
+                anchor = null;
+            parent.insertBefore(created, anchor);
+            if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
+                activate(created._componentInstance);
+            anchor = created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.firstChild : created.nextSibling;
+        });
+        entries.forEach(entry => {
+            if (!entry.used && entry.node.parentNode === parent) {
+                const element = entry.node.nodeType === Node.ELEMENT_NODE ? entry.node : null;
+                if (element?._componentInstance) {
+                    const previousRef = typeof entry.vnode === 'string' ? undefined : entry.vnode.props.ref;
+                    setProp(element, 'ref', undefined, previousRef);
+                    destroy(element._componentInstance);
+                }
+                else
+                    cleanupVNode(entry.vnode, entry.node);
+                if (entry.node.parentNode === parent)
+                    parent.removeChild(entry.node);
+            }
+        });
+    }
+    function patchChildrenLegacy(parent, nextChildren, previousChildren) {
+        const used = new Set();
+        nextChildren.forEach((nextChild, index) => {
+            const currentNode = parent.childNodes[index] ?? null;
+            const previousChild = previousChildren[index];
+            if (currentNode && previousChild !== undefined) {
+                const updated = patchNode(parent, currentNode, nextChild, previousChild);
+                if (updated)
+                    used.add(updated);
+            }
+            else {
+                const created = render(nextChild);
+                parent.insertBefore(created, parent.childNodes[index] || null);
+                if (created.nodeType !== Node.DOCUMENT_FRAGMENT_NODE)
+                    used.add(created);
+            }
+        });
+        Array.from(parent.childNodes).forEach(node => {
+            if (!used.has(node)) {
+                const oldVNode = node._vnode;
+                if (oldVNode)
+                    cleanupVNode(oldVNode, node);
+                parent.removeChild(node);
+            }
+        });
+    }
+    function cleanupVNode(vnode, domNode) {
+        if (typeof vnode === 'string')
+            return;
+        const element = domNode.nodeType === Node.ELEMENT_NODE ? domNode : null;
+        if (element) {
+            const listeners = eventListeners.get(element);
+            listeners?.forEach((listener, event) => element.removeEventListener(event, listener));
+            eventListeners.delete(element);
+        }
+        if (vnode.props.ref)
+            setProp(domNode, 'ref', undefined, vnode.props.ref);
+        vnode.children.forEach((child, index) => {
+            const childNode = domNode.childNodes[index];
+            if (childNode)
+                cleanupVNode(child, childNode);
+        });
+    }
+    function patch$1(parent, newVNode, oldVNode) {
+        patchNode(parent, parent.firstChild, newVNode, oldVNode);
+    }
+
+    // Component System Module
+    const components = {};
+    const componentInstances = new Map();
+    registerDevToolsInspector('components', () => Array.from(componentInstances.values()).map((instance) => ({
+        id: instance.componentId,
+        name: instance.name,
+        mounted: instance.mounted,
+        props: instance.props,
+        state: instance.state,
+    })));
+    // Lifecycle hooks registry for composition API style
+    const lifecycleHooks = new WeakMap();
+    // Current component instance for composition API
+    let currentInstance = null;
+    // Props validation utilities
+    function validatePropType(value, type) {
+        switch (type) {
+            case 'string':
+                return typeof value === 'string';
+            case 'number':
+                return typeof value === 'number' && !isNaN(value);
+            case 'boolean':
+                return typeof value === 'boolean';
+            case 'object':
+                return typeof value === 'object' && value !== null && !Array.isArray(value);
+            case 'array':
+                return Array.isArray(value);
+            case 'function':
+                return typeof value === 'function';
+            case 'symbol':
+                return typeof value === 'symbol';
+            default:
+                return false;
+        }
+    }
+    function validateProps(props, propDefs, componentName) {
+        const validatedProps = {};
+        const missingRequired = [];
+        const typeErrors = [];
+        // Process each prop definition
+        for (const propName in propDefs) {
+            const def = propDefs[propName];
+            const propDef = typeof def === 'string' ? { type: def } : def;
+            const providedValue = props[propName];
+            // Check if required prop is missing
+            if (propDef.required && (providedValue === undefined || providedValue === null)) {
+                missingRequired.push(propName);
+                continue;
+            }
+            // Use default value if prop is not provided
+            let finalValue = providedValue;
+            if (finalValue === undefined || finalValue === null) {
+                if (propDef.default !== undefined) {
+                    finalValue = typeof propDef.default === 'function' ? propDef.default() : propDef.default;
+                }
+            }
+            // Type validation
+            if (finalValue !== undefined && propDef.type) {
+                const types = Array.isArray(propDef.type) ? propDef.type : [propDef.type];
+                const isValidType = types.some(type => validatePropType(finalValue, type));
+                if (!isValidType) {
+                    typeErrors.push(`${propName}: expected ${types.join(' or ')}, got ${typeof finalValue}`);
+                }
+            }
+            // Custom validator
+            if (finalValue !== undefined && propDef.validator && !propDef.validator(finalValue)) {
+                typeErrors.push(`${propName}: custom validation failed`);
+            }
+            validatedProps[propName] = finalValue;
+        }
+        // Add any extra props that weren't defined (for flexibility)
+        for (const propName in props) {
+            if (!(propName in propDefs)) {
+                validatedProps[propName] = props[propName];
+            }
+        }
+        // Log validation errors in development
+        if ((typeof process !== 'undefined' && process.env.NODE_ENV === 'development') ||
+            (typeof window !== 'undefined' && window.__ONEKIT_DEV__)) {
+            if (missingRequired.length > 0) {
+                console.warn(`[OneKit] Component "${componentName}": Missing required props: ${missingRequired.join(', ')}`);
+            }
+            if (typeErrors.length > 0) {
+                console.warn(`[OneKit] Component "${componentName}": Prop validation errors:`, typeErrors);
+            }
+        }
+        return validatedProps;
+    }
+    function defineComponent(definition) {
+        return definition;
+    }
+    /** Resolve a named slot while preserving VNode, text, array, and lazy slot values. */
+    function resolveSlot(instance, name = 'default', fallback = []) {
+        const value = instance.slots[name];
+        if (value === undefined)
+            return fallback;
+        return typeof value === 'function' ? value() : value;
+    }
+    function register(name, definition) {
+        components[name] = definition;
+    }
+    /** Replace a registered component during HMR while preserving live state and props. */
+    function hotUpdateComponent(name, definition) {
+        const active = Array.from(componentInstances.values()).filter(instance => instance.name === name);
+        const snapshots = active.map(instance => ({
+            instance,
+            state: deepCloneSafe(instance.state),
+            props: deepCloneSafe(instance.props),
+            slots: { ...instance.slots },
+            parent: instance.element?.parentNode,
+            nextSibling: instance.element?.nextSibling,
+            mounted: instance.mounted,
+        }));
+        register(name, definition);
+        snapshots.forEach(snapshot => {
+            const { instance, parent, nextSibling, mounted } = snapshot;
+            destroy(instance);
+            const replacement = create(name, snapshot.props, snapshot.slots);
+            if (!replacement)
+                return;
+            Object.assign(replacement.state, snapshot.state);
+            replacement.update();
+            if (parent && replacement.element && mounted) {
+                mount(replacement, parent);
+                if (nextSibling && nextSibling.parentNode === parent)
+                    parent.insertBefore(replacement.element, nextSibling);
+            }
+        });
+        return snapshots.length;
+    }
+    function isVNodeSlot(value) {
+        return Boolean(value && typeof value === 'object' && 'tag' in value && 'children' in value);
+    }
+    /** Normalize explicit and JSX-style named children into predictable slot values. */
+    function normalizeSlots(props = {}, explicit = {}) {
+        const normalized = { ...explicit };
+        const provided = props.slots;
+        if (provided && typeof provided === 'object' && !Array.isArray(provided)) {
+            Object.assign(normalized, provided);
+        }
+        const children = props.children;
+        if (Array.isArray(children)) {
+            const defaults = [];
+            children.forEach(child => {
+                if (isVNodeSlot(child) && typeof child.props.slot === 'string') {
+                    const slotName = child.props.slot;
+                    const existing = normalized[slotName];
+                    normalized[slotName] = existing === undefined
+                        ? child
+                        : Array.isArray(existing) ? [...existing, child] : [existing, child];
+                }
+                else if (typeof child === 'string' || isVNodeSlot(child)) {
+                    defaults.push(child);
+                }
+            });
+            if (defaults.length > 0 && normalized.default === undefined)
+                normalized.default = defaults;
+        }
+        else if (children !== undefined && normalized.default === undefined) {
+            normalized.default = children;
+        }
+        return normalized;
+    }
+    function create(name, props = {}, slots = {}) {
+        if (!components[name]) {
+            console.error(`Component "${name}" not found`);
+            return null;
+        }
+        const definition = components[name];
+        const normalizedSlots = normalizeSlots(props, slots);
+        // Validate and process props
+        const validatedProps = definition.props ? validateProps(props, definition.props, name) : props;
+        const instance = {
+            name,
+            props: reactive(validatedProps),
+            scope: effectScope(true),
+            componentId: getDevToolsTargetId({}),
+            slots: normalizedSlots,
+            state: reactive(definition.data ? deepCloneSafe(definition.data()) : {}),
+            element: null,
+            mounted: false,
+            listeners: [],
+            update: function () { } // Placeholder, will be overridden
+        };
+        // Composition-style setup returns the public state/method surface used by the template.
+        if (definition.setup) {
+            const setupState = setupComponent(instance, definition.setup);
+            if (setupState && typeof setupState === 'object') {
+                Object.assign(instance.state, setupState);
+            }
+        }
+        // Add methods
+        if (definition.methods) {
+            Object.keys(definition.methods).forEach(method => {
+                instance[method] = function (...args) {
+                    return definition.methods[method].call(instance, ...args);
+                };
+            });
+        }
+        // Unified update method for reactive updates
+        instance.update = function () {
+            if (this.element) {
+                if (definition.beforeUpdate) {
+                    definition.beforeUpdate.call(this);
+                }
+                let nextElement = null;
+                if (definition.template) {
+                    nextElement = renderTemplate();
+                }
+                else if (definition.render) {
+                    const rendered = definition.render.call(this);
+                    if (typeof rendered === 'string') {
+                        const html = sanitizeHTML(rendered);
+                        const newElement = document.createElement('div');
+                        newElement.innerHTML = html;
+                        nextElement = newElement.firstElementChild;
+                    }
+                    else {
+                        const renderedNode = render(rendered);
+                        nextElement = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode : null;
+                    }
+                }
+                if (nextElement) {
+                    const previousElement = this.element;
+                    if (previousElement && previousElement.tagName === nextElement.tagName) {
+                        Array.from(previousElement.attributes).forEach(attribute => {
+                            if (!nextElement.hasAttribute(attribute.name))
+                                previousElement.removeAttribute(attribute.name);
+                        });
+                        Array.from(nextElement.attributes).forEach(attribute => {
+                            previousElement.setAttribute(attribute.name, attribute.value);
+                        });
+                        previousElement.replaceChildren(...Array.from(nextElement.childNodes));
+                    }
+                    else if (previousElement) {
+                        const parent = previousElement.parentNode;
+                        if (parent) {
+                            parent.replaceChild(nextElement, previousElement);
+                            componentInstances.delete(previousElement);
+                            componentInstances.set(nextElement, this);
+                            this.element = nextElement;
+                        }
+                        else {
+                            previousElement.replaceChildren(...Array.from(nextElement.childNodes));
+                        }
+                    }
+                }
+                // Legacy data-on-* method bindings remain supported for render() components.
+                if (!definition.template && definition.methods && this.element) {
+                    Object.keys(definition.methods).forEach(method => {
+                        const events = this.element.querySelectorAll(`[data-on-${method}]`);
+                        events.forEach((el) => {
+                            el.addEventListener(method.split('on')[1], (e) => {
+                                e.preventDefault();
+                                const methodFn = this[method];
+                                if (typeof methodFn === 'function') {
+                                    methodFn(e);
+                                }
+                            });
+                        });
+                    });
+                }
+                emitDevToolsEvent({ type: 'component:lifecycle', componentId: this.componentId, name: this.name, phase: 'update' });
+                definition.updated?.call(this);
+            }
+        };
+        // Keep template effects/listeners in a replaceable child scope. Recompiling this
+        // scope on update preserves ok-on/ok-model/ok-for behavior after root replacement.
+        let templateScope = null;
+        let templateContext = null;
+        const renderTemplate = () => {
+            templateScope?.dispose();
+            templateScope = effectScope(true);
+            const context = templateContext ?? new Proxy({}, {
+                get(_target, key) {
+                    if (key in instance.state)
+                        return instance.state[key];
+                    if (key in instance.props)
+                        return instance.props[key];
+                    if (key in instance && typeof key === 'string')
+                        return instance[key];
+                    if (key === '$slots')
+                        return instance.slots;
+                    return undefined;
+                },
+                has(_target, key) {
+                    return key in instance.state || key in instance.props || key in instance || key === '$slots';
+                },
+                set(_target, key, value) {
+                    if (typeof key !== 'string')
+                        return false;
+                    if (key in instance.state) {
+                        instance.state[key] = value;
+                        return true;
+                    }
+                    if (key in instance.props) {
+                        instance.props[key] = value;
+                        return true;
+                    }
+                    return false;
+                },
+            });
+            templateContext = context;
+            return templateScope.run(() => compileTemplate(definition.template, context));
+        };
+        instance.scope.add(() => templateScope?.dispose());
+        // Create element inside the component scope so template effects and directive
+        // listeners are disposed automatically when the component is destroyed.
+        const renderBoundary = createErrorBoundary({
+            fallback: (_error) => {
+                const fallback = document.createElement('div');
+                fallback.setAttribute('data-onekit-error-boundary', instance.name);
+                fallback.textContent = 'OneKit component failed to render';
+                return fallback;
+            },
+        });
+        instance.scope.run(() => renderBoundary.render(() => {
+            if (definition.template) {
+                instance.element = renderTemplate();
+            }
+            else if (definition.render) {
+                const rendered = definition.render.call(instance);
+                if (typeof rendered === 'string') {
+                    const html = sanitizeHTML(rendered);
+                    const tempDiv = document.createElement('div');
+                    tempDiv.innerHTML = html;
+                    instance.element = tempDiv.firstElementChild;
+                }
+                else {
+                    const renderedNode = render(rendered);
+                    instance.element = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode : null;
+                }
+            }
+            return instance.element ?? document.createElement('div');
+        }));
+        // Add lifecycle hooks
+        definition.beforeCreate?.call(instance);
+        definition.created?.call(instance);
+        emitDevToolsEvent({ type: 'component:lifecycle', componentId: instance.componentId, name: instance.name, phase: 'create' });
+        // Store instance
+        if (instance.element) {
+            componentInstances.set(instance.element, instance);
+        }
+        return instance;
+    }
+    function activate(component) {
+        if (component.mounted)
+            return;
+        component.mounted = true;
+        emitDevToolsEvent({ type: 'component:lifecycle', componentId: component.componentId, name: component.name, phase: 'mount' });
+        const definition = components[component.name];
+        component.scope.run(() => {
+            definition?.mounted?.call(component);
+            const hooks = lifecycleHooks.get(component);
+            hooks?.onMounted.forEach(hook => hook());
+        });
+    }
+    /** Bind a newly-created instance to an existing server-rendered root without replacing it. */
+    function bindHydratedComponent(component, element, slots = {}) {
+        if (component.element && component.element !== element)
+            componentInstances.delete(component.element);
+        component.element = element;
+        if (Object.keys(slots).length > 0)
+            component.slots = normalizeSlots(component.props, slots);
+        componentInstances.set(element, component);
+        activate(component);
+        return component;
+    }
+    /** Release a hydrated instance while preserving the DOM tree owned by the caller. */
+    function unbindHydratedComponent(component) {
+        if (!component)
+            return;
+        const element = component.element;
+        const definition = components[component.name];
+        definition?.beforeUnmount?.call(component);
+        lifecycleHooks.get(component)?.onDestroyed.forEach(hook => hook());
+        component.listeners.forEach((listener) => {
+            if (typeof listener === 'object' && listener !== null && 'element' in listener && 'event' in listener && 'handler' in listener) {
+                const { element: target, event, handler } = listener;
+                target.removeEventListener(event, handler);
+            }
+        });
+        if (element)
+            componentInstances.delete(element);
+        component.mounted = false;
+        definition?.unmounted?.call(component);
+        component.scope.dispose();
+        component.element = null;
+    }
+    function updateComponentProps(component, nextProps) {
+        const definition = components[component.name];
+        const previousProps = { ...component.props };
+        const validatedProps = definition?.props ? validateProps(nextProps, definition.props, component.name) : nextProps;
+        Object.keys(component.props).forEach(key => {
+            if (!(key in validatedProps))
+                delete component.props[key];
+        });
+        Object.assign(component.props, validatedProps);
+        lifecycleHooks.get(component)?.onPropsChanged.forEach(hook => hook(component.props, previousProps));
+        component.update();
+        return component.element;
+    }
+    function mount(component, target) {
+        let comp;
+        if (typeof component === 'string') {
+            comp = create(component);
+        }
+        else {
+            comp = component;
+        }
+        if (!comp || !comp.element) {
+            console.error('Invalid component');
+            return null;
+        }
+        const targetElement = typeof target === 'string' ? document.querySelector(target) : target;
+        if (!targetElement) {
+            console.error('Invalid target element');
+            return null;
+        }
+        targetElement.appendChild(comp.element);
+        activate(comp);
+        return comp;
+    }
+    const unmount = destroy;
+    function getInstance(element) {
+        return componentInstances.get(element);
+    }
+    function destroy(component) {
+        if (!component || !component.element)
+            return;
+        const definition = components[component.name];
+        definition?.beforeUnmount?.call(component);
+        // Call composition API onDestroyed hooks
+        const hooks = lifecycleHooks.get(component);
+        if (hooks?.onDestroyed) {
+            hooks.onDestroyed.forEach(hook => hook());
+        }
+        if (component.element.parentNode) {
+            component.element.parentNode.removeChild(component.element);
+        }
+        component.listeners.forEach((listener) => {
+            if (typeof listener === 'object' && listener !== null && 'element' in listener && 'event' in listener && 'handler' in listener) {
+                const { element, event, handler } = listener;
+                element.removeEventListener(event, handler);
+            }
+        });
+        componentInstances.delete(component.element);
+        component.mounted = false;
+        if (definition && definition.unmounted) {
+            definition.unmounted.call(component);
+        }
+        component.scope.dispose();
+        emitDevToolsEvent({ type: 'component:lifecycle', componentId: component.componentId, name: component.name, phase: 'unmount' });
+    }
+    // Composition API lifecycle hooks
+    function onMounted(callback) {
+        if (!currentInstance) {
+            console.warn('[OneKit] onMounted() called outside of component setup');
+            return;
+        }
+        let hooks = lifecycleHooks.get(currentInstance);
+        if (!hooks) {
+            hooks = {
+                onMounted: [],
+                onUpdated: [],
+                onDestroyed: [],
+                onPropsChanged: []
+            };
+            lifecycleHooks.set(currentInstance, hooks);
+        }
+        hooks.onMounted.push(callback);
+    }
+    function onUpdated(callback) {
+        if (!currentInstance) {
+            console.warn('[OneKit] onUpdated() called outside of component setup');
+            return;
+        }
+        let hooks = lifecycleHooks.get(currentInstance);
+        if (!hooks) {
+            hooks = {
+                onMounted: [],
+                onUpdated: [],
+                onDestroyed: [],
+                onPropsChanged: []
+            };
+            lifecycleHooks.set(currentInstance, hooks);
+        }
+        hooks.onUpdated.push(callback);
+    }
+    function onDestroyed(callback) {
+        if (!currentInstance) {
+            console.warn('[OneKit] onDestroyed() called outside of component setup');
+            return;
+        }
+        let hooks = lifecycleHooks.get(currentInstance);
+        if (!hooks) {
+            hooks = {
+                onMounted: [],
+                onUpdated: [],
+                onDestroyed: [],
+                onPropsChanged: []
+            };
+            lifecycleHooks.set(currentInstance, hooks);
+        }
+        hooks.onDestroyed.push(callback);
+    }
+    function onPropsChanged(callback) {
+        if (!currentInstance) {
+            console.warn('[OneKit] onPropsChanged() called outside of component setup');
+            return;
+        }
+        let hooks = lifecycleHooks.get(currentInstance);
+        if (!hooks) {
+            hooks = {
+                onMounted: [],
+                onUpdated: [],
+                onDestroyed: [],
+                onPropsChanged: []
+            };
+            lifecycleHooks.set(currentInstance, hooks);
+        }
+        hooks.onPropsChanged.push(callback);
+    }
+    // Setup function for composition API
+    function setupComponent(instance, setupFn) {
+        const prevInstance = currentInstance;
+        currentInstance = instance;
+        try {
+            return instance.scope.run(() => setupFn(instance.props));
+        }
+        finally {
+            currentInstance = prevInstance;
+        }
+    }
+
+    // OneKit V3 ergonomic API: a small beginner-facing layer over the production reactive and component primitives.
+    function state(initial) {
+        if (typeof initial === 'object' && initial !== null) {
+            return reactive(initial);
+        }
+        const holder = reactive({ value: initial });
+        Object.defineProperty(holder, '__isStateRef', { value: true, enumerable: false });
+        return holder;
+    }
+    /** Create a cached, dependency-tracked derived value. */
+    function derive(getter) {
+        return computed(getter);
+    }
+    /** Create a reactive side effect with a familiar beginner-facing name. */
+    function watchEffect(fn, options) {
+        const runner = effect(fn, options);
+        return () => stop(runner);
+    }
+    let appId = 0;
+    /**
+     * Mount a component definition directly without manually registering a name.
+     * The old register/create/mount APIs remain available for advanced use cases.
+     */
+    function createApp(definition) {
+        const component = defineComponent(definition);
+        const name = component.name || `OneKitApp${++appId}`;
+        const namedDefinition = component.name ? component : { ...component, name };
+        let instance = null;
+        return {
+            definition: namedDefinition,
+            component: namedDefinition,
+            mount(target, props = {}) {
+                register(name, namedDefinition);
+                instance = create(name, props);
+                return instance ? mount(instance, target) : null;
+            },
+            unmount() {
+                if (instance) {
+                    destroy(instance);
+                    instance = null;
+                }
+            },
+        };
+    }
+
+    // Animation methods
+    const animations = {
+        scaleIn(duration = 300) {
+            return this.each(function () {
+                const element = this;
+                element.style.transform = 'scale(0)';
+                element.style.opacity = '0';
+                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
+                element.offsetHeight;
+                element.style.transform = 'scale(1)';
+                element.style.opacity = '1';
+                setTimeout(() => {
+                    element.style.transition = '';
+                }, duration);
+            });
+        },
+        scaleOut(duration = 300) {
+            return this.each(function () {
+                const element = this;
+                element.style.transform = 'scale(1)';
+                element.style.opacity = '1';
+                element.style.transition = `transform ${duration}ms ease-in, opacity ${duration}ms ease-in`;
+                element.offsetHeight;
+                element.style.transform = 'scale(0)';
+                element.style.opacity = '0';
+                setTimeout(() => {
+                    element.style.transition = '';
+                }, duration);
+            });
+        },
+        rotateIn(duration = 500) {
+            return this.each(function () {
+                const element = this;
+                element.style.transform = 'rotate(-180deg) scale(0)';
+                element.style.opacity = '0';
+                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
+                element.offsetHeight;
+                element.style.transform = 'rotate(0) scale(1)';
+                element.style.opacity = '1';
+                setTimeout(() => {
+                    element.style.transition = '';
+                }, duration);
+            });
+        },
+        rotateOut(duration = 500) {
+            return this.each(function () {
+                const element = this;
+                element.style.transform = 'rotate(0) scale(1)';
+                element.style.opacity = '1';
+                element.style.transition = `transform ${duration}ms ease-in, opacity ${duration}ms ease-in`;
+                element.offsetHeight;
+                element.style.transform = 'rotate(180deg) scale(0)';
+                element.style.opacity = '0';
+                setTimeout(() => {
+                    element.style.transition = '';
+                }, duration);
+            });
+        },
+        bounce(duration = 1000) {
+            return this.each(function () {
+                const element = this;
+                element.style.animation = `bounce ${duration}ms ease-in-out`;
+                setTimeout(() => {
+                    element.style.animation = '';
+                }, duration);
+            });
+        },
+        shake(duration = 500) {
+            return this.each(function () {
+                const element = this;
+                element.style.animation = `shake ${duration}ms ease-in-out`;
+                setTimeout(() => {
+                    element.style.animation = '';
+                }, duration);
+            });
+        },
+        slideInLeft(duration = 400) {
+            return this.each(function () {
+                const element = this;
+                element.style.transform = 'translateX(-100%)';
+                element.style.opacity = '0';
+                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
+                element.offsetHeight;
+                element.style.transform = 'translateX(0)';
+                element.style.opacity = '1';
+                setTimeout(() => {
+                    element.style.transition = '';
+                }, duration);
+            });
+        },
+        slideInRight(duration = 400) {
+            return this.each(function () {
+                const element = this;
+                element.style.transform = 'translateX(100%)';
+                element.style.opacity = '0';
+                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
+                element.offsetHeight;
+                element.style.transform = 'translateX(0)';
+                element.style.opacity = '1';
+                setTimeout(() => {
+                    element.style.transition = '';
+                }, duration);
+            });
+        },
+        slideInUp(duration = 400) {
+            return this.each(function () {
+                const element = this;
+                element.style.transform = 'translateY(100%)';
+                element.style.opacity = '0';
+                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
+                element.offsetHeight;
+                element.style.transform = 'translateY(0)';
+                element.style.opacity = '1';
+                setTimeout(() => {
+                    element.style.transition = '';
+                }, duration);
+            });
+        },
+        slideInDown(duration = 400) {
+            return this.each(function () {
+                const element = this;
+                element.style.transform = 'translateY(-100%)';
+                element.style.opacity = '0';
+                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
+                element.offsetHeight;
+                element.style.transform = 'translateY(0)';
+                element.style.opacity = '1';
+                setTimeout(() => {
+                    element.style.transition = '';
+                }, duration);
+            });
+        },
+        flip(duration = 600) {
+            return this.each(function () {
+                const element = this;
+                element.style.transform = 'rotateY(0)';
+                element.style.transition = `transform ${duration}ms ease-in-out`;
+                element.offsetHeight;
+                element.style.transform = 'rotateY(360deg)';
+                setTimeout(() => {
+                    element.style.transition = '';
+                    element.style.transform = '';
+                }, duration);
+            });
+        },
+        pulse(duration = 1000, iterations = 1) {
+            return this.each(function () {
+                const element = this;
+                element.style.animation = `pulse ${duration}ms ease-in-out ${iterations}`;
+                setTimeout(() => {
+                    element.style.animation = '';
+                }, duration * iterations);
+            });
+        },
+        glow(duration = 1000, color = '#ffff00') {
+            return this.each(function () {
+                const element = this;
+                element.style.boxShadow = `0 0 5px ${color}`;
+                element.style.transition = `box-shadow ${duration}ms ease-in-out`;
+                element.offsetHeight;
+                element.style.boxShadow = `0 0 20px ${color}, 0 0 30px ${color}`;
+                setTimeout(() => {
+                    element.style.boxShadow = `0 0 5px ${color}`;
+                    setTimeout(() => {
+                        element.style.transition = '';
+                        element.style.boxShadow = '';
+                    }, duration);
+                }, duration);
+            });
+        }
+    };
+    // Add CSS animations only when a document is available.
+    if (typeof document !== 'undefined') {
+        const style = document.createElement('style');
+        style.textContent = `
+    @keyframes bounce { 0%, 20%, 53%, 80%, 100% { transform: translate3d(0, 0, 0); } 40%, 43% { transform: translate3d(0, -30px, 0); } 70% { transform: translate3d(0, -15px, 0); } 90% { transform: translate3d(0, -4px, 0); } }
+    @keyframes shake { 0%, 100% { transform: translate3d(0, 0, 0); } 10%, 30%, 50%, 70%, 90% { transform: translate3d(-10px, 0, 0); } 20%, 40%, 60%, 80% { transform: translate3d(10px, 0, 0); } }
+    @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+  `;
+        document.head.appendChild(style);
+    }
+    // Add animations to OneKit prototype
+    Object.keys(animations).forEach(name => {
+        OneKit.prototype[name] = animations[name];
+    });
+
+    // HTTP/API Module
+    const defaultHeaders = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
+    };
+    function request(url, options = {}) {
+        return new Promise((resolve, reject) => {
+            // Sanitize URL to prevent XSS
+            const sanitizedUrl = sanitizeURL(url);
+            if (!sanitizedUrl) {
+                reject(new Error('Invalid URL'));
+                return;
+            }
+            const config = {
+                method: 'GET',
+                headers: { ...defaultHeaders },
+                timeout: 30000,
+                retries: 0,
+                retryDelay: 1000,
+                ...options
+            };
+            const makeRequest = (attempt = 0) => {
+                const xhr = new XMLHttpRequest();
+                let completed = false;
+                let timeoutId;
+                const fail = (error) => {
+                    if (completed)
+                        return;
+                    completed = true;
+                    clearTimeout(timeoutId);
+                    if (attempt < (config.retries || 0)) {
+                        setTimeout(() => makeRequest(attempt + 1), config.retryDelay);
+                    }
+                    else {
+                        reject(error);
+                    }
+                };
+                // Set up timeout. Timeouts participate in the same retry policy as
+                // network and HTTP failures, while the completed guard prevents an
+                // abort-triggered error event from settling the promise twice.
+                timeoutId = setTimeout(() => {
+                    xhr.abort();
+                    fail(new Error('Request timeout'));
+                }, config.timeout);
+                xhr.open(config.method, sanitizedUrl);
+                // Set headers
+                for (const header in config.headers) {
+                    xhr.setRequestHeader(header, config.headers[header]);
+                }
+                // Progress tracking
+                if (config.onProgress) {
+                    xhr.addEventListener('progress', (e) => {
+                        if (e.lengthComputable) {
+                            config.onProgress(e.loaded / e.total);
+                        }
+                    });
+                }
+                xhr.onload = function () {
+                    if (completed)
+                        return;
+                    completed = true;
+                    clearTimeout(timeoutId);
+                    const response = {
+                        status: xhr.status,
+                        statusText: xhr.statusText,
+                        headers: parseHeaders(xhr.getAllResponseHeaders()),
+                        data: null,
+                        url: xhr.responseURL
+                    };
+                    try {
+                        // Try to parse JSON response
+                        if (xhr.responseText) {
+                            response.data = JSON.parse(xhr.responseText);
+                        }
+                    }
+                    catch (e) {
+                        // If not JSON, return as text
+                        response.data = xhr.responseText;
+                    }
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        resolve(response);
+                    }
+                    else {
+                        const error = new Error(`HTTP ${xhr.status}: ${xhr.statusText}`);
+                        error.response = response;
+                        if (attempt < (config.retries || 0)) {
+                            completed = false;
+                            setTimeout(() => makeRequest(attempt + 1), config.retryDelay);
+                        }
+                        else {
+                            reject(error);
+                        }
+                    }
+                };
+                xhr.onerror = function () {
+                    fail(new Error('Network error'));
+                };
+                // Send request
+                if (config.body && typeof config.body === 'object') {
+                    xhr.send(JSON.stringify(config.body));
+                }
+                else {
+                    xhr.send(config.body);
+                }
+            };
+            makeRequest();
+        });
+    }
+    function get(url, options = {}) {
+        return request(url, { ...options, method: 'GET' });
+    }
+    function post(url, data, options = {}) {
+        return request(url, { ...options, method: 'POST', body: data });
+    }
+    function put(url, data, options = {}) {
+        return request(url, { ...options, method: 'PUT', body: data });
+    }
+    function del(url, options = {}) {
+        return request(url, { ...options, method: 'DELETE' });
+    }
+    function patch(url, data, options = {}) {
+        return request(url, { ...options, method: 'PATCH', body: data });
+    }
+    function parseHeaders(headerString) {
+        const headers = {};
+        const lines = headerString.split('\n');
+        for (const line of lines) {
+            const index = line.indexOf(':');
+            if (index > 0) {
+                const name = line.slice(0, index).trim().toLowerCase();
+                const value = line.slice(index + 1).trim();
+                headers[name] = value;
+            }
+        }
+        return headers;
+    }
+    // RESTful API helper
+    class API {
+        baseURL;
+        defaultOptions;
+        constructor(baseURL, defaultOptions = {}) {
+            this.baseURL = baseURL.replace(/\/$/, ''); // Remove trailing slash
+            this.defaultOptions = defaultOptions;
+        }
+        buildURL(endpoint) {
+            return `${this.baseURL}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
+        }
+        get(endpoint, options = {}) {
+            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'GET' });
+        }
+        post(endpoint, data, options = {}) {
+            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'POST', body: data });
+        }
+        put(endpoint, data, options = {}) {
+            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'PUT', body: data });
+        }
+        delete(endpoint, options = {}) {
+            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'DELETE' });
+        }
+        patch(endpoint, data, options = {}) {
+            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'PATCH', body: data });
+        }
+    }
+
+    /* OneKit style: explicit, browser-first navigation with small composable contracts and no hidden global state in application routers. */
+    function createRouteManifest(routes = []) {
+        const entries = [];
+        const visit = (items, parentPath) => {
+            for (const route of items) {
+                const path = parentPath
+                    ? `${parentPath.replace(/\/$/, '')}/${route.path.replace(/^\//, '')}`
+                    : route.path;
+                const entry = {
+                    path: normalizePath$2(path),
+                    ...(parentPath ? { parentPath: normalizePath$2(parentPath) } : {}),
+                    hasLoader: typeof route.loader === 'function',
+                    hasLazyComponent: typeof route.lazy === 'function',
+                    ...(route.queryKey !== undefined && typeof route.queryKey !== 'function' ? { queryKey: route.queryKey } : {}),
+                    ...(route.meta ? { meta: { ...route.meta } } : {}),
+                };
+                entries.push(entry);
+                if (route.children?.length)
+                    visit(route.children, path);
+            }
+        };
+        visit(routes);
+        return { version: 1, routes: entries };
+    }
+    function normalizePath$2(path) {
+        const withoutHash = path.split('#')[0];
+        const withoutQuery = withoutHash.split('?')[0] || '/';
+        const normalized = withoutQuery.replace(/\\+/g, '/').replace(/\/+/g, '/');
+        if (normalized.length > 1 && normalized.endsWith('/'))
+            return normalized.slice(0, -1);
+        return normalized.startsWith('/') ? normalized : `/${normalized}`;
+    }
+    function parseLocation(input) {
+        const raw = input || '/';
+        const hashIndex = raw.indexOf('#');
+        const beforeHash = hashIndex >= 0 ? raw.slice(0, hashIndex) : raw;
+        const hash = hashIndex >= 0 ? raw.slice(hashIndex) : '';
+        const queryIndex = beforeHash.indexOf('?');
+        const path = normalizePath$2(queryIndex >= 0 ? beforeHash.slice(0, queryIndex) : beforeHash);
+        const query = {};
+        if (queryIndex >= 0) {
+            const params = new URLSearchParams(beforeHash.slice(queryIndex + 1));
+            params.forEach((value, key) => {
+                const previous = query[key];
+                query[key] = previous === undefined ? value : Array.isArray(previous) ? [...previous, value] : [previous, value];
+            });
+        }
+        const queryString = new URLSearchParams();
+        Object.entries(query).forEach(([key, value]) => Array.isArray(value) ? value.forEach(item => queryString.append(key, item)) : queryString.set(key, value));
+        const fullPath = `${path}${queryString.toString() ? `?${queryString}` : ''}${hash}`;
+        return { path, fullPath, params: {}, query, hash };
+    }
+    function compilePath$1(pattern) {
+        const keys = [];
+        const segments = normalizePath$2(pattern).split('/').filter(Boolean);
+        const source = segments.map(segment => {
+            if (segment.startsWith(':')) {
+                keys.push(segment.slice(1).replace(/\\?$/, ''));
+                return segment.endsWith('?') ? '(?:/([^/]+))?' : '/([^/]+)';
+            }
+            if (segment === '*?') {
+                keys.push('wildcard');
+                return '(?:/(.*))?';
+            }
+            if (segment === '*') {
+                keys.push('wildcard');
+                return '/(.*)';
+            }
+            return `/${segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
+        }).join('');
+        return { regex: new RegExp(`^${source || '/'}/?$`), keys };
+    }
+    function isRouteDataSnapshot(value) {
+        if (!value || typeof value !== 'object')
+            return false;
+        const snapshot = value;
+        return snapshot.version === 1
+            && typeof snapshot.fullPath === 'string'
+            && Array.isArray(snapshot.routes)
+            && snapshot.routes.every(entry => entry && typeof entry === 'object' && typeof entry.path === 'string');
+    }
+    function matchRoute(route, location) {
+        const { regex, keys } = compilePath$1(route.path);
+        const match = location.path.match(regex);
+        if (!match)
+            return null;
+        return keys.reduce((params, key, index) => {
+            params[key] = decodeURIComponent(match[index + 1] || '');
+            return params;
+        }, {});
+    }
+    function matchRoutePrefix(route, location) {
+        const patternSegments = normalizePath$2(route.path).split('/').filter(Boolean);
+        const locationSegments = normalizePath$2(location.path).split('/').filter(Boolean);
+        if (locationSegments.length < patternSegments.length)
+            return null;
+        const prefixLocation = { ...location, path: `/${locationSegments.slice(0, patternSegments.length).join('/')}` };
+        return matchRoute(route, prefixLocation);
+    }
+    class Router {
+        routes = [];
+        listeners = new Set();
+        matchedListeners = new Set();
+        current = null;
+        currentMatch = null;
+        started = false;
+        navigationToken = 0;
+        activeNavigation;
+        hydratedRouteData;
+        options;
+        popstateHandler = () => { void this.resolve(this.readBrowserPath(), false); };
+        constructor(routes = [], options = {}) {
+            this.routes = [...routes];
+            this.options = options;
+        }
+        addRoute(route) {
+            this.routes.push(route);
+            return this;
+        }
+        removeRoute(path) {
+            const index = this.routes.findIndex(route => route.path === path);
+            if (index < 0)
+                return false;
+            this.routes.splice(index, 1);
+            return true;
+        }
+        get routesList() { return this.routes; }
+        /** Return a serializable manifest for SSR preload links and client route planning. */
+        getManifest() { return createRouteManifest(this.routes); }
+        getCurrentPath() {
+            return this.current?.path ?? (this.readBrowserPath().split(/[?#]/)[0] || '/');
+        }
+        getCurrentLocation() { return this.current; }
+        subscribe(listener) {
+            this.listeners.add(listener);
+            const unsubscribe = () => this.listeners.delete(listener);
+            onScopeDispose(unsubscribe);
+            return unsubscribe;
+        }
+        /** Subscribe to committed route matches with loader data and components. */
+        subscribeMatched(listener) {
+            this.matchedListeners.add(listener);
+            const unsubscribe = () => this.matchedListeners.delete(listener);
+            onScopeDispose(unsubscribe);
+            return unsubscribe;
+        }
+        getCurrentRoute() { return this.currentMatch; }
+        /** Export the committed route-loader data for a trusted SSR-to-client handoff. */
+        dehydrate() {
+            const match = this.currentMatch;
+            if (!match)
+                return null;
+            const records = match.matched ?? [{ route: match.route, location: match.location }];
+            return {
+                version: 1,
+                fullPath: match.location.fullPath,
+                routes: records.map((record, index) => ({ path: record.route.path, data: match.dataByRoute?.[index] })),
+            };
+        }
+        /** Queue one trusted SSR route-data snapshot for reuse by the next matching navigation. */
+        hydrate(snapshot) {
+            if (!isRouteDataSnapshot(snapshot))
+                return;
+            this.hydratedRouteData = {
+                version: 1,
+                fullPath: snapshot.fullPath,
+                routes: snapshot.routes.map(entry => ({ path: entry.path, data: entry.data })),
+            };
+        }
+        start() {
+            if (this.started)
+                return Promise.resolve(this.currentMatch);
+            this.started = true;
+            if (typeof window !== 'undefined' && this.options.mode !== 'memory')
+                window.addEventListener('popstate', this.popstateHandler);
+            return this.resolve(this.options.initialPath ?? this.readBrowserPath(), false);
+        }
+        stop() {
+            if (typeof window !== 'undefined')
+                window.removeEventListener('popstate', this.popstateHandler);
+            this.navigationToken += 1;
+            this.activeNavigation?.abort();
+            this.activeNavigation = undefined;
+            this.started = false;
+        }
+        navigate(path) {
+            return this.resolve(path, true);
+        }
+        /** Resolve guards and route data without committing history or changing current state. */
+        async prefetch(path) {
+            const requested = parseLocation(this.removeBase(path));
+            const matched = this.match(requested);
+            const to = matched?.location ?? requested;
+            const route = matched?.route ?? this.options.notFound;
+            if (!route)
+                return null;
+            const records = this.recordsFor(matched, route, to);
+            const context = { to, from: this.current, matched: records, context: this.options.context };
+            const globalGuard = await this.runGuard(this.options.beforeEach, context);
+            if (globalGuard === false || typeof globalGuard === 'string')
+                return null;
+            for (const record of records) {
+                const guardResult = await this.runGuard(record.route.beforeEnter, { ...context, to: record.location });
+                if (guardResult === false || typeof guardResult === 'string')
+                    return null;
+            }
+            for (const record of records)
+                await this.ensureLazyComponent(record.route);
+            const result = matched ?? { route, location: to };
+            result.matched = records;
+            result.components = records.map(record => record.route.component ?? record.route.layout).filter(component => component !== undefined);
+            const data = [];
+            for (const record of records) {
+                if (!record.route.loader) {
+                    data.push(undefined);
+                    continue;
+                }
+                const loaded = await this.loadRoute(record, context, 'route-prefetch');
+                data.push(loaded);
+            }
+            result.dataByRoute = data;
+            result.data = data[data.length - 1];
+            return result;
+        }
+        back() { if (typeof window !== 'undefined' && this.options.mode !== 'memory')
+            window.history.back(); }
+        forward() { if (typeof window !== 'undefined' && this.options.mode !== 'memory')
+            window.history.forward(); }
+        async resolve(input, push = false) {
+            const navigationToken = ++this.navigationToken;
+            this.activeNavigation?.abort();
+            const controller = new AbortController();
+            this.activeNavigation = controller;
+            const isCurrentNavigation = () => navigationToken === this.navigationToken && !controller.signal.aborted;
+            const requested = parseLocation(this.removeBase(input));
+            const matched = this.match(requested);
+            const to = matched?.location ?? requested;
+            const from = this.current;
+            const route = matched?.route ?? this.options.notFound;
+            emitDevToolsEvent({ type: 'router:navigation', phase: 'start', to: to.fullPath, from: from?.fullPath ?? null });
+            const baseContext = { to, from, signal: controller.signal, context: this.options.context };
+            const guardResult = await this.runGuard(this.options.beforeEach, baseContext);
+            if (!isCurrentNavigation())
+                return null;
+            if (guardResult === false)
+                return null;
+            if (typeof guardResult === 'string' && guardResult !== to.fullPath)
+                return this.resolve(guardResult, true);
+            if (!route) {
+                this.current = to;
+                this.currentMatch = null;
+                this.notify(to, from, null);
+                return null;
+            }
+            const records = this.recordsFor(matched, route, to);
+            const context = { ...baseContext, matched: records };
+            for (const record of records) {
+                const routeGuard = await this.runGuard(record.route.beforeEnter, { ...context, to: record.location });
+                if (!isCurrentNavigation())
+                    return null;
+                if (routeGuard === false)
+                    return null;
+                if (typeof routeGuard === 'string' && routeGuard !== to.fullPath)
+                    return this.resolve(routeGuard, true);
+            }
+            for (const record of records) {
+                await this.ensureLazyComponent(record.route);
+                if (!isCurrentNavigation())
+                    return null;
+            }
+            const result = matched ?? { route, location: to };
+            result.matched = records;
+            result.components = records.map(record => record.route.component ?? record.route.layout).filter(component => component !== undefined);
+            const data = [];
+            const hydratedData = this.consumeHydratedData(to, records);
+            try {
+                if (hydratedData) {
+                    data.push(...hydratedData);
+                }
+                else {
+                    for (const record of records) {
+                        if (!record.route.loader) {
+                            data.push(undefined);
+                            continue;
+                        }
+                        const loaded = await this.loadRoute(record, context, 'route-loader');
+                        data.push(loaded);
+                        if (!isCurrentNavigation())
+                            return null;
+                    }
+                }
+            }
+            catch (error) {
+                if (controller.signal.aborted && !isCurrentNavigation())
+                    return null;
+                emitDevToolsEvent({ type: 'router:navigation', phase: 'error', to: to.fullPath, from: from?.fullPath ?? null, route: route.path, error });
+                throw error;
+            }
+            result.dataByRoute = data;
+            result.data = data[data.length - 1];
+            if (!isCurrentNavigation())
+                return null;
+            if (push)
+                this.commit(to);
+            this.current = to;
+            this.currentMatch = result;
+            this.updateHead(records);
+            if (route.handler)
+                await route.handler({ ...context, to });
+            if (!isCurrentNavigation())
+                return null;
+            await this.options.scrollBehavior?.(to, from);
+            if (!isCurrentNavigation())
+                return null;
+            this.notify(to, from, result);
+            this.options.afterEach?.({ to: context.to, from: context.from, context: context.context, matched: result, routeMatches: records });
+            emitDevToolsEvent({ type: 'router:navigation', phase: 'success', to: to.fullPath, from: from?.fullPath ?? null, route: route.path });
+            return result;
+        }
+        match(location) {
+            const search = (routes, parentPath = '', parentMatches = []) => {
+                for (const route of routes) {
+                    const fullPattern = parentPath
+                        ? `${parentPath.replace(/\/$/, '')}/${route.path.replace(/^\//, '')}`
+                        : route.path;
+                    const routeWithFullPath = { ...route, path: fullPattern };
+                    const exactParams = matchRoute(routeWithFullPath, location);
+                    const prefixParams = route.children ? matchRoutePrefix(routeWithFullPath, location) : null;
+                    if (prefixParams && route.children) {
+                        const parentLocation = { ...location, params: { ...prefixParams } };
+                        const childMatch = search(route.children, normalizePath$2(fullPattern), [
+                            ...parentMatches,
+                            { route, location: parentLocation },
+                        ]);
+                        if (childMatch) {
+                            const params = { ...prefixParams, ...childMatch.location.params };
+                            const mergedLocation = { ...childMatch.location, params };
+                            return {
+                                route: childMatch.route,
+                                location: mergedLocation,
+                                matched: childMatch.matched.map(match => ({ ...match, location: { ...match.location, params } })),
+                            };
+                        }
+                    }
+                    if (!exactParams)
+                        continue;
+                    const matchedLocation = { ...location, params: exactParams };
+                    return {
+                        route,
+                        location: matchedLocation,
+                        matched: [...parentMatches, { route, location: matchedLocation }],
+                    };
+                }
+                return null;
+            };
+            const result = search(this.routes);
+            if (!result)
+                return null;
+            return { route: result.route, location: result.location, matched: result.matched };
+        }
+        recordsFor(matched, route, location) {
+            return matched?.matched ? [...matched.matched] : [{ route, location }];
+        }
+        consumeHydratedData(location, records) {
+            const snapshot = this.hydratedRouteData;
+            if (!snapshot || snapshot.fullPath !== location.fullPath || snapshot.routes.length !== records.length)
+                return undefined;
+            if (snapshot.routes.some((entry, index) => entry.path !== records[index]?.route.path))
+                return undefined;
+            this.hydratedRouteData = undefined;
+            return snapshot.routes.map(entry => entry.data);
+        }
+        async loadRoute(record, context, boundaryContext) {
+            const load = async () => {
+                const runLoader = () => record.route.loader({ ...context, to: record.location });
+                return this.options.queryClient && record.route.queryKey !== undefined
+                    ? await this.options.queryClient.fetch(this.resolveQueryKey(record.route.queryKey, { ...context, to: record.location }), runLoader, record.route.queryOptions)
+                    : await runLoader();
+            };
+            const guarded = this.options.errorBoundary
+                ? this.options.errorBoundary.renderAsync(load, boundaryContext)
+                : load();
+            return this.options.loadingBoundary
+                ? await this.options.loadingBoundary.run(async () => await guarded)
+                : await guarded;
+        }
+        resolveQueryKey(key, context) {
+            return typeof key === 'function' ? key(context) : key;
+        }
+        async runGuard(guard, context) {
+            return guard ? guard(context) : undefined;
+        }
+        async ensureLazyComponent(route) {
+            if (!route.lazy || route.component !== undefined)
+                return;
+            const loaded = await route.lazy();
+            route.component = loaded && typeof loaded === 'object' && 'default' in loaded
+                ? loaded.default
+                : loaded;
+        }
+        updateHead(records) {
+            if (!this.options.head)
+                return;
+            const metadata = {};
+            for (const record of records) {
+                const next = record.route.head;
+                if (!next)
+                    continue;
+                const previousOpenGraph = metadata.openGraph;
+                const previousTwitter = metadata.twitter;
+                Object.assign(metadata, next);
+                if (next.openGraph)
+                    metadata.openGraph = { ...previousOpenGraph, ...next.openGraph };
+                if (next.twitter)
+                    metadata.twitter = { ...previousTwitter, ...next.twitter };
+            }
+            this.options.head.set(metadata);
+        }
+        notify(to, from, matched) {
+            this.listeners.forEach(listener => listener(to, from));
+            this.matchedListeners.forEach(listener => listener(matched, from));
+        }
+        applyBase(path) {
+            const rawBase = this.options.base?.trim() ?? '';
+            const base = rawBase ? normalizePath$2(rawBase) : '';
+            if (base === '/' || path === base || path.startsWith(`${base}/`))
+                return path;
+            return `${base}/${path.replace(/^\//, '')}`;
+        }
+        removeBase(path) {
+            const rawBase = this.options.base?.trim() ?? '';
+            const base = rawBase ? normalizePath$2(rawBase) : '';
+            if (!base || base === '/')
+                return path;
+            if (path === base)
+                return '/';
+            if (path.startsWith(`${base}/`))
+                return path.slice(base.length) || '/';
+            return path;
+        }
+        readBrowserPath() {
+            if (typeof window === 'undefined')
+                return this.options.initialPath ?? '/';
+            if (this.options.mode === 'hash')
+                return this.removeBase(window.location.hash.slice(1) || '/');
+            return this.removeBase(`${window.location.pathname}${window.location.search}${window.location.hash}`);
+        }
+        commit(location) {
+            if (typeof window === 'undefined' || this.options.mode === 'memory')
+                return;
+            const target = this.applyBase(location.fullPath);
+            if (this.options.mode === 'hash')
+                window.history.pushState({}, '', `#${target}`);
+            else
+                window.history.pushState({}, '', target);
+        }
+    }
+    /**
+     * Bind committed router matches to an application-owned view renderer.
+     *
+     * The router remains data-resolution-first: callers choose how a MatchedRoute
+     * becomes a VNode or text, while this helper owns subscription, patching, and
+     * cleanup of the target subtree.
+     */
+    function createRouterView(router, options) {
+        let previous;
+        const renderMatch = (matched) => {
+            const next = matched ? options.render(matched) ?? '' : '';
+            if (previous === undefined) {
+                options.target.textContent = '';
+                patch$1(options.target, next);
+            }
+            else {
+                patch$1(options.target, next, previous);
+            }
+            previous = next;
+        };
+        const unsubscribe = router.subscribeMatched(matched => renderMatch(matched));
+        const current = router.getCurrentRoute();
+        if (current)
+            renderMatch(current);
+        return {
+            dispose() {
+                unsubscribe();
+                if (previous !== undefined) {
+                    patch$1(options.target, '', previous);
+                    options.target.textContent = '';
+                    previous = undefined;
+                }
+            },
+        };
+    }
+    function createRouter(routes = [], options = {}) {
+        return new Router(routes, options);
+    }
+    const router = new Router();
+
+    /**
+     * Preserve a route literal so TypeScript can retain its path type in generated
+     * route tables while keeping the runtime representation compatible with Route.
+     */
+    function defineRoute(path, route = {}) {
+        return { ...route, path };
+    }
+    /** Define a parent route whose component is composed around its child matches. */
+    function defineLayoutRoute(path, layout, children, route = {}) {
+        return { ...route, path, layout, children: [...children] };
+    }
+    /** Convert a file-system-like module key into a router path. */
+    function fileRouteKind(filePath) {
+        const name = filePath.replace(/\\/g, '/').split('/').pop()?.replace(/\.[^.]+$/, '') ?? '';
+        if (name === 'middleware' || name === '_middleware')
+            return 'middleware';
+        if (name === 'layout' || name === '_layout')
+            return 'layout';
+        return 'route';
+    }
+    function routeManifestEntry(filePath, options) {
+        const kind = fileRouteKind(filePath);
+        const conventionPath = kind === 'route' ? filePath : filePath.replace(/[\\/]([^\\/]+)$/, '');
+        const path = filePathToRoutePath(conventionPath, options.root ?? '');
+        const relative = path.replace(/^\//, '');
+        const segments = relative.split('/').filter(Boolean);
+        const dynamicSegments = segments.filter(segment => segment.startsWith(':') || segment === '*' || segment === '*?');
+        const entry = {
+            path,
+            file: filePath,
+            kind,
+            ...(segments.length > 1 ? { parentPath: `/${segments.slice(0, -1).join('/')}` } : {}),
+            ...(dynamicSegments.length ? { dynamic: true } : {}),
+            ...(dynamicSegments.some(segment => segment === '*' || segment === '*?') ? { catchAll: true } : {}),
+            ...(dynamicSegments.some(segment => segment === '*?') ? { optional: true } : {}),
+        };
+        return entry;
+    }
+    /** Find page files that normalize to the same or an ambiguous URL pattern. */
+    function findFileRouteConflicts(manifest) {
+        const entriesByPattern = new Map();
+        const canonicalPath = (path) => path
+            .replace(/:[^/]+/g, ':param')
+            .replace(/\*\?/g, '*?')
+            .replace(/\*/g, '*');
+        for (const entry of manifest.routes) {
+            const entries = entriesByPattern.get(canonicalPath(entry.path)) ?? [];
+            entries.push(entry);
+            entriesByPattern.set(canonicalPath(entry.path), entries);
+        }
+        return [...entriesByPattern.values()]
+            .filter(entries => entries.length > 1)
+            .map(entries => ({
+            path: entries[0].path,
+            files: entries.map(entry => entry.file).sort(),
+        }))
+            .sort((left, right) => left.path.localeCompare(right.path));
+    }
+    /** Return explicit directory-scoped layout/middleware metadata without composing it. */
+    function createFileRouteAssociations(manifest) {
+        const containing = (entry, kind) => manifest[kind]
+            .filter(candidate => candidate.path === '/' || candidate.path === entry.path || entry.path === '/' || entry.path.startsWith(`${candidate.path}/`))
+            .sort((left, right) => left.path.localeCompare(right.path) || left.file.localeCompare(right.file))
+            .map(candidate => candidate.file);
+        return manifest.routes.map(entry => ({
+            path: entry.path,
+            layouts: containing(entry, 'layouts'),
+            middleware: containing(entry, 'middleware'),
+        }));
+    }
+    function infrastructureValue(module) {
+        if (!module || typeof module !== 'object')
+            return module;
+        const value = module;
+        return value.default ?? value.layout ?? value.middleware ?? module;
+    }
+    /**
+     * Resolve file-route infrastructure explicitly for application-owned composition.
+     * This helper does not mutate routes or inject middleware into Router navigation.
+     */
+    function composeFileRouteInfrastructure(modules, options = {}) {
+        const manifest = createFileRouteManifest(Object.keys(modules), { ...options, includeInfrastructure: true });
+        const routeModules = Object.fromEntries(manifest.routes.map(entry => [entry.file, modules[entry.file]]));
+        const routes = createFileRoutes(routeModules, options);
+        const associations = createFileRouteAssociations(manifest);
+        const routesByPath = new Map(routes.map(route => [route.path, route]));
+        const modulesByFile = new Map(Object.entries(modules));
+        const composed = [];
+        for (const association of associations) {
+            const route = routesByPath.get(association.path);
+            if (!route)
+                continue;
+            composed.push({
+                path: association.path,
+                route,
+                layouts: association.layouts.map(file => infrastructureValue(modulesByFile.get(file))),
+                middleware: association.middleware.map(file => infrastructureValue(modulesByFile.get(file))),
+                association,
+            });
+        }
+        return composed;
+    }
+    function createFileRouteManifest(filePaths, options = {}) {
+        const entries = filePaths
+            .filter(filePath => options.includePrivate || !filePath.split(/[\\/]/).some(segment => segment.startsWith('_') && !/^_?(?:layout|middleware)(?:\.[^.]+)?$/.test(segment)))
+            .map(filePath => routeManifestEntry(filePath, options))
+            .filter(entry => options.includeInfrastructure || entry.kind === 'route')
+            .sort((left, right) => left.path.localeCompare(right.path) || left.kind.localeCompare(right.kind) || left.file.localeCompare(right.file));
+        return {
+            version: 1,
+            root: options.root ?? '',
+            routes: entries.filter(entry => entry.kind === 'route'),
+            layouts: entries.filter(entry => entry.kind === 'layout'),
+            middleware: entries.filter(entry => entry.kind === 'middleware'),
+        };
+    }
+    function filePathToRoutePath(filePath, root = '') {
+        let value = filePath.replace(/\\/g, '/');
+        if (root) {
+            const normalizedRoot = root.replace(/\\/g, '/').replace(/\/$/, '');
+            if (value === normalizedRoot)
+                value = '';
+            else if (value.startsWith(`${normalizedRoot}/`))
+                value = value.slice(normalizedRoot.length + 1);
+        }
+        value = value.replace(/^\.\//, '').replace(/\.(?:[cm]?[jt]sx?|vue|svelte)$/i, '');
+        const segments = value.split('/').filter(Boolean);
+        const routeSegments = [];
+        for (const segment of segments) {
+            if (/^(?:index|page)$/.test(segment))
+                continue;
+            if (segment === '_layout' || segment === 'layout' || /^\(.+\)$/.test(segment))
+                continue;
+            if (/^\[\[\.\.\.(.+)\]\]$/.test(segment)) {
+                routeSegments.push('*?');
+                continue;
+            }
+            if (/^\[\.\.\.(.+)\]$/.test(segment)) {
+                routeSegments.push('*');
+                continue;
+            }
+            const dynamic = segment.match(/^\[(.+)\]$/);
+            routeSegments.push(dynamic ? `:${dynamic[1]}` : segment);
+        }
+        return routeSegments.length ? `/${routeSegments.join('/')}` : '/';
+    }
+    function isRoute(value) {
+        return typeof value === 'object' && value !== null && 'path' in value && typeof value.path === 'string';
+    }
+    /**
+     * Convert an import.meta.glob-style module map into ordinary OneKit routes.
+     * The function is runtime-only and works in browser bundles because it does
+     * not access fs; callers provide the module map generated by their bundler.
+     */
+    function createFileRoutes(modules, options = {}) {
+        const root = options.root ?? '';
+        return Object.entries(modules)
+            .filter(([filePath]) => options.includePrivate || !filePath.split('/').some(segment => segment.startsWith('_')))
+            .map(([filePath, module]) => {
+            if (isRoute(module))
+                return module;
+            const route = module.route ?? {};
+            const component = module.default ?? route.component;
+            return {
+                ...route,
+                path: route.path ?? filePathToRoutePath(filePath, root),
+                ...(component !== undefined ? { component } : {}),
+            };
+        })
+            .sort((left, right) => left.path.localeCompare(right.path));
+    }
+    function routeHref(path, params = {}) {
+        let result = path.replace(/\/:([A-Za-z0-9_]+)\?/g, (_, key) => {
+            const value = params[key];
+            return value === undefined ? '' : `/${encodeURIComponent(String(value))}`;
+        });
+        result = result.replace(/\/:([A-Za-z0-9_]+)/g, (_, key) => `/${encodeURIComponent(String(params[key] ?? ''))}`);
+        result = result.replace(/\/\*\?/g, params.wildcard === undefined ? '' : `/${encodeURIComponent(String(params.wildcard))}`);
+        result = result.replace(/\*/g, encodeURIComponent(String(params.wildcard ?? '')));
+        return result || '/';
+    }
+
+    // Storage Utilities Module
+    class Storage {
+        storage;
+        options;
+        constructor(storage, options = {}) {
+            this.storage = storage;
+            this.options = {
+                prefix: options.prefix || '',
+                serialize: options.serialize || JSON.stringify,
+                deserialize: options.deserialize || JSON.parse,
+                ttl: options.ttl || 0
+            };
+        }
+        getKey(key) {
+            return this.options.prefix + key;
+        }
+        isExpired(timestamp) {
+            return this.options.ttl > 0 && Date.now() - timestamp > this.options.ttl;
+        }
+        set(key, value) {
+            try {
+                // Validate key to prevent prototype pollution
+                if (!validateStorageKey(key)) {
+                    console.error('OneKit Security: Invalid storage key (prototype pollution attempt blocked)');
+                    return false;
+                }
+                const data = {
+                    value: this.options.serialize(value),
+                    timestamp: Date.now()
+                };
+                this.storage.setItem(this.getKey(key), JSON.stringify(data));
+                return true;
+            }
+            catch (error) {
+                errorHandler(error, 'Storage.set');
+                return false;
+            }
+        }
+        get(key, defaultValue) {
+            try {
+                // Validate key to prevent prototype pollution
+                if (!validateStorageKey(key)) {
+                    console.error('OneKit Security: Invalid storage key (prototype pollution attempt blocked)');
+                    return defaultValue;
+                }
+                const item = this.storage.getItem(this.getKey(key));
+                if (!item) {
+                    return defaultValue;
+                }
+                const data = JSON.parse(item);
+                // Check TTL
+                if (this.isExpired(data.timestamp)) {
+                    this.remove(key);
+                    return defaultValue;
+                }
+                return this.options.deserialize(data.value);
+            }
+            catch (error) {
+                errorHandler(error, 'Storage.get');
+                return defaultValue;
+            }
+        }
+        remove(key) {
+            try {
+                // Validate key to prevent prototype pollution
+                if (!validateStorageKey(key)) {
+                    console.error('OneKit Security: Invalid storage key (prototype pollution attempt blocked)');
+                    return false;
+                }
+                this.storage.removeItem(this.getKey(key));
+                return true;
+            }
+            catch (error) {
+                errorHandler(error, 'Storage.remove');
+                return false;
+            }
+        }
+        clear() {
+            try {
+                // Only clear items with our prefix
+                const keysToRemove = [];
+                for (let i = 0; i < this.storage.length; i++) {
+                    const key = this.storage.key(i);
+                    if (key && key.startsWith(this.options.prefix)) {
+                        keysToRemove.push(key);
+                    }
+                }
+                keysToRemove.forEach(key => this.storage.removeItem(key));
+                return true;
+            }
+            catch (error) {
+                errorHandler(error, 'Storage.clear');
+                return false;
+            }
+        }
+        has(key) {
+            try {
+                // Validate key to prevent prototype pollution
+                if (!validateStorageKey(key)) {
+                    return false;
+                }
+                const item = this.storage.getItem(this.getKey(key));
+                if (!item) {
+                    return false;
+                }
+                const data = JSON.parse(item);
+                return !this.isExpired(data.timestamp);
+            }
+            catch (error) {
+                return false;
+            }
+        }
+        keys() {
+            try {
+                const keys = [];
+                for (let i = 0; i < this.storage.length; i++) {
+                    const key = this.storage.key(i);
+                    if (key && key.startsWith(this.options.prefix)) {
+                        const cleanKey = key.slice(this.options.prefix.length);
+                        // Check if not expired
+                        const item = this.storage.getItem(key);
+                        if (item) {
+                            try {
+                                const data = JSON.parse(item);
+                                if (!this.isExpired(data.timestamp)) {
+                                    keys.push(cleanKey);
+                                }
+                            }
+                            catch (error) {
+                                // Ignore one corrupted entry without hiding healthy keys.
+                                errorHandler(error, 'Storage.keys.entry');
+                            }
+                        }
+                    }
+                }
+                return keys;
+            }
+            catch (error) {
+                errorHandler(error, 'Storage.keys');
+                return [];
+            }
+        }
+        size() {
+            return this.keys().length;
+        }
+    }
+    // Pre-configured storage instances. Node/SSR imports use an isolated in-memory fallback.
+    function createMemoryStorage() {
+        const values = new Map();
+        return {
+            get length() { return values.size; },
+            clear: () => values.clear(),
+            getItem: key => values.get(key) ?? null,
+            key: index => Array.from(values.keys())[index] ?? null,
+            removeItem: key => { values.delete(key); },
+            setItem: (key, value) => { values.set(key, String(value)); }
+        };
+    }
+    const browserLocal = typeof window !== 'undefined' ? window.localStorage : createMemoryStorage();
+    const browserSession = typeof window !== 'undefined' ? window.sessionStorage : createMemoryStorage();
+    const localStorage = new Storage(browserLocal, { prefix: 'onekit_' });
+    const sessionStorage = new Storage(browserSession, { prefix: 'onekit_' });
+    // Utility functions
+    function createStorage(storage, options) {
+        return new Storage(storage, options);
+    }
+    // Cache with TTL
+    const cache = new Storage(browserSession, {
+        prefix: 'onekit_cache_',
+        ttl: 5 * 60 * 1000 // 5 minutes
+    });
+
+    /**
+     * Utility functions for OneKit
+     */
+    /**
+     * Debounce function calls
+     */
+    function debounce(func, wait) {
+        let timeout;
+        return (...args) => {
+            clearTimeout(timeout);
+            timeout = setTimeout(() => func(...args), wait);
+        };
+    }
+    /**
+     * Throttle function calls
+     */
+    function throttle(func, limit) {
+        let inThrottle;
+        return (...args) => {
+            if (!inThrottle) {
+                func(...args);
+                inThrottle = true;
+                setTimeout(() => inThrottle = false, limit);
+            }
+        };
+    }
+    /**
+     * Deep clone an object
+     */
+    function deepClone(obj) {
+        if (obj === null || typeof obj !== 'object')
+            return obj;
+        if (obj instanceof Date)
+            return new Date(obj.getTime());
+        if (Array.isArray(obj))
+            return obj.map(item => deepClone(item));
+        const cloned = {};
+        for (const key in obj) {
+            if (obj.hasOwnProperty(key)) {
+                cloned[key] = deepClone(obj[key]);
+            }
+        }
+        return cloned;
+    }
+    /**
+     * Generate a unique ID
+     */
+    function generateId() {
+        return Math.random().toString(36).substr(2, 9);
+    }
+
+    // Accessibility Helpers Module
+    function setAriaAttributes(element, attributes) {
+        try {
+            for (const [attr, value] of Object.entries(attributes)) {
+                if (value === null || value === undefined) {
+                    element.removeAttribute(attr);
+                }
+                else {
+                    element.setAttribute(attr, String(value));
+                }
+            }
+        }
+        catch (error) {
+            errorHandler(error, 'setAriaAttributes');
+        }
+    }
+    function announce(message, priority = 'polite') {
+        try {
+            let announcer = document.getElementById('onekit-a11y-announcer');
+            if (!announcer) {
+                announcer = document.createElement('div');
+                announcer.id = 'onekit-a11y-announcer';
+                announcer.setAttribute('aria-live', priority);
+                announcer.setAttribute('aria-atomic', 'true');
+                announcer.style.position = 'absolute';
+                announcer.style.left = '-10000px';
+                announcer.style.width = '1px';
+                announcer.style.height = '1px';
+                announcer.style.overflow = 'hidden';
+                document.body.appendChild(announcer);
+            }
+            announcer.setAttribute('aria-live', priority);
+            announcer.textContent = message;
+        }
+        catch (error) {
+            errorHandler(error, 'announce');
+        }
+    }
+    function trapFocus(container) {
+        try {
+            const focusableElements = container.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+            const firstElement = focusableElements[0];
+            const lastElement = focusableElements[focusableElements.length - 1];
+            const previouslyFocused = document.activeElement;
+            if (!firstElement || !lastElement) {
+                return () => previouslyFocused?.focus();
+            }
+            const firstFocusable = firstElement;
+            const lastFocusable = lastElement;
+            function handleKeyDown(e) {
+                if (e.key === 'Tab') {
+                    if (e.shiftKey) {
+                        if (document.activeElement === firstFocusable) {
+                            e.preventDefault();
+                            lastFocusable.focus();
+                        }
+                    }
+                    else {
+                        if (document.activeElement === lastFocusable) {
+                            e.preventDefault();
+                            firstFocusable.focus();
+                        }
+                    }
+                }
+            }
+            container.addEventListener('keydown', handleKeyDown);
+            // Focus first element
+            if (firstElement) {
+                firstFocusable.focus();
+            }
+            // Return cleanup function
+            return () => {
+                container.removeEventListener('keydown', handleKeyDown);
+                previouslyFocused?.focus();
+            };
+        }
+        catch (error) {
+            errorHandler(error, 'trapFocus');
+            return () => { };
+        }
+    }
+    function makeFocusable(element) {
+        try {
+            element.setAttribute('tabindex', '0');
+        }
+        catch (error) {
+            errorHandler(error, 'makeFocusable');
+        }
+    }
+    function makeUnfocusable(element) {
+        try {
+            element.setAttribute('tabindex', '-1');
+        }
+        catch (error) {
+            errorHandler(error, 'makeUnfocusable');
+        }
+    }
+    function skipToContent(targetId) {
+        try {
+            const target = document.getElementById(targetId);
+            if (target) {
+                target.focus();
+                target.scrollIntoView();
+            }
+        }
+        catch (error) {
+            errorHandler(error, 'skipToContent');
+        }
+    }
+    function createSkipLink(href, text = 'Skip to main content') {
+        try {
+            const link = document.createElement('a');
+            link.href = href;
+            link.textContent = text;
+            link.className = 'skip-link';
+            link.style.cssText = `
+      position: absolute;
+      top: -40px;
+      left: 6px;
+      background: #000;
+      color: #fff;
+      padding: 8px;
+      text-decoration: none;
+      z-index: 100;
+      transition: top 0.3s;
+    `;
+            link.addEventListener('focus', () => {
+                link.style.top = '6px';
+            });
+            link.addEventListener('blur', () => {
+                link.style.top = '-40px';
+            });
+            return link;
+        }
+        catch (error) {
+            errorHandler(error, 'createSkipLink');
+            return document.createElement('a');
+        }
+    }
+    function manageTabOrder(container, enabled = true) {
+        try {
+            const focusableElements = container.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+            focusableElements.forEach(element => {
+                if (enabled) {
+                    if (element.hasAttribute('data-original-tabindex')) {
+                        element.setAttribute('tabindex', element.getAttribute('data-original-tabindex'));
+                        element.removeAttribute('data-original-tabindex');
+                    }
+                }
+                else {
+                    if (!element.hasAttribute('data-original-tabindex')) {
+                        element.setAttribute('data-original-tabindex', element.getAttribute('tabindex') || '0');
+                    }
+                    element.setAttribute('tabindex', '-1');
+                }
+            });
+        }
+        catch (error) {
+            errorHandler(error, 'manageTabOrder');
+        }
+    }
+    function createLandmarks() {
+        try {
+            // Ensure common landmarks exist
+            const landmarks = [
+                { id: 'main', role: 'main', selector: 'main, [role="main"]' },
+                { id: 'navigation', role: 'navigation', selector: 'nav, [role="navigation"]' },
+                { id: 'banner', role: 'banner', selector: 'header, [role="banner"]' },
+                { id: 'contentinfo', role: 'contentinfo', selector: 'footer, [role="contentinfo"]' }
+            ];
+            landmarks.forEach(({ id, role, selector }) => {
+                if (!document.getElementById(id)) {
+                    const element = document.querySelector(selector);
+                    if (element && !element.hasAttribute('role')) {
+                        element.id = id;
+                        element.setAttribute('role', role);
+                    }
+                }
+            });
+        }
+        catch (error) {
+            errorHandler(error, 'createLandmarks');
+        }
+    }
+    function validateAccessibility(element) {
+        const errors = [];
+        const warnings = [];
+        try {
+            // Check for alt text on images
+            const images = element.querySelectorAll('img');
+            images.forEach(img => {
+                if (!img.hasAttribute('alt')) {
+                    errors.push('Image missing alt attribute');
+                }
+            });
+            // Check for labels on form inputs
+            const inputs = element.querySelectorAll('input, select, textarea');
+            inputs.forEach(input => {
+                const id = input.id;
+                const label = element.querySelector(`label[for="${id}"]`);
+                if (!label && !input.hasAttribute('aria-label') && !input.hasAttribute('aria-labelledby')) {
+                    warnings.push('Form input may be missing a label');
+                }
+            });
+            // Check for heading hierarchy
+            const headings = element.querySelectorAll('h1, h2, h3, h4, h5, h6');
+            let lastLevel = 0;
+            headings.forEach(heading => {
+                const level = parseInt(heading.tagName.charAt(1));
+                if (level - lastLevel > 1) {
+                    warnings.push('Heading hierarchy may be broken');
+                }
+                lastLevel = level;
+            });
+            // Check for color contrast (basic check)
+            const elementsWithColor = element.querySelectorAll('[style*="color"], [style*="background"]');
+            if (elementsWithColor.length > 0) {
+                warnings.push('Manual color contrast check recommended for styled elements');
+            }
+        }
+        catch (error) {
+            errorHandler(error, 'validateAccessibility');
+        }
+        return { errors, warnings };
+    }
+
+    function createRegistry() {
+        const stores = new Map();
+        const storeSubscriptions = new WeakMap();
+        const plugins = [];
+        const registry = {
+            defineStore(id, setup) {
+                let definition;
+                if (typeof id === 'string') {
+                    if (!setup) {
+                        throw new Error('[OneKit Store] defineStore requires setup function when id is a string');
+                    }
+                    definition = { ...setup(), id };
+                }
+                else {
+                    definition = id;
+                }
+                if (stores.has(definition.id)) {
+                    console.warn(`[OneKit Store] Store "${definition.id}" already exists. Returning existing store.`);
+                    return stores.get(definition.id);
+                }
+                const state = reactive(definition.state());
+                const store = {
+                    $id: definition.id,
+                    $state: state,
+                    $patch: (partialState) => {
+                        if (typeof partialState === 'function') {
+                            partialState(state);
+                        }
+                        else {
+                            Object.assign(state, partialState);
+                        }
+                        const subscribers = storeSubscriptions.get(store);
+                        subscribers?.forEach(callback => {
+                            callback({ storeId: definition.id, type: 'patch', payload: partialState }, { ...state });
+                        });
+                    },
+                    $reset: () => {
+                        const newState = definition.state();
+                        Object.keys(state).forEach(key => {
+                            if (!(key in newState))
+                                delete state[key];
+                        });
+                        Object.assign(state, newState);
+                        const subscribers = storeSubscriptions.get(store);
+                        subscribers?.forEach(callback => {
+                            callback({ storeId: definition.id, type: 'reset' }, { ...state });
+                        });
+                    },
+                    $dispose: () => {
+                        if (!stores.has(definition.id))
+                            return;
+                        const subscribers = storeSubscriptions.get(store);
+                        const listenerCount = subscribers?.size ?? 0;
+                        subscribers?.clear();
+                        storeSubscriptions.delete(store);
+                        stores.delete(definition.id);
+                        emitDevToolsEvent({ type: 'store:lifecycle', storeId: definition.id, phase: 'dispose', listenerCount });
+                    },
+                    $subscribe: (callback) => {
+                        let subscribers = storeSubscriptions.get(store);
+                        if (!subscribers) {
+                            subscribers = new Set();
+                            storeSubscriptions.set(store, subscribers);
+                        }
+                        subscribers.add(callback);
+                        emitDevToolsEvent({ type: 'store:lifecycle', storeId: definition.id, phase: 'subscribe', listenerCount: subscribers.size });
+                        const unsubscribe = () => {
+                            if (!subscribers?.delete(callback))
+                                return;
+                            emitDevToolsEvent({ type: 'store:lifecycle', storeId: definition.id, phase: 'unsubscribe', listenerCount: subscribers.size });
+                        };
+                        onScopeDispose(unsubscribe);
+                        return unsubscribe;
+                    },
+                };
+                if (definition.getters) {
+                    Object.keys(definition.getters).forEach(getterName => {
+                        const getterFn = definition.getters[getterName];
+                        store[getterName] = computed(() => getterFn(state));
+                    });
+                }
+                if (definition.actions) {
+                    Object.keys(definition.actions).forEach(actionName => {
+                        const actionFn = definition.actions[actionName];
+                        store[actionName] = function (...args) {
+                            const result = actionFn.apply(store, args);
+                            const subscribers = storeSubscriptions.get(store);
+                            subscribers?.forEach(callback => {
+                                callback({ storeId: definition.id, type: 'action', payload: { action: actionName, args, result } }, { ...state });
+                            });
+                            return result;
+                        };
+                    });
+                }
+                stores.set(definition.id, store);
+                emitDevToolsEvent({ type: 'store:lifecycle', storeId: definition.id, phase: 'create', listenerCount: 0 });
+                plugins.forEach(plugin => plugin(store));
+                return store;
+            },
+            useStore(id) {
+                const store = stores.get(id);
+                if (!store) {
+                    throw new Error(`[OneKit Store] Store "${id}" not found. Make sure to define it first.`);
+                }
+                return store;
+            },
+            getAllStores() {
+                return Array.from(stores.values());
+            },
+            getInspectorSnapshot() {
+                return Array.from(stores.values(), store => ({
+                    id: store.$id,
+                    state: store.$state,
+                    subscriberCount: storeSubscriptions.get(store)?.size ?? 0,
+                }));
+            },
+            removeStore(id) {
+                const store = stores.get(id);
+                if (!store)
+                    return false;
+                store.$dispose();
+                emitDevToolsEvent({ type: 'store:lifecycle', storeId: id, phase: 'remove', listenerCount: 0 });
+                return true;
+            },
+            addPlugin(plugin) {
+                plugins.push(plugin);
+                stores.forEach(store => plugin(store));
+            },
+            dispose() {
+                Array.from(stores.values()).forEach(store => store.$dispose());
+                plugins.length = 0;
+            },
+        };
+        return registry;
+    }
+    const defaultRegistry = createRegistry();
+    registerDevToolsInspector('stores', () => defaultRegistry.getInspectorSnapshot());
+    function createStoreRegistry() {
+        return createRegistry();
+    }
+    function defineStore(id, setup) {
+        return defaultRegistry.defineStore(id, setup);
+    }
+    function useStore(id) {
+        return defaultRegistry.useStore(id);
+    }
+    function getAllStores() {
+        return defaultRegistry.getAllStores();
+    }
+    function removeStore(id) {
+        return defaultRegistry.removeStore(id);
+    }
+    function addStorePlugin(plugin) {
+        defaultRegistry.addPlugin(plugin);
+    }
+    function createStore(id, setup) {
+        return defineStore(id, setup);
+    }
+
+    /**
+     * Create an optional IndexedDB-backed QueryStorage adapter.
+     *
+     * The adapter is safe to construct during SSR. When IndexedDB is unavailable,
+     * reads return null and writes are ignored so QueryClient persistence remains
+     * best-effort, matching the behavior of other storage adapters.
+     */
+    function createIndexedDBQueryStorage(options = {}) {
+        const databaseName = options.databaseName ?? 'onekit-query-cache';
+        const storeName = options.storeName ?? 'queries';
+        const version = options.version ?? 1;
+        const getIndexedDB = () => {
+            if (typeof globalThis === 'undefined')
+                return undefined;
+            return globalThis.indexedDB;
+        };
+        const openDatabase = () => {
+            const indexedDB = getIndexedDB();
+            if (!indexedDB)
+                return Promise.resolve(undefined);
+            return new Promise((resolve, reject) => {
+                let request;
+                try {
+                    request = indexedDB.open(databaseName, version);
+                }
+                catch (error) {
+                    reject(error);
+                    return;
+                }
+                request.onupgradeneeded = () => {
+                    if (!request.result.objectStoreNames.contains(storeName)) {
+                        request.result.createObjectStore(storeName);
+                    }
+                };
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error ?? new Error('Unable to open IndexedDB'));
+                request.onblocked = () => reject(new Error('IndexedDB upgrade is blocked'));
+            });
+        };
+        const run = (mode, operation) => openDatabase().then(database => {
+            if (!database)
+                return undefined;
+            return new Promise((resolve, reject) => {
+                let transaction;
+                let request;
+                try {
+                    transaction = database.transaction(storeName, mode);
+                    request = operation(transaction.objectStore(storeName));
+                }
+                catch (error) {
+                    database.close();
+                    reject(error);
+                    return;
+                }
+                let result;
+                let settled = false;
+                const fail = (error) => {
+                    if (settled)
+                        return;
+                    settled = true;
+                    database.close();
+                    reject(error);
+                };
+                request.onsuccess = () => { result = request.result; };
+                request.onerror = () => fail(request.error ?? new Error('IndexedDB request failed'));
+                transaction.onerror = () => fail(transaction.error ?? new Error('IndexedDB transaction failed'));
+                transaction.onabort = () => fail(transaction.error ?? new Error('IndexedDB transaction aborted'));
+                transaction.oncomplete = () => {
+                    if (settled)
+                        return;
+                    settled = true;
+                    database.close();
+                    resolve(result);
+                };
+            });
+        });
+        return {
+            getItem: async (key) => (await run('readonly', store => store.get(key))) ?? null,
+            setItem: async (key, value) => {
+                await run('readwrite', store => store.put(value, key));
+            },
+            removeItem: async (key) => {
+                await run('readwrite', store => store.delete(key));
+            },
+        };
+    }
+    function normalizeKey(key) {
+        return typeof key === 'string' ? key : JSON.stringify(key);
+    }
+    function sleep(delay, signal) {
+        if (delay <= 0)
+            return Promise.resolve();
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, delay);
+            const abort = () => {
+                clearTimeout(timer);
+                reject(signal.reason ?? new DOMException('The operation was aborted', 'AbortError'));
+            };
+            if (signal.aborted)
+                abort();
+            else
+                signal.addEventListener('abort', abort, { once: true });
+        });
+    }
+    function createController(signal) {
+        const controller = new AbortController();
+        if (signal) {
+            if (signal.aborted)
+                controller.abort(signal.reason);
+            else
+                signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+        }
+        return controller;
+    }
+    class QueryClient {
+        records = new Map();
+        options;
+        cleanupListeners = [];
+        persistTimer;
+        disposed = false;
+        constructor(options = {}) {
+            this.options = options;
+            this.restorePersisted();
+            if (typeof window !== 'undefined') {
+                if (options.revalidateOnWindowFocus !== false) {
+                    const onFocus = () => { void this.revalidate('focus'); };
+                    window.addEventListener('focus', onFocus);
+                    this.cleanupListeners.push(() => window.removeEventListener('focus', onFocus));
+                }
+                if (options.revalidateOnReconnect !== false) {
+                    const onOnline = () => { void this.revalidate('reconnect'); };
+                    window.addEventListener('online', onOnline);
+                    this.cleanupListeners.push(() => window.removeEventListener('online', onOnline));
+                }
+            }
+        }
+        record(key, options = {}) {
+            const normalized = normalizeKey(key);
+            let record = this.records.get(normalized);
+            if (!record) {
+                record = {
+                    state: {
+                        status: options.initialData === undefined ? 'idle' : 'success',
+                        data: options.initialData,
+                        updatedAt: options.initialData === undefined ? 0 : Date.now(),
+                    },
+                    tags: new Set(options.tags ?? []),
+                    listeners: new Set(),
+                };
+                this.records.set(normalized, record);
+            }
+            else if (options.tags) {
+                for (const tag of options.tags)
+                    record.tags.add(tag);
+            }
+            return record;
+        }
+        getState(key) {
+            return this.record(key).state;
+        }
+        subscribe(key, listener) {
+            const record = this.record(key);
+            record.listeners.add(listener);
+            return () => record.listeners.delete(listener);
+        }
+        async fetch(key, loader, options = {}) {
+            const record = this.record(key, options);
+            record.loader = loader;
+            record.options = options;
+            if (record.promise)
+                return record.promise;
+            const freshness = options.staleTime ?? options.revalidate;
+            const isFresh = record.state.status === 'success' && freshness !== undefined
+                && Date.now() - record.state.updatedAt < freshness;
+            if (isFresh)
+                return record.state.data;
+            const controller = createController(options.signal);
+            record.controller = controller;
+            record.state = { ...record.state, status: 'pending', error: undefined };
+            this.notify(record);
+            const maxRetries = typeof options.retry === 'number' ? Math.max(0, options.retry) : 0;
+            const retry = options.retry;
+            const delay = options.retryDelay ?? 0;
+            record.promise = (async () => {
+                let attempt = 0;
+                while (true) {
+                    try {
+                        if (controller.signal.aborted)
+                            throw controller.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+                        const data = await loader({ signal: controller.signal });
+                        record.state = { status: 'success', data, updatedAt: Date.now() };
+                        this.notify(record);
+                        this.schedulePersist();
+                        return data;
+                    }
+                    catch (error) {
+                        const canRetry = typeof retry === 'function' ? retry(attempt, error) : attempt < maxRetries;
+                        if (!controller.signal.aborted && canRetry) {
+                            attempt += 1;
+                            const wait = typeof delay === 'function' ? delay(attempt, error) : delay;
+                            await sleep(wait, controller.signal);
+                            continue;
+                        }
+                        record.state = { ...record.state, status: 'error', error, updatedAt: Date.now() };
+                        this.notify(record);
+                        this.schedulePersist();
+                        throw error;
+                    }
+                }
+            })().finally(() => {
+                record.promise = undefined;
+                record.controller = undefined;
+            });
+            return record.promise;
+        }
+        setData(key, data) {
+            const record = this.record(key);
+            record.state = { status: 'success', data, updatedAt: Date.now() };
+            this.notify(record);
+            this.schedulePersist();
+        }
+        getData(key) {
+            return this.getState(key).data;
+        }
+        invalidate(key) {
+            const records = key === undefined
+                ? Array.from(this.records.values())
+                : [this.records.get(normalizeKey(key))].filter(Boolean);
+            for (const record of records) {
+                record.state = { ...record.state, updatedAt: 0 };
+                this.notify(record);
+            }
+            this.schedulePersist();
+        }
+        invalidateQueries(key) {
+            this.invalidate(key);
+        }
+        invalidateTag(tag) {
+            for (const record of this.records.values()) {
+                if (!record.tags.has(tag))
+                    continue;
+                record.state = { ...record.state, updatedAt: 0 };
+                this.notify(record);
+            }
+            this.schedulePersist();
+        }
+        invalidateTags(tags) {
+            for (const tag of tags)
+                this.invalidateTag(tag);
+        }
+        async revalidateTag(tag) {
+            const jobs = [];
+            for (const [key, record] of this.records.entries()) {
+                if (!record.tags.has(tag) || !record.loader || record.promise)
+                    continue;
+                jobs.push(this.fetch(key, record.loader, record.options));
+            }
+            await Promise.allSettled(jobs);
+        }
+        cancel(key) {
+            if (key === undefined) {
+                for (const record of this.records.values())
+                    record.controller?.abort();
+                return;
+            }
+            this.records.get(normalizeKey(key))?.controller?.abort();
+        }
+        async mutate(variables, options) {
+            const controller = createController(options.signal);
+            const optimistic = options.optimistic;
+            const previous = optimistic ? this.getData(optimistic.key) : undefined;
+            const context = await options.onMutate?.(variables);
+            if (optimistic)
+                this.setData(optimistic.key, optimistic.update(previous, variables));
+            let data;
+            let error;
+            try {
+                const retry = options.retry;
+                const maxRetries = typeof retry === 'number' ? Math.max(0, retry) : 0;
+                let attempt = 0;
+                while (true) {
+                    try {
+                        if (controller.signal.aborted)
+                            throw controller.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+                        data = await options.mutationFn(variables, { signal: controller.signal });
+                        await options.onSuccess?.(data, variables, context);
+                        return data;
+                    }
+                    catch (caught) {
+                        error = caught;
+                        const canRetry = typeof retry === 'function' ? retry(attempt, caught) : attempt < maxRetries;
+                        if (!controller.signal.aborted && canRetry) {
+                            attempt += 1;
+                            const wait = typeof options.retryDelay === 'function' ? options.retryDelay(attempt, caught) : (options.retryDelay ?? 0);
+                            await sleep(wait, controller.signal);
+                            continue;
+                        }
+                        if (optimistic) {
+                            const rolledBack = optimistic.rollback
+                                ? optimistic.rollback(this.getData(optimistic.key), context, variables)
+                                : previous;
+                            this.setData(optimistic.key, rolledBack);
+                        }
+                        await options.onError?.(caught, variables, context);
+                        throw caught;
+                    }
+                }
+            }
+            finally {
+                await options.onSettled?.(data, error, variables, context);
+            }
+        }
+        remove(key) {
+            this.cancel(key);
+            this.records.delete(normalizeKey(key));
+            this.schedulePersist();
+        }
+        clear() {
+            this.cancel();
+            this.records.clear();
+            this.schedulePersist();
+        }
+        /** Re-fetch queries with remembered loaders after focus or reconnect. */
+        async revalidate(reason = 'manual') {
+            const jobs = [];
+            for (const record of this.records.values()) {
+                if (!record.loader || record.promise)
+                    continue;
+                const options = record.options ?? {};
+                if (options.signal?.aborted)
+                    continue;
+                jobs.push(this.fetchFromRecord(record, reason));
+            }
+            await Promise.allSettled(jobs);
+        }
+        /** Remove browser event listeners and flush the last pending persistence update. */
+        dispose() {
+            this.disposed = true;
+            for (const cleanup of this.cleanupListeners.splice(0))
+                cleanup();
+            if (this.persistTimer) {
+                clearTimeout(this.persistTimer);
+                this.persistTimer = undefined;
+                void this.persistNow();
+            }
+        }
+        /** Export settled query states for a trusted SSR-to-client handoff. */
+        dehydrate() {
+            return {
+                queries: Array.from(this.records.entries())
+                    .filter(([, record]) => record.state.status === 'success' || record.state.status === 'error')
+                    .map(([key, record]) => ({
+                    key,
+                    state: { ...record.state },
+                    ...(record.tags.size ? { tags: [...record.tags] } : {}),
+                })),
+            };
+        }
+        /** Restore dehydrated states without executing loaders or notifying listeners. */
+        hydrate(snapshot) {
+            if (!snapshot || !Array.isArray(snapshot.queries))
+                return;
+            for (const entry of snapshot.queries) {
+                if (!entry || typeof entry.key !== 'string' || !entry.state || typeof entry.state !== 'object')
+                    continue;
+                const state = entry.state;
+                if (!['idle', 'pending', 'success', 'error'].includes(state.status))
+                    continue;
+                const record = this.records.get(entry.key) ?? {
+                    state: { status: 'idle', updatedAt: 0 },
+                    tags: new Set(),
+                    listeners: new Set(),
+                };
+                record.state = { ...state };
+                if (Array.isArray(entry.tags))
+                    for (const tag of entry.tags)
+                        if (typeof tag === 'string' && tag)
+                            record.tags.add(tag);
+                record.promise = undefined;
+                record.controller = undefined;
+                this.records.set(entry.key, record);
+            }
+            this.schedulePersist();
+        }
+        async fetchFromRecord(record, _reason) {
+            if (!record.loader)
+                return undefined;
+            const key = Array.from(this.records.entries()).find(([, value]) => value === record)?.[0];
+            if (!key)
+                return undefined;
+            return this.fetch(key, record.loader, record.options);
+        }
+        restorePersisted() {
+            const persistence = this.options.persistence;
+            if (!persistence)
+                return;
+            try {
+                const value = persistence.storage.getItem(persistence.key ?? 'onekit-query-cache');
+                Promise.resolve(value).then(serialized => {
+                    if (!serialized || this.disposed)
+                        return;
+                    const snapshot = JSON.parse(serialized);
+                    if (persistence.maxAge !== undefined) {
+                        const now = Date.now();
+                        snapshot.queries = snapshot.queries.filter(query => now - query.state.updatedAt <= persistence.maxAge);
+                    }
+                    this.hydrate(snapshot);
+                }).catch(() => undefined);
+            }
+            catch {
+                // Persistence is best-effort and must never break app startup.
+            }
+        }
+        schedulePersist() {
+            if (!this.options.persistence || this.disposed)
+                return;
+            if (this.persistTimer)
+                return;
+            this.persistTimer = setTimeout(() => {
+                this.persistTimer = undefined;
+                void this.persistNow();
+            }, 0);
+        }
+        async persistNow() {
+            const persistence = this.options.persistence;
+            if (!persistence)
+                return;
+            try {
+                const serialized = JSON.stringify(this.dehydrate());
+                await persistence.storage.setItem(persistence.key ?? 'onekit-query-cache', serialized);
+            }
+            catch {
+                // Non-serializable query data and storage failures are ignored rather than breaking rendering.
+            }
+        }
+        notify(record) {
+            for (const listener of record.listeners)
+                listener(record.state);
+        }
+    }
+    /**
+     * Connect a QueryClient to an application-controlled cross-tab invalidation channel.
+     *
+     * Only normalized query keys are broadcast; cached data and errors never leave the
+     * current tab. The helper is safe when BroadcastChannel is unavailable and accepts
+     * a compatible custom channel for tests or other runtimes.
+     */
+    function createQueryBroadcastSync(client, options = {}) {
+        const channel = options.channel ?? (typeof globalThis !== 'undefined' && typeof globalThis.BroadcastChannel === 'function'
+            ? new globalThis.BroadcastChannel(options.channelName ?? 'onekit-query-sync')
+            : undefined);
+        const ownedChannel = channel !== undefined && options.channel === undefined;
+        const source = `onekit-query-${Math.random().toString(36).slice(2)}`;
+        const onMessage = (event) => {
+            const message = event.data;
+            if (!message || typeof message !== 'object')
+                return;
+            const payload = message;
+            if (payload.source === source)
+                return;
+            if (payload.type === 'invalidate') {
+                if (payload.key !== undefined && typeof payload.key !== 'string')
+                    return;
+                client.invalidate(payload.key);
+            }
+            else if (payload.type === 'invalidate-tag' && typeof payload.tag === 'string') {
+                client.invalidateTag(payload.tag);
+            }
+        };
+        channel?.addEventListener('message', onMessage);
+        return {
+            available: channel !== undefined,
+            publishInvalidate(key) {
+                if (!channel)
+                    return;
+                try {
+                    channel.postMessage({
+                        source,
+                        type: 'invalidate',
+                        key: key === undefined ? undefined : normalizeKey(key),
+                    });
+                }
+                catch {
+                    // Broadcast failures are isolated from application state and rendering.
+                }
+            },
+            publishInvalidateTag(tag) {
+                if (!channel || !tag)
+                    return;
+                try {
+                    channel.postMessage({ source, type: 'invalidate-tag', tag });
+                }
+                catch {
+                    // Broadcast failures are isolated from application state and rendering.
+                }
+            },
+            dispose() {
+                channel?.removeEventListener('message', onMessage);
+                if (ownedChannel)
+                    channel?.close?.();
+            },
+        };
+    }
+    function createQueryClient(options = {}) {
+        return new QueryClient(options);
+    }
+
+    function createForm(initialValues, validator) {
+        let initial = { ...initialValues };
+        const listeners = new Set();
+        const state = {
+            values: { ...initialValues },
+            errors: {},
+            touched: {},
+            submitting: false,
+            valid: true,
+        };
+        const notify = () => {
+            for (const listener of listeners)
+                listener(state);
+        };
+        const validate = async () => {
+            const errors = validator ? await validator(state.values) : {};
+            state.errors = errors;
+            state.valid = Object.keys(errors).length === 0;
+            notify();
+            return state.valid;
+        };
+        return {
+            state,
+            setField(field, value) {
+                state.values = { ...state.values, [field]: value };
+                notify();
+            },
+            touch(field) {
+                state.touched = { ...state.touched, [field]: true };
+                notify();
+            },
+            validate,
+            async submit(handler) {
+                if (!(await validate()))
+                    return false;
+                state.submitting = true;
+                notify();
+                try {
+                    await handler(state.values);
+                    return true;
+                }
+                finally {
+                    state.submitting = false;
+                    notify();
+                }
+            },
+            reset(values = initial) {
+                initial = { ...values };
+                state.values = { ...values };
+                state.errors = {};
+                state.touched = {};
+                state.submitting = false;
+                state.valid = true;
+                notify();
+            },
+            subscribe(listener) {
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+            },
+        };
+    }
+
+    let streamingBoundaryId = 0;
+    function createStreamingBoundary(content, fallback, options = {}) {
+        const id = options.id ?? `okjs-boundary-${++streamingBoundaryId}`;
+        return { __onekitStreamingBoundary: true, id, fallback, content };
+    }
+    function isStreamingBoundary(value) {
+        return Boolean(value && typeof value === 'object' && value.__onekitStreamingBoundary === true);
+    }
+    // Server-side rendering function
+    function renderToString(vnode, context = {}) {
+        const ctx = { ...context };
+        function renderVNode(node) {
+            if (typeof node === 'string') {
+                return escapeHtml$1(node);
+            }
+            const { tag, props, children } = node;
+            // Handle special tags
+            if (tag === 'html') {
+                return renderHtmlTag(node, ctx);
+            }
+            if (tag === 'head') {
+                return renderHeadTag(node, ctx);
+            }
+            if (tag === 'body') {
+                return renderBodyTag(node, ctx);
+            }
+            // Handle component rendering (simplified for SSR)
+            if (typeof tag === 'function') {
+                // For functional components, call them to get vnode
+                const componentResult = tag(props);
+                return renderVNode(componentResult);
+            }
+            // Regular HTML element
+            const attrs = renderAttributes(props);
+            const childrenHtml = children.map(renderVNode).join('');
+            if (isSelfClosingTag(tag)) {
+                return `<${tag}${attrs}>`;
+            }
+            return `<${tag}${attrs}>${childrenHtml}</${tag}>`;
+        }
+        const html = renderVNode(vnode);
+        return {
+            html,
+            context: ctx
+        };
+    }
+    // Render HTML document structure
+    function renderHtmlTag(node, context) {
+        const { children } = node;
+        const attrs = renderAttributes(node.props);
+        let headContent = '';
+        let bodyContent = '';
+        children.forEach(child => {
+            if (typeof child === 'string') {
+                bodyContent += escapeHtml$1(child);
+            }
+            else if (child.tag === 'head') {
+                headContent = renderHeadTag(child, context);
+            }
+            else if (child.tag === 'body') {
+                bodyContent = renderBodyTag(child, context);
+            }
+            else {
+                bodyContent += renderVNode(child, context);
+            }
+        });
+        return `<!DOCTYPE html>
+<html${attrs}>
+${headContent}
+${bodyContent}
+</html>`;
+    }
+    function renderVNode(node, context = createSSRContext()) {
+        if (typeof node === 'string') {
+            return escapeHtml$1(node);
+        }
+        const { tag, props, children } = node;
+        // Handle special tags
+        if (tag === 'html') {
+            return renderHtmlTag(node, context);
+        }
+        if (tag === 'head') {
+            return renderHeadTag(node, context);
+        }
+        if (tag === 'body') {
+            return renderBodyTag(node, context);
+        }
+        // Handle component rendering (simplified for SSR)
+        if (typeof tag === 'function') {
+            // For functional components, call them to get vnode
+            const componentResult = tag(props);
+            return renderVNode(componentResult, context);
+        }
+        // Regular HTML element
+        const attrs = renderAttributes(props);
+        const childrenHtml = children.map(child => renderVNode(child, context)).join('');
+        if (isSelfClosingTag(tag)) {
+            return `<${tag}${attrs}>`;
+        }
+        return `<${tag}${attrs}>${childrenHtml}</${tag}>`;
+    }
+    function renderHeadTag(node, context) {
+        const { children } = node;
+        const attrs = renderAttributes(node.props);
+        let content = '';
+        children.forEach(child => {
+            if (typeof child === 'string') {
+                content += escapeHtml$1(child);
+            }
+            else {
+                content += renderVNode(child, context);
+            }
+        });
+        // Add context head content
+        if (context.head) {
+            content += context.head.join('\n');
+        }
+        // Add meta tags from context
+        if (context.meta) {
+            Object.entries(context.meta).forEach(([name, value]) => {
+                content += `<meta name="${escapeHtml$1(name)}" content="${escapeHtml$1(value)}">\n`;
+            });
+        }
+        return `<head${attrs}>${content}</head>`;
+    }
+    function renderBodyTag(node, context) {
+        const { children } = node;
+        const attrs = renderAttributes(node.props);
+        let content = '';
+        children.forEach(child => {
+            if (typeof child === 'string') {
+                content += escapeHtml$1(child);
+            }
+            else {
+                content += renderVNode(child, context);
+            }
+        });
+        // Add context body content
+        if (context.body) {
+            content += context.body.join('\n');
+        }
+        return `<body${attrs}>${content}</body>`;
+    }
+    function renderAttributes(props) {
+        const attrs = [];
+        for (const [key, value] of Object.entries(props)) {
+            if (key === 'key' || key === 'children')
+                continue;
+            if (key === 'className') {
+                attrs.push(`class="${escapeHtml$1(String(value))}"`);
+            }
+            else if (key === 'style' && typeof value === 'object') {
+                const styleStr = Object.entries(value)
+                    .map(([k, v]) => {
+                    const safeValue = sanitizeStyleValue(String(v));
+                    return safeValue ? `${k}:${safeValue}` : '';
+                })
+                    .filter(Boolean)
+                    .join(';');
+                if (styleStr)
+                    attrs.push(`style="${escapeHtml$1(styleStr)}"`);
+            }
+            else if (/^on/i.test(key)) {
+                // Never serialize event-handler props, including attacker-controlled strings.
+                continue;
+            }
+            else if (['href', 'src', 'action', 'formaction', 'poster'].includes(key.toLowerCase()) && !isSafeURL(String(value))) {
+                continue;
+            }
+            else if (typeof value === 'boolean') {
+                if (value)
+                    attrs.push(key);
+            }
+            else if (value !== null && value !== undefined) {
+                attrs.push(`${key}="${escapeHtml$1(String(value))}"`);
+            }
+        }
+        return attrs.length > 0 ? ' ' + attrs.join(' ') : '';
+    }
+    function isSelfClosingTag(tag) {
+        const selfClosingTags = new Set([
+            'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+            'link', 'meta', 'param', 'source', 'track', 'wbr'
+        ]);
+        return selfClosingTags.has(tag);
+    }
+    function escapeHtml$1(text) {
+        const htmlEscapes = {
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        };
+        return text.replace(/[&<>"']/g, char => htmlEscapes[char]);
+    }
+    class HydrationMismatchError extends Error {
+        mismatches;
+        constructor(mismatches) {
+            super(`Hydration mismatch detected (${mismatches.length} issue${mismatches.length === 1 ? '' : 's'}).`);
+            this.name = 'HydrationMismatchError';
+            this.mismatches = mismatches;
+        }
+    }
+    const hydrationBooleanProps = new Set([
+        'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls',
+        'default', 'defer', 'disabled', 'formnovalidate', 'hidden', 'inert',
+        'ismap', 'itemscope', 'loop', 'multiple', 'muted', 'nomodule',
+        'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed',
+        'selected',
+    ]);
+    function hydrationAttributeName(key) {
+        if (key === 'className')
+            return 'class';
+        if (key === 'htmlFor')
+            return 'for';
+        return key.toLowerCase();
+    }
+    function hydrationStyleValue(value) {
+        if (!value || typeof value !== 'object')
+            return String(value ?? '');
+        return Object.entries(value)
+            .map(([name, styleValue]) => `${name}:${String(styleValue)}`)
+            .join(';');
+    }
+    function hydrationExpectedAttribute(key, value) {
+        if (value == null || value === false)
+            return null;
+        if (value === true && hydrationBooleanProps.has(hydrationAttributeName(key)))
+            return '';
+        if (key === 'style' && typeof value === 'object')
+            return hydrationStyleValue(value);
+        return String(value);
+    }
+    // Hydration attaches client behavior without rewriting server-rendered DOM.
+    // It reports parity problems so applications can fail loudly in development.
+    function hydrate(rootElement, vnode, options = {}) {
+        const mismatches = [];
+        const cleanups = [];
+        walkAndHydrate(rootElement, vnode, 'root', mismatches, cleanups);
+        for (const mismatch of mismatches)
+            options.onMismatch?.(mismatch);
+        if (options.throwOnMismatch && mismatches.length > 0) {
+            while (cleanups.length > 0)
+                cleanups.pop()?.();
+            throw new HydrationMismatchError(mismatches);
+        }
+        return {
+            mismatches,
+            hasMismatch: mismatches.length > 0,
+            firstMismatch: mismatches[0],
+            dispose: () => {
+                while (cleanups.length > 0)
+                    cleanups.pop()?.();
+            },
+        };
+    }
+    function walkAndHydrate(element, vnode, path, mismatches, cleanups) {
+        if (typeof vnode.tag === 'function') {
+            const statefulFactory = vnode.tag;
+            if (statefulFactory.__onekitStateful === true && statefulFactory.__onekitName) {
+                const instance = create(statefulFactory.__onekitName, vnode.props);
+                if (instance) {
+                    bindHydratedComponent(instance, element);
+                    const metadata = element;
+                    metadata._componentVNode = vnode;
+                    metadata._componentInstance = instance;
+                    metadata._vnode = vnode;
+                    cleanups.push(() => {
+                        delete metadata._componentVNode;
+                        delete metadata._componentInstance;
+                        delete metadata._vnode;
+                        unbindHydratedComponent(instance);
+                    });
+                }
+                // The instance owns the component root. Its rendered children are already
+                // represented by the server DOM, so continue walking the declared VNode
+                // only when the factory could not be resolved.
+                if (instance)
+                    return;
+            }
+            const resolved = vnode.tag(vnode.props);
+            walkAndHydrate(element, resolved, path, mismatches, cleanups);
+            return;
+        }
+        if (vnode.tag !== 'fragment' && element.tagName.toLowerCase() !== vnode.tag.toLowerCase()) {
+            mismatches.push({
+                path,
+                kind: 'tag',
+                expected: vnode.tag,
+                actual: element.tagName.toLowerCase(),
+            });
+        }
+        for (const [key, value] of Object.entries(vnode.props)) {
+            if (key === 'key' || key === 'children' || key === 'ref' || /^on/i.test(key))
+                continue;
+            const attributeName = hydrationAttributeName(key);
+            const expected = hydrationExpectedAttribute(key, value);
+            const actual = element.getAttribute(attributeName);
+            if (expected !== actual) {
+                mismatches.push({
+                    path: `${path}[${attributeName}]`,
+                    kind: 'attribute',
+                    expected: expected ?? 'missing',
+                    actual: actual ?? 'missing',
+                });
+            }
+        }
+        const hydrationRef = vnode.props.ref;
+        if (typeof hydrationRef === 'function') {
+            hydrationRef(element);
+            cleanups.push(() => hydrationRef(null));
+        }
+        else if (hydrationRef && typeof hydrationRef === 'object') {
+            hydrationRef.current = element;
+            cleanups.push(() => { hydrationRef.current = null; });
+        }
+        for (const [key, value] of Object.entries(vnode.props)) {
+            if (key.startsWith('on') && typeof value === 'function') {
+                const eventName = key.slice(2).toLowerCase();
+                const listener = value;
+                element.addEventListener(eventName, listener);
+                cleanups.push(() => element.removeEventListener(eventName, listener));
+            }
+        }
+        const vnodeMetadata = element;
+        vnodeMetadata._vnode = vnode;
+        cleanups.push(() => {
+            if (vnodeMetadata._vnode === vnode)
+                delete vnodeMetadata._vnode;
+        });
+        const childNodes = Array.from(element.childNodes);
+        vnode.children.forEach((child, index) => {
+            const domChild = childNodes[index];
+            const childPath = `${path}.${index}`;
+            if (!domChild) {
+                mismatches.push({
+                    path: childPath,
+                    kind: 'missing',
+                    expected: typeof child === 'string' ? child : String(child.tag),
+                    actual: 'missing',
+                });
+                return;
+            }
+            if (typeof child === 'string') {
+                if (domChild.nodeType !== Node.TEXT_NODE || domChild.textContent !== child) {
+                    mismatches.push({
+                        path: childPath,
+                        kind: 'text',
+                        expected: child,
+                        actual: domChild.textContent || '',
+                    });
+                }
+                return;
+            }
+            if (domChild.nodeType !== Node.ELEMENT_NODE) {
+                mismatches.push({
+                    path: childPath,
+                    kind: 'tag',
+                    expected: String(child.tag),
+                    actual: '#text',
+                });
+                return;
+            }
+            walkAndHydrate(domChild, child, childPath, mismatches, cleanups);
+        });
+        if (childNodes.length > vnode.children.length) {
+            for (let index = vnode.children.length; index < childNodes.length; index += 1) {
+                mismatches.push({
+                    path: `${path}.${index}`,
+                    kind: 'unexpected',
+                    expected: 'none',
+                    actual: childNodes[index].textContent || childNodes[index].nodeName.toLowerCase(),
+                });
+            }
+        }
+    }
+    // Streaming SSR utilities
+    function escapeStreamingScriptData(value) {
+        return value
+            .replace(/</g, '\\u003c')
+            .replace(/>/g, '\\u003e')
+            .replace(/&/g, '\\u0026')
+            .replace(/\u2028/g, '\\u2028')
+            .replace(/\u2029/g, '\\u2029');
+    }
+    function createStreamingPayloadChunk(type, id, payload) {
+        return `<script type="${type}" data-onekit-payload="${escapeHtml$1(id)}">${escapeStreamingScriptData(payload)}</script>`;
+    }
+    function createSSRAbortError() {
+        const error = new Error('SSR stream aborted');
+        error.name = 'AbortError';
+        return error;
+    }
+    function createBoundedBoundaryScheduler(scheduler, maxConcurrentBoundaries) {
+        const limit = maxConcurrentBoundaries ?? Infinity;
+        if (limit !== Infinity && (!Number.isInteger(limit) || limit < 1)) {
+            throw new RangeError('maxConcurrentBoundaries must be a positive integer');
+        }
+        if (!scheduler && limit === Infinity)
+            return undefined;
+        const queue = [];
+        let active = 0;
+        const runNext = () => {
+            while (active < limit && queue.length) {
+                const item = queue.shift();
+                active += 1;
+                Promise.resolve()
+                    .then(() => (scheduler ? scheduler(item.task, item.boundary) : item.task()))
+                    .then(item.resolve, item.reject)
+                    .finally(() => {
+                    active -= 1;
+                    runNext();
+                });
+            }
+        };
+        return (task, boundary) => new Promise((resolve, reject) => {
+            queue.push({ task, boundary, resolve, reject });
+            runNext();
+        });
+    }
+    class StreamingRenderer {
+        context;
+        constructor(context = {}) {
+            this.context = context;
+        }
+        async renderToStream(vnode, options = {}) {
+            const { readable, writable } = new TransformStream();
+            const writer = writable.getWriter();
+            const scheduleBoundary = createBoundedBoundaryScheduler(options.scheduleBoundary, options.maxConcurrentBoundaries);
+            let terminated = false;
+            let errorReported = false;
+            const reportError = (error) => {
+                if (errorReported)
+                    return;
+                errorReported = true;
+                options.onError?.(error);
+            };
+            const abortStream = async (error) => {
+                if (terminated)
+                    return;
+                terminated = true;
+                try {
+                    await writer.abort(error);
+                }
+                catch {
+                    // A consumer may cancel the readable side first; preserve the original error.
+                }
+            };
+            const onAbort = () => { void abortStream(createSSRAbortError()); };
+            if (options.signal) {
+                if (options.signal.aborted)
+                    onAbort();
+                else
+                    options.signal.addEventListener('abort', onAbort, { once: true });
+            }
+            this.renderAsync(vnode, writer, options.signal, abortStream, () => { terminated = true; }, reportError, scheduleBoundary, options)
+                .catch(error => {
+                reportError(error);
+                if (!(error instanceof Error && error.name === 'AbortError'))
+                    console.error('SSR streaming error:', error);
+                return abortStream(error);
+            })
+                .finally(() => options.signal?.removeEventListener('abort', onAbort));
+            return readable;
+        }
+        async renderAsync(vnode, writer, signal, abortStream, markComplete, reportError, scheduleBoundary, payloadOptions = {}) {
+            try {
+                if (signal?.aborted)
+                    throw createSSRAbortError();
+                await writer.write('<!DOCTYPE html>\n');
+                if (typeof vnode === 'string') {
+                    await writer.write(escapeHtml$1(vnode));
+                }
+                else {
+                    const pendingBoundaries = [];
+                    await this.renderVNodeAsync(vnode, writer, signal, pendingBoundaries, scheduleBoundary);
+                    await Promise.all(pendingBoundaries);
+                }
+                if (payloadOptions.routeDataPayload !== undefined) {
+                    await writer.write(createStreamingPayloadChunk('application/json', payloadOptions.routeDataId ?? 'onekit-route-data', payloadOptions.routeDataPayload));
+                }
+                if (payloadOptions.rscPayload !== undefined) {
+                    await writer.write(createStreamingPayloadChunk('application/x-onekit-flight', payloadOptions.rscPayloadId ?? 'onekit-rsc-flight', payloadOptions.rscPayload));
+                }
+                await writer.close();
+                markComplete();
+            }
+            catch (error) {
+                reportError(error);
+                await abortStream(error);
+                throw error;
+            }
+        }
+        async renderVNodeAsync(vnode, writer, signal, pendingBoundaries = [], scheduleBoundary = (task) => task()) {
+            if (signal?.aborted)
+                throw createSSRAbortError();
+            if (isStreamingBoundary(vnode)) {
+                await writer.write(`<div data-okjs-boundary="${escapeHtml$1(vnode.id)}">${await this.renderVNodeToStringAsync(vnode.fallback, signal)}</div>`);
+                const task = async () => {
+                    if (signal?.aborted)
+                        throw createSSRAbortError();
+                    const content = await this.renderVNodeToStringAsync(vnode.content, signal);
+                    await writer.write(`<template data-okjs-boundary-content="${escapeHtml$1(vnode.id)}">${content}</template>`);
+                };
+                pendingBoundaries.push(Promise.resolve(scheduleBoundary(task, vnode)));
+                return;
+            }
+            const resolved = await vnode;
+            if (typeof resolved === 'string') {
+                await writer.write(escapeHtml$1(resolved));
+                return;
+            }
+            const { tag, props, children } = resolved;
+            // Handle async components
+            if (typeof tag === 'function') {
+                const componentResult = await tag(props);
+                return this.renderVNodeAsync(componentResult, writer, signal, pendingBoundaries, scheduleBoundary);
+            }
+            const attrs = renderAttributes(props);
+            const tagHtml = `<${tag}${attrs}>`;
+            await writer.write(tagHtml);
+            // Render children
+            for (const child of children) {
+                if (typeof child === 'string') {
+                    await writer.write(escapeHtml$1(child));
+                }
+                else {
+                    await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary);
+                }
+            }
+            if (!isSelfClosingTag(tag)) {
+                await writer.write(`</${tag}>`);
+            }
+        }
+        async renderVNodeToStringAsync(vnode, signal) {
+            if (signal?.aborted)
+                throw createSSRAbortError();
+            if (isStreamingBoundary(vnode)) {
+                return this.renderVNodeToStringAsync(vnode.fallback, signal);
+            }
+            const resolved = await vnode;
+            if (typeof resolved === 'string')
+                return escapeHtml$1(resolved);
+            const { tag, props, children } = resolved;
+            if (typeof tag === 'function') {
+                return this.renderVNodeToStringAsync(await tag(props), signal);
+            }
+            const attrs = renderAttributes(props);
+            const childrenHtml = (await Promise.all(children.map(child => this.renderVNodeToStringAsync(child, signal)))).join('');
+            if (isSelfClosingTag(tag))
+                return `<${tag}${attrs}>`;
+            return `<${tag}${attrs}>${childrenHtml}</${tag}>`;
+        }
+        getContext() {
+            return { ...this.context };
+        }
+    }
+    // SSR utilities and helpers
+    /** Apply a resolved boundary payload emitted by `StreamingRenderer` to a hydrated shell. */
+    function resumeStreamingBoundary(root, boundaryId, html) {
+        const placeholders = Array.from(root.querySelectorAll('[data-okjs-boundary]'));
+        const placeholder = placeholders.find(item => item.getAttribute('data-okjs-boundary') === boundaryId);
+        if (!placeholder)
+            return false;
+        const ownerDocument = placeholder.ownerDocument;
+        const content = ownerDocument.createElement('template');
+        content.innerHTML = html;
+        placeholder.replaceWith(content.content.cloneNode(true));
+        return true;
+    }
+    /** Extract inert payload script data from a streamed document without executing it. */
+    function readStreamingPayloads(root, options = {}) {
+        const scripts = Array.from(root.querySelectorAll('script[data-onekit-payload]'));
+        const routeDataId = options.routeDataId ?? 'onekit-route-data';
+        const rscPayloadId = options.rscPayloadId ?? 'onekit-rsc-flight';
+        const find = (id) => scripts.find(script => script.getAttribute('data-onekit-payload') === id)?.textContent ?? null;
+        return { routeDataPayload: find(routeDataId), rscPayload: find(rscPayloadId) };
+    }
+    function resumeStreamingBoundaryChunk(root, chunk) {
+        const ownerDocument = typeof Document !== 'undefined' && root instanceof Document
+            ? root
+            : root.ownerDocument;
+        if (!ownerDocument)
+            return false;
+        const parser = ownerDocument.createElement('template');
+        parser.innerHTML = chunk;
+        const payload = parser.content.querySelector('template[data-okjs-boundary-content]');
+        if (!payload)
+            return false;
+        const boundaryId = payload.getAttribute('data-okjs-boundary-content');
+        if (!boundaryId)
+            return false;
+        return resumeStreamingBoundary(root, boundaryId, payload.innerHTML);
+    }
+    function createSSRContext() {
+        return {
+            head: [],
+            body: [],
+            styles: [],
+            scripts: [],
+            meta: {}
+        };
+    }
+    function addToHead(context, content) {
+        if (!context.head)
+            context.head = [];
+        context.head.push(content);
+    }
+    function addToBody(context, content) {
+        if (!context.body)
+            context.body = [];
+        context.body.push(content);
+    }
+    function addStyle(context, css) {
+        if (!context.styles)
+            context.styles = [];
+        context.styles.push(css);
+    }
+    function addScript(context, src, content) {
+        if (!context.scripts)
+            context.scripts = [];
+        if (src) {
+            context.scripts.push(`<script src="${escapeHtml$1(src)}"></script>`);
+        }
+        else if (content) {
+            context.scripts.push(`<script>${content}</script>`);
+        }
+    }
+    function setMeta(context, name, content) {
+        if (!context.meta)
+            context.meta = {};
+        context.meta[name] = content;
+    }
+    // Preload utilities for performance
+    function preloadModule(href) {
+        return `<link rel="modulepreload" href="${escapeHtml$1(href)}">`;
+    }
+    function preloadStyle(href) {
+        return `<link rel="preload" href="${escapeHtml$1(href)}" as="style">`;
+    }
+    function preloadScript(href) {
+        return `<link rel="preload" href="${escapeHtml$1(href)}" as="script">`;
+    }
+    // SEO utilities
+    function renderTitle(title) {
+        return `<title>${escapeHtml$1(title)}</title>`;
+    }
+    function renderMeta$1(name, content) {
+        return `<meta name="${escapeHtml$1(name)}" content="${escapeHtml$1(content)}">`;
+    }
+    function renderOpenGraph(property, content) {
+        return `<meta property="og:${escapeHtml$1(property)}" content="${escapeHtml$1(content)}">`;
+    }
+    // Development helpers
+    function isServer() {
+        return typeof window === 'undefined';
+    }
+    function isClient() {
+        return typeof window !== 'undefined';
+    }
+    // Cache for rendered components
+    const ssrCache = new Map();
+    function withCache(key, renderFn, ttl = 300000 // 5 minutes
+    ) {
+        const cached = ssrCache.get(key);
+        if (cached && Date.now() - cached._timestamp < ttl) {
+            return cached.html;
+        }
+        const result = renderFn();
+        const renderResult = renderToString(result);
+        renderResult._timestamp = Date.now();
+        ssrCache.set(key, renderResult);
+        return result;
+    }
+
+    class RouteDataTransportError extends Error {
+        code;
+        constructor(code, message) {
+            super(message);
+            this.name = 'RouteDataTransportError';
+            this.code = code;
+        }
+    }
+    const DEFAULT_MAX_BYTES$1 = 512 * 1024;
+    const DEFAULT_MAX_DEPTH$1 = 20;
+    const DEFAULT_MAX_STRING_LENGTH = 100_000;
+    function isRecord(value) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value))
+            return false;
+        const prototype = Object.getPrototypeOf(value);
+        return prototype === Object.prototype || prototype === null;
+    }
+    function encodeText(value) {
+        if (typeof TextEncoder !== 'undefined')
+            return new TextEncoder().encode(value);
+        const bytes = [];
+        for (let index = 0; index < value.length; index += 1) {
+            const codePoint = value.codePointAt(index);
+            if (codePoint > 0xffff)
+                index += 1;
+            if (codePoint <= 0x7f)
+                bytes.push(codePoint);
+            else if (codePoint <= 0x7ff)
+                bytes.push(0xc0 | (codePoint >> 6), 0x80 | (codePoint & 0x3f));
+            else if (codePoint <= 0xffff)
+                bytes.push(0xe0 | (codePoint >> 12), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f));
+            else
+                bytes.push(0xf0 | (codePoint >> 18), 0x80 | ((codePoint >> 12) & 0x3f), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f));
+        }
+        return Uint8Array.from(bytes);
+    }
+    function byteLength(value) {
+        return encodeText(value).byteLength;
+    }
+    function stableStringify(value) {
+        if (value === null || typeof value !== 'object')
+            return JSON.stringify(value);
+        if (Array.isArray(value))
+            return `[${value.map(item => stableStringify(item)).join(',')}]`;
+        const record = value;
+        return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`;
+    }
+    function sanitize$1(value, path, options, seen, depth) {
+        if (options.exclude?.(path, value))
+            return undefined;
+        if (options.redact) {
+            const replacement = options.redact(path, value);
+            if (replacement === undefined)
+                return undefined;
+            value = replacement;
+        }
+        if (value === undefined)
+            return undefined;
+        if (value === null || typeof value === 'boolean')
+            return value;
+        if (typeof value === 'string') {
+            if (value.length > (options.maxStringLength ?? DEFAULT_MAX_STRING_LENGTH)) {
+                throw new RouteDataTransportError('too-large', `String at ${path} exceeds the configured length limit`);
+            }
+            return value;
+        }
+        if (typeof value === 'number') {
+            if (!Number.isFinite(value))
+                throw new RouteDataTransportError('unsupported-value', `Non-finite number at ${path} is not JSON-safe`);
+            return value;
+        }
+        if (typeof value !== 'object')
+            throw new RouteDataTransportError('unsupported-value', `Value at ${path} is not JSON-safe`);
+        if (depth >= (options.maxDepth ?? DEFAULT_MAX_DEPTH$1))
+            throw new RouteDataTransportError('too-deep', `Value at ${path} exceeds the nesting limit`);
+        if (seen.has(value))
+            throw new RouteDataTransportError('unsupported-value', `Cyclic value at ${path} is not JSON-safe`);
+        seen.add(value);
+        try {
+            if (Array.isArray(value)) {
+                return value.map((item, index) => sanitize$1(item, `${path}[${index}]`, options, seen, depth + 1) ?? null);
+            }
+            if (!isRecord(value))
+                throw new RouteDataTransportError('unsupported-value', `Class instance at ${path} is not JSON-safe`);
+            const output = Object.create(null);
+            for (const [key, item] of Object.entries(value)) {
+                const sanitized = sanitize$1(item, `${path}.${key}`, options, seen, depth + 1);
+                if (sanitized !== undefined)
+                    output[key] = sanitized;
+            }
+            return output;
+        }
+        finally {
+            seen.delete(value);
+        }
+    }
+    function validateSnapshot(value) {
+        if (!isRecord(value) || value.version !== 1 || typeof value.fullPath !== 'string' || !Array.isArray(value.routes))
+            return false;
+        return value.routes.every(route => isRecord(route) && typeof route.path === 'string' && (!('data' in route) || 'data' in route));
+    }
+    function validateQueryState(value) {
+        if (!isRecord(value) || !Array.isArray(value.queries))
+            return false;
+        return value.queries.every(query => isRecord(query) && typeof query.key === 'string' && isRecord(query.state)
+            && typeof query.state.status === 'string' && typeof query.state.updatedAt === 'number');
+    }
+    function unsignedBody(payload) {
+        const { signature: _signature, ...body } = payload;
+        return body;
+    }
+    function assertSize(serialized, options) {
+        if (byteLength(serialized) > (options.maxBytes ?? DEFAULT_MAX_BYTES$1)) {
+            throw new RouteDataTransportError('too-large', 'SSR route-data payload exceeds the configured byte limit');
+        }
+    }
+    function bytesToBase64Url(bytes) {
+        let binary = '';
+        for (const byte of bytes)
+            binary += String.fromCharCode(byte);
+        const base64 = typeof btoa === 'function' ? btoa(binary) : binary;
+        return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    }
+    function base64UrlToBytes(value) {
+        const base64 = value.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((value.length + 3) % 4);
+        if (typeof atob !== 'function')
+            throw new Error('Base64 decoding is unavailable');
+        const binary = atob(base64);
+        return Uint8Array.from(binary, character => character.charCodeAt(0));
+    }
+    function constantTimeEqual(left, right) {
+        if (left.length !== right.length)
+            return false;
+        let difference = 0;
+        for (let index = 0; index < left.length; index += 1)
+            difference |= left[index] ^ right[index];
+        return difference === 0;
+    }
+    /** Create a standards-based HMAC-SHA-256 adapter using Web Crypto. */
+    async function createHmacSha256Signer(secret) {
+        const cryptoObject = globalThis.crypto;
+        if (!cryptoObject?.subtle)
+            throw new Error('Web Crypto SubtleCrypto is required for HMAC signing');
+        const key = typeof CryptoKey !== 'undefined' && secret instanceof CryptoKey
+            ? secret
+            : await cryptoObject.subtle.importKey('raw', (typeof secret === 'string' ? encodeText(secret) : secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+        return {
+            async sign(payload) {
+                const signature = await cryptoObject.subtle.sign('HMAC', key, encodeText(payload));
+                return bytesToBase64Url(new Uint8Array(signature));
+            },
+            async verify(payload, signature) {
+                try {
+                    const expected = new Uint8Array(await cryptoObject.subtle.sign('HMAC', key, encodeText(payload)));
+                    return constantTimeEqual(expected, base64UrlToBytes(signature));
+                }
+                catch {
+                    return false;
+                }
+            },
+        };
+    }
+    /** Serialize a route/query handoff into a bounded, optionally signed envelope. */
+    async function createRouteDataPayload(snapshot, options = {}, query) {
+        const now = options.now?.() ?? Date.now();
+        const sanitizedSnapshot = sanitize$1(snapshot, '$.snapshot', options, new Set(), 0);
+        const sanitizedQuery = query === undefined ? undefined : sanitize$1(query, '$.query', options, new Set(), 0);
+        if (!validateSnapshot(sanitizedSnapshot))
+            throw new RouteDataTransportError('invalid-input', 'Route snapshot is not valid');
+        if (sanitizedQuery !== undefined && !validateQueryState(sanitizedQuery))
+            throw new RouteDataTransportError('invalid-input', 'Query snapshot is not valid');
+        const payload = {
+            version: 1,
+            kind: 'onekit-route-data',
+            issuedAt: now,
+            ...(options.ttl !== undefined ? { expiresAt: now + Math.max(0, options.ttl) } : {}),
+            snapshot: sanitizedSnapshot,
+            ...(sanitizedQuery !== undefined ? { query: sanitizedQuery } : {}),
+        };
+        const body = stableStringify(unsignedBody(payload));
+        assertSize(body, options);
+        if (options.signer)
+            payload.signature = await options.signer.sign(body);
+        const serialized = stableStringify(payload);
+        assertSize(serialized, options);
+        return serialized;
+    }
+    /** Apply a previously validated payload to the existing router/query hydration APIs. */
+    function applyRouteDataPayload(payload, router, queryClient) {
+        router.hydrate(payload.snapshot);
+        if (payload.query)
+            queryClient?.hydrate(payload.query);
+    }
+    /** Parse and validate a route/query handoff. Invalid data is rejected with no usable payload. */
+    async function parseRouteDataPayload(input, options = {}) {
+        if (typeof input !== 'string' || byteLength(input) > (options.maxBytes ?? DEFAULT_MAX_BYTES$1))
+            return null;
+        let parsed;
+        try {
+            parsed = JSON.parse(input);
+        }
+        catch {
+            return null;
+        }
+        try {
+            parsed = sanitize$1(parsed, '$', { ...options, exclude: undefined, redact: undefined }, new Set(), 0);
+        }
+        catch {
+            return null;
+        }
+        if (!isRecord(parsed) || parsed.version !== 1 || parsed.kind !== 'onekit-route-data' || typeof parsed.issuedAt !== 'number')
+            return null;
+        if (!validateSnapshot(parsed.snapshot) || (parsed.query !== undefined && !validateQueryState(parsed.query)))
+            return null;
+        if (options.expectedFullPath !== undefined && parsed.snapshot.fullPath !== options.expectedFullPath)
+            return null;
+        const now = options.now?.() ?? Date.now();
+        if (parsed.expiresAt !== undefined && (typeof parsed.expiresAt !== 'number' || now > parsed.expiresAt))
+            return null;
+        if (options.maxAge !== undefined && now - parsed.issuedAt > options.maxAge)
+            return null;
+        const body = stableStringify(unsignedBody(parsed));
+        if (options.requireSignature && typeof parsed.signature !== 'string')
+            return null;
+        if (parsed.signature !== undefined) {
+            if (!options.signer || typeof parsed.signature !== 'string')
+                return null;
+            if (!(await options.signer.verify(body, parsed.signature)))
+                return null;
+        }
+        return parsed;
+    }
+
+    function abortError$1(signal) {
+        if (signal.reason !== undefined)
+            return signal.reason;
+        if (typeof DOMException === 'function')
+            return new DOMException('The prerender operation was aborted', 'AbortError');
+        return new Error('The prerender operation was aborted');
+    }
+    function normalizePath$1(path) {
+        if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\\') || path.includes('\0')) {
+            throw new TypeError(`Prerender paths must be absolute URL paths: ${String(path)}`);
+        }
+        const pathname = path.split(/[?#]/, 1)[0] || '/';
+        if (pathname.split('/').some(segment => segment === '..' || segment === '.')) {
+            throw new TypeError(`Prerender paths cannot contain traversal segments: ${path}`);
+        }
+        return path;
+    }
+    function isRenderResult$1(value) {
+        return Boolean(value && typeof value === 'object' && 'html' in value && typeof value.html === 'string' && 'context' in value);
+    }
+    function normalizeRenderValue$1(value) {
+        if (typeof value === 'string')
+            return renderToString(value);
+        if (isRenderResult$1(value))
+            return value;
+        return renderToString(value);
+    }
+    /**
+     * Render a finite, application-selected set of concrete paths in deterministic order.
+     * The utility is sequential by design so applications control request/cache isolation.
+     */
+    async function prerenderRoutes(options) {
+        const controller = new AbortController();
+        const externalSignal = options.signal;
+        const abort = () => controller.abort(externalSignal?.reason);
+        if (externalSignal?.aborted)
+            abort();
+        else
+            externalSignal?.addEventListener('abort', abort, { once: true });
+        try {
+            const sourcePaths = typeof options.paths === 'function' ? await options.paths() : options.paths;
+            const paths = [...new Set(sourcePaths.map(normalizePath$1))].sort((left, right) => left.localeCompare(right));
+            const pages = [];
+            for (const path of paths) {
+                if (controller.signal.aborted)
+                    throw abortError$1(controller.signal);
+                const rendered = await options.render({ path, signal: controller.signal, manifest: options.manifest });
+                if (controller.signal.aborted)
+                    throw abortError$1(controller.signal);
+                const result = normalizeRenderValue$1(rendered);
+                const page = { path, html: result.html, context: result.context };
+                pages.push(page);
+                await options.onPage?.(page);
+            }
+            return pages;
+        }
+        finally {
+            externalSignal?.removeEventListener('abort', abort);
+        }
+    }
+
+    class ISRLockUnavailableError extends Error {
+        constructor(path) {
+            super(`ISR regeneration lock is unavailable for ${path}`);
+            this.name = 'ISRLockUnavailableError';
+        }
+    }
+    function normalizePath(path) {
+        if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\\') || path.includes('\0')) {
+            throw new TypeError(`ISR paths must be absolute URL paths: ${String(path)}`);
+        }
+        const pathname = path.split(/[?#]/, 1)[0] || '/';
+        if (pathname.split('/').some(segment => segment === '.' || segment === '..')) {
+            throw new TypeError(`ISR paths cannot contain traversal segments: ${path}`);
+        }
+        return path;
+    }
+    function cacheKey(prefix, path) {
+        return `${prefix}${encodeURIComponent(path)}`;
+    }
+    function defaultDeserialize(value) {
+        try {
+            const parsed = JSON.parse(value);
+            if (!parsed || typeof parsed !== 'object')
+                return undefined;
+            const candidate = parsed;
+            if (typeof candidate.path !== 'string' || typeof candidate.html !== 'string'
+                || typeof candidate.generatedAt !== 'number' || !Number.isFinite(candidate.generatedAt)
+                || typeof candidate.revalidate !== 'number' || !Number.isFinite(candidate.revalidate)
+                || !Array.isArray(candidate.tags) || !candidate.tags.every(tag => typeof tag === 'string'))
+                return undefined;
+            normalizePath(candidate.path);
+            return {
+                path: candidate.path,
+                html: candidate.html,
+                context: candidate.context ?? {},
+                generatedAt: candidate.generatedAt,
+                revalidate: candidate.revalidate,
+                tags: [...candidate.tags],
+            };
+        }
+        catch {
+            return undefined;
+        }
+    }
+    /** Adapt an edge KV/Redis-like string store to ISR without choosing a vendor or storage lifetime. */
+    function createSerializedISRCache(storage, options = {}) {
+        const prefix = options.prefix ?? 'onekit:isr:';
+        const serialize = options.serialize ?? ((entry) => JSON.stringify(entry));
+        const deserialize = options.deserialize ?? defaultDeserialize;
+        return {
+            async get(path) {
+                const value = await storage.get(cacheKey(prefix, normalizePath(path)));
+                return value === undefined ? undefined : await deserialize(value);
+            },
+            async set(path, entry) {
+                await storage.put(cacheKey(prefix, normalizePath(path)), await serialize(entry));
+            },
+            async delete(path) {
+                await storage.delete?.(cacheKey(prefix, normalizePath(path)));
+            },
+            async clear() {
+                if (!storage.list || !storage.delete)
+                    return;
+                const keys = await storage.list(prefix);
+                await Promise.all(keys.map(key => storage.delete(key)));
+            },
+            ...(storage.list ? {
+                async entries() {
+                    const keys = await storage.list(prefix);
+                    const values = await Promise.all(keys.map(key => storage.get(key)));
+                    const entries = [];
+                    for (const value of values) {
+                        if (value === undefined)
+                            continue;
+                        const entry = await deserialize(value);
+                        if (entry)
+                            entries.push(entry);
+                    }
+                    return entries;
+                },
+            } : {}),
+        };
+    }
+    function abortError(signal) {
+        if (signal.reason !== undefined)
+            return signal.reason;
+        if (typeof DOMException === 'function')
+            return new DOMException('The ISR operation was aborted', 'AbortError');
+        return new Error('The ISR operation was aborted');
+    }
+    function isRenderResult(value) {
+        return Boolean(value && typeof value === 'object' && 'html' in value && typeof value.html === 'string' && 'context' in value);
+    }
+    function normalizeRenderValue(value) {
+        if (typeof value === 'string')
+            return renderToString(value);
+        if (isRenderResult(value))
+            return value;
+        return renderToString(value);
+    }
+    function boundedRevalidate(value) {
+        if (value === undefined)
+            return 0;
+        if (!Number.isFinite(value) || value < 0)
+            throw new RangeError(`ISR revalidate must be a finite non-negative number: ${value}`);
+        return value;
+    }
+    function resolveTags(tags, path) {
+        const values = typeof tags === 'function' ? tags(path) : tags ?? [];
+        return [...new Set(values.filter(tag => typeof tag === 'string' && tag.length > 0))];
+    }
+    function createMemoryISRCache() {
+        const entries = new Map();
+        return {
+            get: path => entries.get(path),
+            set: (path, entry) => { entries.set(path, entry); },
+            delete: path => { entries.delete(path); },
+            clear: () => { entries.clear(); },
+            entries: () => [...entries.values()],
+        };
+    }
+    /**
+     * Adapter-neutral stale-while-revalidate page renderer.
+     * The cache stores complete rendered pages; applications own persistence and distribution.
+     */
+    class ISRRenderer {
+        options;
+        inFlight = new Map();
+        knownPaths = new Set();
+        constructor(options) {
+            this.options = options;
+        }
+        async get(path) {
+            const entry = await this.options.cache.get(path);
+            if (entry)
+                this.knownPaths.add(path);
+            return entry;
+        }
+        async discoverKnownPaths() {
+            const entries = await this.options.cache.entries?.();
+            for (const entry of entries ?? [])
+                this.knownPaths.add(entry.path);
+        }
+        async regenerate(path, signal) {
+            const existing = this.inFlight.get(path);
+            if (existing)
+                return existing;
+            const promise = this.regenerateWithLock(path, signal).finally(() => this.inFlight.delete(path));
+            this.inFlight.set(path, promise);
+            return promise;
+        }
+        async regenerateWithLock(path, signal) {
+            const lease = this.options.lock
+                ? await this.options.lock.acquire(path, { signal, leaseMs: this.options.lockLeaseMs })
+                : null;
+            if (this.options.lock && !lease) {
+                this.emit({ type: 'lock-unavailable', path });
+                throw new ISRLockUnavailableError(path);
+            }
+            this.emit({ type: 'revalidation-start', path, tags: resolveTags(this.options.tags, path) });
+            try {
+                const entry = await this.renderEntry(path, signal);
+                this.emit({ type: 'revalidation-success', path, tags: entry.tags, generatedAt: entry.generatedAt });
+                return entry;
+            }
+            catch (error) {
+                this.emit({ type: 'revalidation-failure', path, error });
+                throw error;
+            }
+            finally {
+                await lease?.release();
+            }
+        }
+        emit(event) {
+            try {
+                this.options.onEvent?.(event);
+            }
+            catch {
+                // Diagnostics must never break page rendering or cache correctness.
+            }
+        }
+        async renderEntry(path, signal) {
+            if (signal?.aborted)
+                throw abortError(signal);
+            const value = await this.options.render({ path, signal: signal ?? new AbortController().signal });
+            if (signal?.aborted)
+                throw abortError(signal);
+            const result = normalizeRenderValue(value);
+            const revalidate = boundedRevalidate(typeof this.options.revalidate === 'function'
+                ? this.options.revalidate(path)
+                : this.options.revalidate);
+            const entry = {
+                path,
+                html: result.html,
+                context: result.context,
+                generatedAt: Date.now(),
+                revalidate,
+                tags: resolveTags(this.options.tags, path),
+            };
+            await this.options.cache.set(path, entry);
+            this.knownPaths.add(path);
+            return entry;
+        }
+        async renderISRPage(path, options = {}) {
+            const normalized = normalizePath(path);
+            const cached = await this.get(normalized);
+            if (!cached) {
+                const entry = await this.regenerate(normalized, options.signal);
+                this.emit({ type: 'miss', path: normalized, tags: entry.tags });
+                return { ...entry, status: 'miss' };
+            }
+            const isFresh = cached.revalidate > 0 && Date.now() - cached.generatedAt < cached.revalidate;
+            if (isFresh) {
+                this.emit({ type: 'hit', path: normalized, tags: cached.tags });
+                return { ...cached, status: 'hit' };
+            }
+            const revalidation = this.regenerate(normalized);
+            void revalidation.catch(() => undefined);
+            this.options.scheduleRevalidation?.(revalidation, normalized);
+            this.emit({ type: 'stale', path: normalized, tags: cached.tags });
+            return { ...cached, status: 'stale', revalidation };
+        }
+        async revalidatePath(path, options = {}) {
+            return this.regenerate(normalizePath(path), options.signal);
+        }
+        async invalidateTag(tag) {
+            if (!tag)
+                return;
+            await this.discoverKnownPaths();
+            this.options.queryClient?.invalidateTag(tag);
+            for (const path of this.knownPaths) {
+                const entry = await this.get(path);
+                if (!entry || !entry.tags.includes(tag))
+                    continue;
+                await this.options.cache.set(path, { ...entry, generatedAt: 0 });
+            }
+        }
+        async revalidateTag(tag) {
+            if (!tag)
+                return [];
+            await this.invalidateTag(tag);
+            await this.options.queryClient?.revalidateTag(tag);
+            const paths = [];
+            for (const path of this.knownPaths) {
+                const entry = await this.get(path);
+                if (entry?.tags.includes(tag))
+                    paths.push(path);
+            }
+            return Promise.all(paths.map(path => this.revalidatePath(path)));
+        }
+        async invalidatePath(path) {
+            const normalized = normalizePath(path);
+            const entry = await this.get(normalized);
+            if (entry)
+                await this.options.cache.set(normalized, { ...entry, generatedAt: 0 });
+        }
+        async clear() {
+            await this.options.cache.clear?.();
+            this.knownPaths.clear();
+            this.inFlight.clear();
+        }
+    }
+    function createISRRenderer(options) {
+        return new ISRRenderer(options);
+    }
+
+    const ONEKIT_RSC_PROTOCOL_VERSION = 1;
+    const DEFAULT_MAX_BYTES = 256 * 1024;
+    const DEFAULT_MAX_DEPTH = 12;
+    const DEFAULT_MAX_RECORDS = 1_024;
+    const BLOCKED_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+    function isPlainRecord(value) {
+        const prototype = Object.getPrototypeOf(value);
+        return prototype === Object.prototype || prototype === null;
+    }
+    function isClientReference(value) {
+        if (!value || typeof value !== 'object' || !isPlainRecord(value))
+            return false;
+        const candidate = value;
+        return candidate.$$typeof === 'onekit.client.reference'
+            && typeof candidate.moduleId === 'string'
+            && candidate.moduleId.length > 0
+            && typeof candidate.exportName === 'string'
+            && candidate.exportName.length > 0;
+    }
+    function sanitize(value, depth, options, seen) {
+        if (depth > options.maxDepth)
+            throw new RangeError('RSC model exceeds the maximum nesting depth');
+        if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+            if (typeof value === 'string' && value.length > options.maxBytes)
+                throw new RangeError('RSC string exceeds the maximum length');
+            return value;
+        }
+        if (typeof value === 'number') {
+            if (!Number.isFinite(value))
+                throw new TypeError('RSC model contains a non-finite number');
+            return value;
+        }
+        if (isClientReference(value))
+            return { ...value };
+        if (typeof value !== 'object' || !isPlainRecord(value) && !Array.isArray(value)) {
+            throw new TypeError('RSC model contains a non-serializable value');
+        }
+        if (seen.has(value))
+            throw new TypeError('RSC model contains a cyclic reference');
+        seen.add(value);
+        try {
+            if (Array.isArray(value))
+                return value.map(item => sanitize(item, depth + 1, options, seen));
+            const output = Object.create(null);
+            for (const [key, item] of Object.entries(value)) {
+                if (BLOCKED_KEYS.has(key))
+                    throw new TypeError(`RSC model contains a blocked key: ${key}`);
+                output[key] = sanitize(item, depth + 1, options, seen);
+            }
+            return output;
+        }
+        finally {
+            seen.delete(value);
+        }
+    }
+    function optionsWithDefaults(options = {}) {
+        const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+        const maxDepth = options.maxDepth ?? DEFAULT_MAX_DEPTH;
+        const maxRecords = options.maxRecords ?? DEFAULT_MAX_RECORDS;
+        if (!Number.isInteger(maxBytes) || maxBytes < 1)
+            throw new RangeError('RSC maxBytes must be a positive integer');
+        if (!Number.isInteger(maxDepth) || maxDepth < 0)
+            throw new RangeError('RSC maxDepth must be a non-negative integer');
+        if (!Number.isInteger(maxRecords) || maxRecords < 1)
+            throw new RangeError('RSC maxRecords must be a positive integer');
+        return { maxBytes, maxDepth, maxRecords };
+    }
+    function createRSCClientReference(moduleId, exportName = 'default') {
+        if (!moduleId || !exportName)
+            throw new TypeError('RSC client references require moduleId and exportName');
+        return { $$typeof: 'onekit.client.reference', moduleId, exportName };
+    }
+    function createRSCFlightRecord(id, value, type = 'model') {
+        if (!id)
+            throw new TypeError('RSC flight records require a non-empty id');
+        return { id, type, value };
+    }
+    /** Serialize bounded, JSON-compatible Flight-like records as newline-delimited transport chunks. */
+    function encodeRSCFlight(records, options = {}) {
+        const resolved = optionsWithDefaults(options);
+        if (records.length > resolved.maxRecords)
+            throw new RangeError('RSC flight payload exceeds the maximum record count');
+        const chunks = [];
+        for (const record of records) {
+            const safeRecord = {
+                id: record.id,
+                type: record.type,
+                value: sanitize(record.value, 0, resolved, new Set()),
+            };
+            const chunk = JSON.stringify({ kind: 'onekit-flight', version: ONEKIT_RSC_PROTOCOL_VERSION, record: safeRecord });
+            chunks.push(`${chunk}\n`);
+        }
+        const payload = chunks.join('');
+        if (payload.length > resolved.maxBytes)
+            throw new RangeError('RSC flight payload exceeds the maximum byte length');
+        return payload;
+    }
+    /** Parse and validate Flight-like chunks. Invalid or unsafe payloads fail closed with `null`. */
+    function decodeRSCFlight(payload, options = {}) {
+        try {
+            const resolved = optionsWithDefaults(options);
+            if (typeof payload !== 'string' || payload.length > resolved.maxBytes)
+                return null;
+            const records = [];
+            for (const line of payload.split('\n')) {
+                if (!line.trim())
+                    continue;
+                if (records.length >= resolved.maxRecords)
+                    return null;
+                const parsed = JSON.parse(line);
+                if (!parsed || typeof parsed !== 'object' || !isPlainRecord(parsed))
+                    return null;
+                const envelope = parsed;
+                if (envelope.kind !== 'onekit-flight' || envelope.version !== ONEKIT_RSC_PROTOCOL_VERSION)
+                    return null;
+                const record = envelope.record;
+                if (!record || typeof record !== 'object' || !isPlainRecord(record))
+                    return null;
+                const candidate = record;
+                if (typeof candidate.id !== 'string' || (candidate.type !== 'model' && candidate.type !== 'client-reference'))
+                    return null;
+                const value = sanitize(candidate.value, 0, resolved, new Set());
+                records.push({ id: candidate.id, type: candidate.type, value });
+            }
+            return records;
+        }
+        catch {
+            return null;
+        }
+    }
+    async function resolveValue(value, resolver) {
+        if (isClientReference(value))
+            return resolver(value);
+        if (Array.isArray(value))
+            return Promise.all(value.map(item => resolveValue(item, resolver)));
+        if (value && typeof value === 'object') {
+            const output = Object.create(null);
+            for (const [key, item] of Object.entries(value))
+                output[key] = await resolveValue(item, resolver);
+            return output;
+        }
+        return value;
+    }
+    /** Resolve client references explicitly; this does not import, execute, or render components automatically. */
+    async function resolveRSCFlight(records, resolver) {
+        return Promise.all(records.map(async (record) => ({
+            id: record.id,
+            type: record.type,
+            value: await resolveValue(record.value, resolver),
+        })));
+    }
+    /** Produce protocol chunks progressively without making the browser bundle depend on a server transport. */
+    function createRSCFlightStream(records, options = {}) {
+        const payload = encodeRSCFlight(records, options);
+        const chunks = payload.split(/(?<=\n)/);
+        return new ReadableStream({
+            async start(controller) {
+                try {
+                    for (const chunk of chunks) {
+                        if (options.signal?.aborted)
+                            throw options.signal.reason ?? new DOMException('The RSC stream was aborted', 'AbortError');
+                        controller.enqueue(chunk);
+                        await new Promise(resolve => setTimeout(resolve, 0));
+                    }
+                    controller.close();
+                }
+                catch (error) {
+                    controller.error(error);
+                }
+            },
+        });
+    }
+
+    /** Safe, typed application error for Fetch-compatible route handlers. */
+    class ServerError extends Error {
+        status;
+        code;
+        details;
+        expose;
+        headers;
+        constructor(message, options = {}) {
+            super(message);
+            this.name = 'ServerError';
+            const status = options.status ?? 500;
+            this.status = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500;
+            this.code = options.code ?? 'SERVER_ERROR';
+            this.details = options.details;
+            this.expose = options.expose ?? this.status < 500;
+            this.headers = options.headers;
+        }
+    }
+    function createServerError(message, options) {
+        return new ServerError(message, options);
+    }
+    function serverErrorResponse(error, fallbackMessage = 'Internal Server Error') {
+        const typed = error instanceof ServerError ? error : undefined;
+        const headers = new Headers(typed?.headers);
+        if (!headers.has('content-type'))
+            headers.set('content-type', 'application/json; charset=utf-8');
+        const body = {
+            error: typed?.expose ? typed.message : fallbackMessage,
+        };
+        if (typed?.expose && typed.code)
+            body.code = typed.code;
+        if (typed?.expose && typed.details !== undefined)
+            body.details = typed.details;
+        return new Response(JSON.stringify(body), { status: typed?.status ?? 500, headers });
+    }
+    function defineController(controller) {
+        return controller;
+    }
+    function defineModule(module) {
+        return module;
+    }
+    function joinServerPath(prefix, path) {
+        const left = prefix?.replace(/^\/+|\/+$/g, '') ?? '';
+        const right = path.replace(/^\/+/, '');
+        const joined = [left, right].filter(Boolean).join('/');
+        return joined ? `/${joined}` : '/';
+    }
+    function escapeRegex(segment) {
+        return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    function compilePath(path) {
+        const normalized = path === '/' ? '/' : `/${path.replace(/^\/+|\/+$/g, '')}`;
+        const names = [];
+        const pattern = normalized.split('/').map((segment, index) => {
+            if (index === 0)
+                return '';
+            if (segment.startsWith(':')) {
+                names.push(segment.slice(1));
+                return '([^/]+)';
+            }
+            if (segment.startsWith('*')) {
+                names.push(segment.slice(1) || 'splat');
+                return '(.*)';
+            }
+            return escapeRegex(segment);
+        }).join('/');
+        const regex = new RegExp(`^${pattern || '/'}${normalized !== '/' ? '/?' : ''}$`);
+        return (value) => {
+            const match = regex.exec(value);
+            if (!match)
+                return null;
+            return Object.fromEntries(names.map((name, index) => [name, decodeURIComponent(match[index + 1])]));
+        };
+    }
+    function json(data, init = {}) {
+        const headers = new Headers(init.headers);
+        if (!headers.has('content-type'))
+            headers.set('content-type', 'application/json; charset=utf-8');
+        return new Response(JSON.stringify(data), { ...init, headers });
+    }
+    function jsonResponse(data, init = {}) {
+        return json(data, init);
+    }
+    function textResponse(data, init = {}) {
+        const headers = new Headers(init.headers);
+        if (!headers.has('content-type'))
+            headers.set('content-type', 'text/plain; charset=utf-8');
+        return new Response(data, { ...init, headers });
+    }
+    function defineMiddleware(handler) {
+        return handler;
+    }
+    function defineHandler(handler) {
+        return (context) => handler(context);
+    }
+    function createMemoryRateLimitStore() {
+        const counters = new Map();
+        return {
+            increment(key, windowMs) {
+                const now = Date.now();
+                const current = counters.get(key);
+                const entry = !current || current.resetAt <= now
+                    ? { count: 0, resetAt: now + Math.max(1, windowMs) }
+                    : current;
+                entry.count += 1;
+                counters.set(key, entry);
+                return entry;
+            },
+        };
+    }
+    function validateBody(validator) {
+        return async (context, next) => {
+            let value;
+            try {
+                value = await context.body();
+            }
+            catch {
+                return json({ error: 'Invalid JSON body' }, { status: 400 });
+            }
+            try {
+                context.state.body = validator(value);
+                return next();
+            }
+            catch (error) {
+                return json({ error: error instanceof Error ? error.message : 'Validation failed' }, { status: 400 });
+            }
+        };
+    }
+    function createServerApp(options = {}) {
+        const injector = options.injector ?? new DependencyInjector();
+        const middleware = [];
+        const routes = [];
+        const compiled = [];
+        const appliedModules = new Set();
+        let started = false;
+        let stopping;
+        const app = {
+            get routes() { return routes; },
+            use(...handlers) { middleware.push(...handlers); return app; },
+            route(method, path, ...handlers) {
+                const definition = { method, path, handlers };
+                routes.push(definition);
+                compiled.push({ definition, match: compilePath(path) });
+                return app;
+            },
+            get(path, ...handlers) { return app.route('GET', path, ...handlers); },
+            post(path, ...handlers) { return app.route('POST', path, ...handlers); },
+            put(path, ...handlers) { return app.route('PUT', path, ...handlers); },
+            patch(path, ...handlers) { return app.route('PATCH', path, ...handlers); },
+            delete(path, ...handlers) { return app.route('DELETE', path, ...handlers); },
+            head(path, ...handlers) { return app.route('HEAD', path, ...handlers); },
+            options(path, ...handlers) { return app.route('OPTIONS', path, ...handlers); },
+            resource(path, handlers) {
+                const base = path === '/' ? '' : `/${path.replace(/^\/+|\/+$/g, '')}`;
+                if (handlers.list)
+                    app.get(base || '/', handlers.list);
+                if (handlers.get)
+                    app.get(`${base}/:id`, handlers.get);
+                if (handlers.create)
+                    app.post(base || '/', handlers.create);
+                if (handlers.update) {
+                    app.put(`${base}/:id`, handlers.update);
+                    app.patch(`${base}/:id`, handlers.update);
+                }
+                if (handlers.remove)
+                    app.delete(`${base}/:id`, handlers.remove);
+                return app;
+            },
+            module(moduleDefinition) {
+                if (appliedModules.has(moduleDefinition))
+                    return app;
+                appliedModules.add(moduleDefinition);
+                for (const imported of moduleDefinition.imports ?? [])
+                    app.module(imported);
+                for (const provider of moduleDefinition.providers ?? []) {
+                    injector.register(provider.name, provider.factory, [...(provider.dependencies ?? [])], provider.singleton ?? true);
+                }
+                for (const handler of moduleDefinition.middleware ?? [])
+                    app.use(handler);
+                moduleDefinition.configure?.(app);
+                for (const controller of moduleDefinition.controllers ?? []) {
+                    const middleware = [...(controller.middleware ?? [])];
+                    for (const route of controller.routes) {
+                        app.route(route.method, joinServerPath(controller.prefix, route.path), ...middleware, ...route.handlers);
+                    }
+                }
+                for (const route of moduleDefinition.routes ?? [])
+                    app.route(route.method, route.path, ...route.handlers);
+                return app;
+            },
+            async start() {
+                if (started)
+                    return;
+                started = true;
+                try {
+                    await options.onStart?.(app);
+                }
+                catch (error) {
+                    started = false;
+                    throw error;
+                }
+            },
+            async stop() {
+                if (stopping)
+                    return stopping;
+                stopping = (async () => {
+                    if (!started)
+                        return;
+                    try {
+                        await options.onStop?.(app);
+                    }
+                    finally {
+                        await options.database?.close?.();
+                        started = false;
+                    }
+                })();
+                try {
+                    await stopping;
+                }
+                finally {
+                    stopping = undefined;
+                }
+            },
+            async handle(request) {
+                const url = new URL(request.url);
+                const method = request.method.toUpperCase();
+                const pathRoutes = compiled.filter(item => item.match(url.pathname));
+                const pathRoute = pathRoutes[0];
+                const route = pathRoutes.find(item => item.definition.method === '*' || item.definition.method === method);
+                let parsedBody;
+                let bodyLoaded = false;
+                const context = {
+                    request,
+                    method,
+                    path: url.pathname,
+                    params: route ? itemMatch(route, url.pathname) : pathRoute ? itemMatch(pathRoute, url.pathname) : {},
+                    query: url.searchParams,
+                    state: {},
+                    services: injector,
+                    database: options.database,
+                    json: jsonResponse,
+                    text: textResponse,
+                    ok: (data) => jsonResponse(data),
+                    fail: (message, status = 400) => jsonResponse({ error: message }, { status }),
+                    async body() {
+                        if (!bodyLoaded) {
+                            bodyLoaded = true;
+                            parsedBody = await request.clone().json();
+                        }
+                        return parsedBody;
+                    }
+                };
+                const handlers = [
+                    ...middleware,
+                    ...(route
+                        ? route.definition.handlers
+                        : pathRoute
+                            ? [() => new Response(null, { status: 405, headers: { Allow: allowedMethods(pathRoutes) } })]
+                            : [() => json({ error: 'Not Found' }, { status: 404 })])
+                ];
+                const finalize = (response) => method === 'HEAD' ? withoutResponseBody(response) : response;
+                let index = -1;
+                const dispatch = async (position) => {
+                    if (position <= index)
+                        throw new Error('next() called multiple times');
+                    index = position;
+                    const handler = handlers[position];
+                    if (!handler)
+                        return json({ error: 'Handler did not return a response' }, { status: 500 });
+                    return handler(context, () => dispatch(position + 1));
+                };
+                try {
+                    return finalize(await dispatch(0));
+                }
+                catch (error) {
+                    try {
+                        if (options.onError)
+                            return finalize(await options.onError(error, context));
+                    }
+                    catch (hookError) {
+                        error = hookError;
+                    }
+                    if (options.errorResponse) {
+                        try {
+                            return finalize(await options.errorResponse(error, context));
+                        }
+                        catch {
+                            return finalize(serverErrorResponse(error));
+                        }
+                    }
+                    return finalize(serverErrorResponse(error));
+                }
+            }
+        };
+        return app;
+    }
+    function allowedMethods(routes) {
+        const methods = new Set();
+        for (const route of routes) {
+            const routeMethods = route.definition.method === '*'
+                ? ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
+                : [route.definition.method];
+            routeMethods.forEach(routeMethod => methods.add(routeMethod));
+        }
+        return Array.from(methods).join(', ');
+    }
+    function withoutResponseBody(response) {
+        void response.body?.cancel().catch(() => undefined);
+        return new Response(null, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+        });
+    }
+    function itemMatch(route, path) {
+        return route.match(path) ?? {};
+    }
+    const createApi = createServerApp;
+    function nodeHeaders(input) {
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(input)) {
+            if (value !== undefined)
+                headers.set(name, Array.isArray(value) ? value.join(', ') : value);
+        }
+        return headers;
+    }
+    async function nodeBody(request) {
+        if (request.method === 'GET' || request.method === 'HEAD')
+            return undefined;
+        const chunks = [];
+        let length = 0;
+        for await (const chunk of request) {
+            const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk;
+            chunks.push(bytes);
+            length += bytes.byteLength;
+        }
+        if (length === 0)
+            return undefined;
+        const body = new Uint8Array(length);
+        let offset = 0;
+        for (const chunk of chunks) {
+            body.set(chunk, offset);
+            offset += chunk.byteLength;
+        }
+        return body;
+    }
+    /**
+     * Bridges a standard Node HTTP server to the Fetch-compatible ServerApp.
+     * Import `node:http` in the application and pass this handler to `createServer`.
+     */
+    function createNodeHandler(app, baseUrl = 'http://localhost') {
+        return async (request, response) => {
+            try {
+                const url = new URL(request.url ?? '/', baseUrl);
+                const body = await nodeBody(request);
+                const fetchRequest = new Request(url, {
+                    method: request.method ?? 'GET',
+                    headers: nodeHeaders(request.headers),
+                    body: body,
+                    ...(body ? { duplex: 'half' } : {})
+                });
+                const result = await app.handle(fetchRequest);
+                const payload = new Uint8Array(await result.arrayBuffer());
+                const headers = {};
+                result.headers.forEach((value, name) => { headers[name] = value; });
+                response.writeHead(result.status, headers);
+                response.end(payload);
+            }
+            catch {
+                response.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+                response.end(new TextEncoder().encode(JSON.stringify({ error: 'Internal Server Error' })));
+            }
+        };
+    }
+    const securityMiddleware = {
+        authenticate(resolveUser) {
+            return async (context, next) => {
+                const user = await resolveUser(context);
+                if (!user)
+                    return context.fail('Authentication required', 401);
+                context.state.user = user;
+                return next();
+            };
+        },
+        authorize(isAllowed) {
+            return async (context, next) => {
+                const user = context.state.user;
+                if (!user)
+                    return context.fail('Authentication required', 401);
+                if (!(await isAllowed(user, context)))
+                    return context.fail('Forbidden', 403);
+                return next();
+            };
+        },
+        session(provider) {
+            return securityMiddleware.authenticate((context) => provider.getUser(context.request));
+        },
+        token(provider) {
+            return securityMiddleware.authenticate((context) => provider.verify(context.request));
+        },
+        rateLimit(options) {
+            const store = options.store ?? createMemoryRateLimitStore();
+            return async (context, next) => {
+                const now = Date.now();
+                const key = options.key?.(context) ?? 'global';
+                const entry = await store.increment(key, options.windowMs);
+                const remaining = Math.max(0, options.max - entry.count);
+                if (entry.count > options.max) {
+                    return context.json({ error: options.message ?? 'Too many requests' }, {
+                        status: 429,
+                        headers: {
+                            'retry-after': String(Math.max(1, Math.ceil((entry.resetAt - now) / 1000))),
+                            'x-ratelimit-limit': String(options.max),
+                            'x-ratelimit-remaining': '0',
+                            'x-ratelimit-reset': String(Math.ceil(entry.resetAt / 1000))
+                        }
+                    });
+                }
+                const response = await next();
+                const headers = new Headers(response.headers);
+                headers.set('x-ratelimit-limit', String(options.max));
+                headers.set('x-ratelimit-remaining', String(remaining));
+                headers.set('x-ratelimit-reset', String(Math.ceil(entry.resetAt / 1000)));
+                return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+            };
+        }
+    };
+    const serverMiddleware = {
+        rateLimit: securityMiddleware.rateLimit,
+        cors(options = {}) {
+            return async (context, next) => {
+                const headers = new Headers();
+                headers.set('access-control-allow-origin', options.origin ?? '*');
+                headers.set('access-control-allow-methods', options.methods ?? 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+                headers.set('access-control-allow-headers', options.headers ?? context.request.headers.get('access-control-request-headers') ?? 'content-type, authorization');
+                if (options.credentials)
+                    headers.set('access-control-allow-credentials', 'true');
+                if (options.maxAge !== undefined)
+                    headers.set('access-control-max-age', String(Math.max(0, options.maxAge)));
+                if (context.method === 'OPTIONS' && context.request.headers.has('access-control-request-method')) {
+                    return new Response(null, { status: 204, headers });
+                }
+                const response = await next();
+                const responseHeaders = new Headers(response.headers);
+                for (const [name, value] of headers)
+                    responseHeaders.set(name, value);
+                return new Response(response.body, {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: responseHeaders,
+                });
+            };
+        },
+        requestId(header = 'x-request-id') {
+            return async (context, next) => {
+                const runtimeCrypto = globalThis.crypto;
+                context.state.requestId = context.request.headers.get(header) ?? runtimeCrypto?.randomUUID?.() ?? `req-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                return next();
+            };
+        }
+    };
+
+    class EdgeRuntimeError extends Error {
+        missing;
+        constructor(missing) {
+            super(`Edge runtime is missing required capabilities: ${missing.join(', ')}`);
+            this.name = 'EdgeRuntimeError';
+            this.missing = missing;
+        }
+    }
+    function detectEdgeRuntime(runtime = globalThis) {
+        return {
+            fetch: typeof runtime.fetch === 'function',
+            request: typeof runtime.Request === 'function',
+            response: typeof runtime.Response === 'function',
+            headers: typeof runtime.Headers === 'function',
+            webStreams: typeof runtime.ReadableStream === 'function' && typeof runtime.TransformStream === 'function',
+            abortController: typeof runtime.AbortController === 'function',
+            textEncoder: typeof runtime.TextEncoder === 'function',
+            webCrypto: Boolean(runtime.crypto && typeof runtime.crypto.subtle?.digest === 'function'),
+            waitUntil: false,
+        };
+    }
+    function assertEdgeRuntime(options = {}) {
+        const runtime = options.runtime ?? globalThis;
+        const capabilities = detectEdgeRuntime(runtime);
+        const missing = [];
+        if (!capabilities.fetch)
+            missing.push('fetch');
+        if (!capabilities.request)
+            missing.push('Request');
+        if (!capabilities.response)
+            missing.push('Response');
+        if (!capabilities.headers)
+            missing.push('Headers');
+        if (options.requireStreaming && !capabilities.webStreams)
+            missing.push('Web Streams');
+        if (options.requireWebCrypto && !capabilities.webCrypto)
+            missing.push('Web Crypto SubtleCrypto');
+        if (missing.length)
+            throw new EdgeRuntimeError(missing);
+        return capabilities;
+    }
+    /**
+     * Wrap a Fetch-compatible ServerApp for Workers/Deno/Vercel-style deployments.
+     * This module contains no Node imports and never buffers a Response body.
+     */
+    function createEdgeHandler(app, options = {}) {
+        const capabilities = assertEdgeRuntime(options);
+        return {
+            capabilities,
+            async fetch(request, context = {}) {
+                try {
+                    const response = await app.handle(request);
+                    return response;
+                }
+                catch (error) {
+                    if (options.onError)
+                        return options.onError(error, request);
+                    return serverErrorResponse(error);
+                }
+            },
+            schedule(promise, context = {}) {
+                createEdgeRequestContext(context).waitUntil(promise);
+            },
+        };
+    }
+    function createEdgeRequestContext(context = {}) {
+        return {
+            env: context.env,
+            executionContext: context.executionContext,
+            waitUntil(promise) {
+                const safePromise = Promise.resolve(promise);
+                if (context.executionContext?.waitUntil)
+                    context.executionContext.waitUntil(safePromise);
+                else
+                    void safePromise.catch(() => undefined);
+            },
+        };
+    }
+
+    function defaultKey(input) {
+        if (typeof input === 'string')
+            return input;
+        try {
+            return JSON.stringify(input);
+        }
+        catch {
+            return String(input);
+        }
+    }
+    function createAbortSignal(signal) {
+        const controller = new AbortController();
+        if (!signal)
+            return { signal: controller.signal, dispose: () => undefined };
+        if (signal.aborted)
+            controller.abort(signal.reason);
+        else
+            signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+        return { signal: controller.signal, dispose: () => undefined };
+    }
+    /**
+     * Creates a small server-safe data resource with request deduplication, optional
+     * TTL caching, invalidation, and an injectable distributed cache contract.
+     */
+    function createServerData(options) {
+        const keyFor = options.key ?? defaultKey;
+        const pending = new Map();
+        const localCache = new Map();
+        const cache = options.cache;
+        const get = async (key) => {
+            const external = cache ? await cache.get(key) : undefined;
+            const entry = external ?? localCache.get(key);
+            if (!entry)
+                return undefined;
+            if (entry.expiresAt !== undefined && entry.expiresAt <= Date.now()) {
+                await cache?.delete?.(key);
+                localCache.delete(key);
+                return undefined;
+            }
+            return entry;
+        };
+        return {
+            async load(input, requestOptions = {}) {
+                const key = keyFor(input);
+                const cached = await get(key);
+                if (cached && (options.staleTime === undefined || Date.now() - cached.updatedAt < options.staleTime))
+                    return cached.data;
+                const existing = pending.get(key);
+                if (existing)
+                    return existing;
+                const { signal, dispose } = createAbortSignal(requestOptions.signal);
+                const promise = Promise.resolve(options.load(input, { request: requestOptions.request, signal }))
+                    .then(async (data) => {
+                    const updatedAt = Date.now();
+                    const entry = {
+                        data,
+                        updatedAt,
+                        expiresAt: options.staleTime === undefined ? undefined : updatedAt + Math.max(0, options.staleTime),
+                    };
+                    localCache.set(key, entry);
+                    await cache?.set(key, entry);
+                    return data;
+                })
+                    .finally(() => {
+                    dispose();
+                    pending.delete(key);
+                });
+                pending.set(key, promise);
+                return promise;
+            },
+            async invalidate(input) {
+                if (input === undefined) {
+                    localCache.clear();
+                    await cache?.clear?.();
+                    return;
+                }
+                const key = keyFor(input);
+                localCache.delete(key);
+                await cache?.delete?.(key);
+            },
+            async clear() {
+                pending.clear();
+                localCache.clear();
+                await cache?.clear?.();
+            },
+        };
+    }
+    function createMemoryServerDataCache() {
+        const entries = new Map();
+        return {
+            get: (key) => entries.get(key),
+            set: (key, entry) => { entries.set(key, entry); },
+            delete: key => { entries.delete(key); },
+            clear: () => { entries.clear(); },
+        };
+    }
+
+    function normalizeInsertId(value, stringifyBigIntIds) {
+        if (typeof value !== 'bigint')
+            return value;
+        return stringifyBigIntIds ? value.toString() : Number(value);
+    }
+    function createTransaction$2(handle, options) {
+        return {
+            async query(statement, parameters = []) {
+                return handle.prepare(statement).all(...parameters);
+            },
+            async execute(statement, parameters = []) {
+                const result = handle.prepare(statement).run(...parameters);
+                return {
+                    affectedRows: result.changes ?? 0,
+                    insertId: normalizeInsertId(result.lastInsertRowid, options.stringifyBigIntIds ?? true),
+                };
+            },
+        };
+    }
+    /**
+     * Wraps a better-sqlite3-compatible handle without bundling or importing a
+     * SQLite driver. This keeps the core Fetch/browser build portable while making
+     * the Node integration explicit and easy to replace with another driver.
+     */
+    function createSQLiteAdapter(handle, options = {}) {
+        const transaction = createTransaction$2(handle, options);
+        return {
+            query: transaction.query,
+            execute: transaction.execute,
+            async transaction(work) {
+                await transaction.execute('BEGIN');
+                try {
+                    const value = await work(transaction);
+                    await transaction.execute('COMMIT');
+                    return value;
+                }
+                catch (error) {
+                    try {
+                        await transaction.execute('ROLLBACK');
+                    }
+                    catch {
+                        // Preserve the original transaction failure.
+                    }
+                    throw error;
+                }
+            },
+            async close() {
+                await handle.close?.();
+            },
+        };
+    }
+
+    function executionResult(result, options) {
+        const row = result.rows[0];
+        const insertId = options.insertIdColumn ? row?.[options.insertIdColumn] : undefined;
+        return {
+            affectedRows: result.rowCount ?? 0,
+            ...(typeof insertId === 'number' || typeof insertId === 'string' ? { insertId } : {}),
+        };
+    }
+    function createTransaction$1(client, options) {
+        return {
+            async query(statement, parameters = []) {
+                const result = await client.query(statement, parameters);
+                return result.rows;
+            },
+            async execute(statement, parameters = []) {
+                return executionResult(await client.query(statement, parameters), options);
+            },
+        };
+    }
+    /**
+     * Wraps a pg-compatible pool/client without bundling a PostgreSQL driver.
+     * The application owns connection configuration, pooling, and credentials.
+     */
+    function createPostgreSQLAdapter(pool, options = {}) {
+        const queryTransaction = createTransaction$1(pool, options);
+        return {
+            query: queryTransaction.query,
+            execute: queryTransaction.execute,
+            async transaction(work) {
+                const client = pool.connect ? await pool.connect() : pool;
+                const transaction = createTransaction$1(client, options);
+                await client.query('BEGIN');
+                try {
+                    const value = await work(transaction);
+                    await client.query('COMMIT');
+                    return value;
+                }
+                catch (error) {
+                    try {
+                        await client.query('ROLLBACK');
+                    }
+                    catch {
+                        // Preserve the original transaction failure.
+                    }
+                    throw error;
+                }
+                finally {
+                    if (pool.connect)
+                        await client.release?.();
+                }
+            },
+            async close() {
+                await pool.end?.();
+            },
+        };
+    }
+
+    function rowsFrom(result) {
+        return Array.isArray(result) ? result[0] : result;
+    }
+    function mapRows(result) {
+        const rows = rowsFrom(result);
+        return Array.isArray(rows) ? rows : [];
+    }
+    function mapExecution(result) {
+        const metadata = Array.isArray(result) ? result[0] : result;
+        const affectedRows = Number(metadata?.affectedRows ?? 0);
+        const insertId = metadata?.insertId;
+        return {
+            affectedRows: Number.isFinite(affectedRows) ? affectedRows : 0,
+            ...(typeof insertId === 'string' || typeof insertId === 'number' ? { insertId } : {}),
+        };
+    }
+    function createTransaction(connection) {
+        return {
+            async query(statement, parameters) {
+                return mapRows(await connection.query(statement, parameters));
+            },
+            async execute(statement, parameters) {
+                return mapExecution(await connection.execute(statement, parameters));
+            },
+        };
+    }
+    /** Creates an optional mysql2-compatible DatabaseAdapter without bundling a MySQL driver. */
+    function createMySQLAdapter(pool) {
+        return {
+            async query(statement, parameters) {
+                return mapRows(await pool.query(statement, parameters));
+            },
+            async execute(statement, parameters) {
+                return mapExecution(await pool.execute(statement, parameters));
+            },
+            async transaction(work) {
+                const connection = await pool.getConnection();
+                try {
+                    await connection.beginTransaction();
+                    const result = await work(createTransaction(connection));
+                    await connection.commit();
+                    return result;
+                }
+                catch (error) {
+                    await connection.rollback();
+                    throw error;
+                }
+                finally {
+                    connection.release();
+                }
+            },
+            async close() {
+                await pool.end?.();
+            },
+        };
+    }
+
+    /**
+     * Creates a document-native MongoDB adapter around a mongodb-compatible client.
+     * MongoDB is intentionally not forced into the relational DatabaseAdapter contract.
+     */
+    function createMongoDBAdapter(client, databaseName) {
+        const database = client.db(databaseName);
+        return {
+            collection(name) {
+                return database.collection(name);
+            },
+            async close() {
+                await client.close?.();
+            },
+        };
+    }
+
+    const incrementScript = `
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+local ttl = redis.call('PTTL', KEYS[1])
+return { count, ttl }
+`;
+    function parseResult(value) {
+        if (!Array.isArray(value) || value.length < 2) {
+            throw new Error('Redis rate-limit EVAL returned an invalid result');
+        }
+        const count = Number(value[0]);
+        const ttl = Number(value[1]);
+        if (!Number.isFinite(count) || !Number.isFinite(ttl)) {
+            throw new Error('Redis rate-limit EVAL returned non-numeric values');
+        }
+        return [count, Math.max(1, ttl)];
+    }
+    /**
+     * Creates a distributed RateLimitStore backed by an ioredis-compatible EVAL client.
+     * The Lua script keeps INCR and key expiry atomic across application instances.
+     */
+    function createRedisRateLimitStore(client, options = {}) {
+        const prefix = options.prefix ?? 'onekit:ratelimit:';
+        const now = options.now ?? Date.now;
+        return {
+            async increment(key, windowMs) {
+                const ttlMs = Math.max(1, Math.floor(windowMs));
+                const result = await client.eval(incrementScript, 1, `${prefix}${key}`, String(ttlMs));
+                const [count, ttl] = parseResult(result);
+                return { count, resetAt: now() + ttl };
+            },
+        };
+    }
+
+    /** Runtime environment helpers for code that is shared by SSR and browser builds. */
+    /** Return the environment in which the current module is executing. */
+    function getRuntimeEnvironment() {
+        return typeof window === 'undefined' ? 'server' : 'client';
+    }
+    /** True when code is executing outside a browser window. */
+    function isServerRuntime() {
+        return getRuntimeEnvironment() === 'server';
+    }
+    /** True when code is executing with a browser window available. */
+    function isClientRuntime() {
+        return getRuntimeEnvironment() === 'client';
+    }
+    /** Execute a callback only on the server; return undefined in the browser. */
+    function serverOnly(callback) {
+        return isServerRuntime() ? callback() : undefined;
+    }
+    /** Execute a callback only in the browser; return undefined during SSR. */
+    function clientOnly(callback) {
+        return isClientRuntime() ? callback() : undefined;
+    }
+    /** Assert that the current code is executing on the server. */
+    function assertServer(message = 'This API is only available during server rendering.') {
+        if (!isServerRuntime())
+            throw new Error(message);
+    }
+    /** Assert that the current code is executing in a browser. */
+    function assertClient(message = 'This API is only available in a browser.') {
+        if (!isClientRuntime())
+            throw new Error(message);
+    }
+
+    const MANAGED_ATTRIBUTE = 'data-onekit-head';
+    function escapeHtml(value) {
+        return value
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+    function normalizeKeywords(keywords) {
+        if (keywords === undefined)
+            return undefined;
+        return typeof keywords === 'string' ? keywords : keywords.join(', ');
+    }
+    function renderMeta(attribute, key, value) {
+        return `<meta ${attribute}="${escapeHtml(key)}" content="${escapeHtml(value)}">`;
+    }
+    function renderLink(rel, href) {
+        return `<link rel="${escapeHtml(rel)}" href="${escapeHtml(href)}">`;
+    }
+    /** Render metadata into deterministic, escaped HTML suitable for an SSR head slot. */
+    function renderHead(metadata) {
+        const tags = [];
+        if (metadata.title)
+            tags.push(`<title>${escapeHtml(metadata.title)}</title>`);
+        if (metadata.description)
+            tags.push(renderMeta('name', 'description', metadata.description));
+        const keywords = normalizeKeywords(metadata.keywords);
+        if (keywords)
+            tags.push(renderMeta('name', 'keywords', keywords));
+        if (metadata.robots)
+            tags.push(renderMeta('name', 'robots', metadata.robots));
+        if (metadata.canonical)
+            tags.push(renderLink('canonical', metadata.canonical));
+        Object.entries(metadata.openGraph ?? {}).forEach(([key, value]) => tags.push(renderMeta('property', `og:${key}`, value)));
+        Object.entries(metadata.twitter ?? {}).forEach(([key, value]) => tags.push(renderMeta('name', `twitter:${key}`, value)));
+        return tags.join('');
+    }
+    function removeManagedNodes(target) {
+        target.head.querySelectorAll(`[${MANAGED_ATTRIBUTE}]`).forEach(node => node.remove());
+    }
+    /** Apply metadata to a browser document, replacing only nodes owned by this manager. */
+    function applyHead(metadata, target = document) {
+        removeManagedNodes(target);
+        const template = target.createElement('template');
+        template.innerHTML = renderHead(metadata);
+        Array.from(template.content.childNodes).forEach(node => {
+            if (node.nodeType !== Node.ELEMENT_NODE)
+                return;
+            node.setAttribute(MANAGED_ATTRIBUTE, 'true');
+            target.head.appendChild(node);
+        });
+    }
+    function createHeadManager(initial = {}) {
+        let metadata = { ...initial };
+        let mountedDocument;
+        const manager = {
+            get: () => ({
+                ...metadata,
+                openGraph: metadata.openGraph ? { ...metadata.openGraph } : undefined,
+                twitter: metadata.twitter ? { ...metadata.twitter } : undefined,
+            }),
+            set(next) {
+                metadata = {
+                    ...next,
+                    openGraph: next.openGraph ? { ...next.openGraph } : undefined,
+                    twitter: next.twitter ? { ...next.twitter } : undefined,
+                };
+                if (mountedDocument)
+                    applyHead(metadata, mountedDocument);
+            },
+            update(next) {
+                manager.set({
+                    ...metadata,
+                    ...next,
+                    openGraph: { ...metadata.openGraph, ...next.openGraph },
+                    twitter: { ...metadata.twitter, ...next.twitter },
+                });
+            },
+            render: () => renderHead(metadata),
+            mount(target = document) {
+                mountedDocument = target;
+                applyHead(metadata, target);
+            },
+            clear() {
+                metadata = {};
+                if (mountedDocument)
+                    removeManagedNodes(mountedDocument);
+            },
+            dispose() {
+                if (mountedDocument)
+                    removeManagedNodes(mountedDocument);
+                mountedDocument = undefined;
+                metadata = {};
+            },
+        };
+        return manager;
+    }
+
+    /**
+     * OneKit testing helpers.
+     *
+     * These small DOM-first utilities provide a stable foundation for component
+     * tests without coupling applications to the internal renderer bookkeeping.
+     */
+    const mountedContainers = new Set();
+    function renderTest(node, container = document.createElement('div')) {
+        let mounted = null;
+        container.replaceChildren();
+        mountedContainers.add(container);
+        const mount = (next) => {
+            container.replaceChildren();
+            const created = render(next);
+            container.appendChild(created);
+            mounted = created;
+        };
+        mount(node);
+        return {
+            container,
+            get node() { return mounted; },
+            rerender(next) { mount(next); },
+            unmount() {
+                container.replaceChildren();
+                mounted = null;
+                mountedContainers.delete(container);
+            },
+        };
+    }
+    function cleanup() {
+        for (const container of mountedContainers)
+            container.replaceChildren();
+        mountedContainers.clear();
+    }
+    function fireEvent(target, type, init = {}) {
+        return target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, ...init }));
+    }
+    function flush() {
+        return new Promise(resolve => queueMicrotask(resolve));
+    }
+    async function waitFor(callback, options = {}) {
+        const timeout = options.timeout ?? 1000;
+        const interval = options.interval ?? 10;
+        const started = Date.now();
+        let lastError;
+        while (Date.now() - started <= timeout) {
+            try {
+                return callback();
+            }
+            catch (error) {
+                lastError = error;
+                await new Promise(resolve => setTimeout(resolve, interval));
+            }
+        }
+        throw lastError instanceof Error
+            ? lastError
+            : new Error(`waitFor timed out after ${timeout}ms`);
+    }
+
+    function readBlock(source, tag) {
+        const match = source.match(new RegExp(`<${tag}([^>]*)>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+        return match ? { attrs: match[1] ?? '', content: match[2] ?? '' } : null;
+    }
+    function assertNoUnsupportedBlocks(source) {
+        const topLevel = source.replace(/<(script|template|style)(?:\s[^>]*)?>[\s\S]*?<\/\1>/gi, '');
+        const unsupported = topLevel.match(/<([a-z][\w-]*)(?:\s[^>]*)?>/gi)?.filter(tag => {
+            const name = tag.match(/^<([a-z][\w-]*)/i)?.[1]?.toLowerCase();
+            return name && !['script', 'template', 'style'].includes(name);
+        });
+        if (unsupported?.length)
+            throw new Error(`[OneKit] Unsupported .okjs top-level block: ${unsupported[0]}`);
+    }
+    function parseOkjs(source, id = 'component.okjs') {
+        assertNoUnsupportedBlocks(source);
+        const script = readBlock(source, 'script');
+        const template = readBlock(source, 'template');
+        const style = readBlock(source, 'style');
+        if (!template?.content.trim())
+            throw new Error(`[OneKit] .okjs component ${id} must contain a <template> block.`);
+        const lang = script?.attrs.match(/\blang\s*=\s*["'](ts|js)["']/i)?.[1]?.toLowerCase();
+        return {
+            script: script?.content.trim() ?? '',
+            scriptLang: lang ?? 'ts',
+            template: template.content.trim(),
+            style: style?.content.trim() ?? '',
+            styleScoped: Boolean(style?.attrs.match(/\bscoped(?:\s|=|$)/i)),
+        };
+    }
+    function scopeTemplate(template, scopeId) {
+        return template.replace(/^(\s*<([a-z][\w-]*))([^>]*>)/i, `$1 data-okjs-scope="${scopeId}"$3`);
+    }
+    function scopeCss(css, scopeId) {
+        return css.replace(/([^{}]+)\{([^{}]*)\}/g, (_match, selector, body) => {
+            const trimmed = selector.trim();
+            if (!trimmed || trimmed.startsWith('@'))
+                return `${selector}{${body}}`;
+            const scoped = trimmed.split(',').map(item => `[data-okjs-scope="${scopeId}"] ${item.trim()}`).join(', ');
+            return `${scoped}{${body}}`;
+        });
+    }
+    function styleCode(style, id, scoped) {
+        const styleId = `onekit-okjs-${id.replace(/[^a-z0-9_-]/gi, '-')}`;
+        if (!style)
+            return `\nconst __okjsStyleId = ${JSON.stringify(styleId)};\n`;
+        const css = scoped ? scopeCss(style, styleId) : style;
+        return `\nconst __okjsStyleId = ${JSON.stringify(styleId)};\nconst __okjsStyleText = ${JSON.stringify(css)};\nif (typeof document !== 'undefined' && !document.querySelector('[data-okjs-style="' + __okjsStyleId + '"]')) {\n  const __okjsStyle = document.createElement('style');\n  __okjsStyle.setAttribute('data-okjs-style', __okjsStyleId);\n  __okjsStyle.textContent = __okjsStyleText;\n  document.head.appendChild(__okjsStyle);\n}\n`;
+    }
+    function compileOkjs(source, id = 'component.okjs') {
+        const block = parseOkjs(source, id);
+        const styleId = `onekit-okjs-${id.replace(/[^a-z0-9_-]/gi, '-')}`;
+        const template = block.styleScoped ? scopeTemplate(block.template, styleId) : block.template;
+        const script = block.script
+            ? block.script.replace(/export\s+default\s+/, 'const __okjsUserExport = ')
+            : 'const __okjsUserExport = {};';
+        const options = `const __okjsOptions = typeof __okjsUserExport === 'object' && __okjsUserExport !== null ? __okjsUserExport : {};`;
+        const style = styleCode(block.style, id, block.styleScoped);
+        const sourceComment = `\n//# sourceURL=${id}\n`;
+        const code = `import { defineComponent as __okjsDefineComponent, hotUpdateComponent as __okjsHotUpdate } from 'onekit-js';\n${script}\n${options}\nconst __okjsTemplate = ${JSON.stringify(template)};${style}\nconst __okjsComponent = __okjsDefineComponent({ ...__okjsOptions, template: __okjsTemplate });\nexport default __okjsComponent;\nif (import.meta.hot) {\n  import.meta.hot.accept((__okjsNext) => {\n    const __okjsNextComponent = __okjsNext?.default;\n    if (__okjsNextComponent?.name) __okjsHotUpdate(__okjsNextComponent.name, __okjsNextComponent);\n  });\n  import.meta.hot.dispose(() => {\n    if (typeof document !== 'undefined') document.querySelector('[data-okjs-style="' + __okjsStyleId + '"]')?.remove();\n  });\n}\n${sourceComment}`;
+        return { code, map: null };
+    }
+
+    // Web Components Integration Module
+    const HTMLElementBase = typeof HTMLElement !== 'undefined' ? HTMLElement : class {
+    };
+    class OneKitWebComponent extends HTMLElementBase {
+        componentInstance = null;
+        constructor(componentDef, _options = {}) {
+            super();
+            // Create shadow DOM
+            const shadow = this.attachShadow({ mode: 'open' });
+            // Register component if it has a name
+            if (componentDef.name) {
+                register(componentDef.name, componentDef);
+            }
+            // Create component instance
+            this.componentInstance = create(componentDef.name || 'anonymous');
+            // Mount component to shadow DOM
+            if (this.componentInstance) {
+                mount(this.componentInstance, shadow);
+            }
+        }
+        connectedCallback() {
+            // Component is already mounted in constructor
+        }
+        disconnectedCallback() {
+            if (this.componentInstance) {
+                destroy(this.componentInstance);
+            }
+        }
+        attributeChangedCallback(name, _oldValue, newValue) {
+            if (this.componentInstance && this.componentInstance.props) {
+                // Update component props when attributes change
+                this.componentInstance.props[name] = newValue;
+                // Trigger update if component has update method
+                if (this.componentInstance.update) {
+                    this.componentInstance.update();
+                }
+            }
+        }
+        // Get observed attributes from component props
+        static get observedAttributes() {
+            return [];
+        }
+    }
+    function registerWebComponent(name, componentDef, options = {}) {
+        // Create custom element class
+        class CustomWebComponent extends OneKitWebComponent {
+            constructor() {
+                super(componentDef, options);
+            }
+            static get observedAttributes() {
+                // Observe attributes based on component props
+                if (componentDef.props) {
+                    return Object.keys(componentDef.props);
+                }
+                return options.observedAttributes || [];
+            }
+        }
+        // Register custom element
+        if (typeof customElements !== 'undefined' && !customElements.get(name)) {
+            customElements.define(name, CustomWebComponent, {
+                extends: options.extends
+            });
+        }
+    }
+
+    // OKJS - OneKit JavaScript Template Syntax Module
+    // OKJS template parser - custom syntax: [tag attr="value"]content[/tag]
+    function okjs(template, ...values) {
+        const source = template.raw.reduce((output, chunk, index) => output + chunk + (index < values.length ? String(values[index] ?? '') : ''), '');
+        const parsed = parseOKJSTemplate(source);
+        return createVNodeFromOKJS(parsed);
+    }
+    // Parse OKJS template string into AST-like structure
+    function parseOKJSTemplate(template) {
+        // Simple parser for [tag attr="value"]content[/tag] syntax
+        const regex = /\[(\w+)(?:\s+([^\/\]]*?))?\](.*?)\[\/(\w+)\]/gs;
+        const selfClosingRegex = /\[(\w+)(?:\s+([^\/\]]*?))?\s*\/\]/g;
+        let result = { tag: 'div', props: {}, children: [] };
+        // Handle self-closing tags
+        template = template.replace(selfClosingRegex, (_match, tag, attrs) => {
+            const props = parseAttributes(attrs || '');
+            const element = { tag, props, children: [] };
+            result.children.push(element);
+            return '';
+        });
+        // Handle regular tags
+        let match;
+        while ((match = regex.exec(template)) !== null) {
+            const [, openTag, attrs, content, closeTag] = match;
+            if (openTag !== closeTag) {
+                throw new Error(`OKJS: Mismatched tags: ${openTag} and ${closeTag}`);
+            }
+            const props = parseAttributes(attrs || '');
+            const children = parseContent(content);
+            const element = { tag: openTag, props, children };
+            result.children.push(element);
+        }
+        // If no tags found, treat as text content
+        if (result.children.length === 0) {
+            result.children = [template];
+        }
+        return result;
+    }
+    // Parse attributes string into props object
+    function parseAttributes(attrsStr) {
+        const props = {};
+        const attrRegex = /(\w+)="([^"]*)"/g;
+        let match;
+        while ((match = attrRegex.exec(attrsStr)) !== null) {
+            const [, key, value] = match;
+            props[key] = value;
+        }
+        return props;
+    }
+    // Parse content string into children array
+    function parseContent(content) {
+        const children = [];
+        const parts = content.split(/(\[.*?\])/);
+        for (const part of parts) {
+            if (part.trim()) {
+                if (part.startsWith('[') && part.endsWith(']')) {
+                    // Nested element
+                    const nested = parseOKJSTemplate(part);
+                    children.push(nested);
+                }
+                else {
+                    // Text content
+                    children.push(part.trim());
+                }
+            }
+        }
+        return children;
+    }
+    // Create VNode from OKJS element
+    function createVNodeFromOKJS(element) {
+        if (typeof element.tag === 'function') {
+            // Component
+            const componentProps = { ...element.props, children: element.children };
+            const instance = create(element.tag.name, componentProps);
+            return instance;
+        }
+        // Regular element
+        const validChildren = element.children.filter(child => child !== null && child !== undefined && child !== false);
+        return createElement(element.tag, element.props, ...validChildren.map(child => typeof child === 'string' || typeof child === 'number' || typeof child === 'boolean' ? String(child) : createVNodeFromOKJS(child)));
+    }
+    // Fragment support
+    const Fragment = 'fragment';
+    // Helper for creating components with OKJS
+    function component(definition) {
+        const name = definition.name || 'anonymous';
+        register(name, definition);
+        const factory = ((props = {}) => create(name, props));
+        factory.__onekitStateful = true;
+        factory.__onekitName = name;
+        return factory;
+    }
+    // JSX/hyperscript helper: support both tagged OKJS templates and h(tag, props, children).
+    function h(tagOrTemplate, propsOrValue, ...children) {
+        if (Array.isArray(tagOrTemplate) && 'raw' in tagOrTemplate) {
+            return okjs(tagOrTemplate, propsOrValue, ...children);
+        }
+        return createElement(tagOrTemplate, (propsOrValue && typeof propsOrValue === 'object' && !Array.isArray(propsOrValue) ? propsOrValue : {}), ...(propsOrValue && typeof propsOrValue !== 'object' ? [propsOrValue] : []), ...children);
+    }
+    const jsx$1 = h;
+    const jsxDEV$1 = h;
+
+    function createJSXElement(type, props, key) {
+        const { children, ...rest } = props ?? {};
+        if (key !== undefined)
+            rest.key = key;
+        const childList = children === undefined ? [] : Array.isArray(children) ? children : [children];
+        return createElement(type, rest, ...childList);
+    }
+    function jsx(type, props, key) {
+        return createJSXElement(type, props, key);
+    }
+    const jsxs = jsx;
+    const jsxDEV = jsx;
+
+    // OneKit - Modern JavaScript Framework
+    // Main entry point with tree-shaking friendly exports
+    // Core systems
+    // Version info
+    const VERSION = '3.2.0';
+
+    exports.API = API;
+    exports.DependencyInjector = DependencyInjector;
+    exports.EdgeRuntimeError = EdgeRuntimeError;
+    exports.Fragment = Fragment;
+    exports.HydrationMismatchError = HydrationMismatchError;
+    exports.ISRLockUnavailableError = ISRLockUnavailableError;
+    exports.ISRRenderer = ISRRenderer;
+    exports.ONEKIT_RSC_PROTOCOL_VERSION = ONEKIT_RSC_PROTOCOL_VERSION;
+    exports.OneKit = OneKit;
+    exports.OneKitWebComponent = OneKitWebComponent;
+    exports.QueryClient = QueryClient;
+    exports.RouteDataTransportError = RouteDataTransportError;
+    exports.Router = Router;
+    exports.ServerError = ServerError;
+    exports.StreamingRenderer = StreamingRenderer;
+    exports.VERSION = VERSION;
+    exports.activate = activate;
+    exports.addScript = addScript;
+    exports.addStorePlugin = addStorePlugin;
+    exports.addStyle = addStyle;
+    exports.addToBody = addToBody;
+    exports.addToHead = addToHead;
+    exports.animations = animations;
+    exports.announce = announce;
+    exports.apiPatch = patch;
+    exports.applyHead = applyHead;
+    exports.applyRouteDataPayload = applyRouteDataPayload;
+    exports.assertClient = assertClient;
+    exports.assertEdgeRuntime = assertEdgeRuntime;
+    exports.assertServer = assertServer;
+    exports.autorun = autorun;
+    exports.batch = batch;
+    exports.bind = bind;
+    exports.bindHydratedComponent = bindHydratedComponent;
+    exports.cache = cache;
+    exports.cleanup = cleanup;
+    exports.clearDevToolsDependencies = clearDevToolsDependencies;
+    exports.clientOnly = clientOnly;
+    exports.compileOkjs = compileOkjs;
+    exports.compileTemplate = compileTemplate;
+    exports.component = component;
+    exports.composeFileRouteInfrastructure = composeFileRouteInfrastructure;
+    exports.computed = computed;
+    exports.create = create;
+    exports.createApi = createApi;
+    exports.createApp = createApp;
+    exports.createEdgeHandler = createEdgeHandler;
+    exports.createEdgeRequestContext = createEdgeRequestContext;
+    exports.createElement = createElement;
+    exports.createErrorBoundary = createErrorBoundary;
+    exports.createErrorReport = createErrorReport;
+    exports.createFileRouteAssociations = createFileRouteAssociations;
+    exports.createFileRouteManifest = createFileRouteManifest;
+    exports.createFileRoutes = createFileRoutes;
+    exports.createForm = createForm;
+    exports.createHeadManager = createHeadManager;
+    exports.createHmacSha256Signer = createHmacSha256Signer;
+    exports.createISRRenderer = createISRRenderer;
+    exports.createIndexedDBQueryStorage = createIndexedDBQueryStorage;
+    exports.createLandmarks = createLandmarks;
+    exports.createLoadingBoundary = createLoadingBoundary;
+    exports.createMemoryISRCache = createMemoryISRCache;
+    exports.createMemoryRateLimitStore = createMemoryRateLimitStore;
+    exports.createMemoryServerDataCache = createMemoryServerDataCache;
+    exports.createMongoDBAdapter = createMongoDBAdapter;
+    exports.createMySQLAdapter = createMySQLAdapter;
+    exports.createNodeHandler = createNodeHandler;
+    exports.createPostgreSQLAdapter = createPostgreSQLAdapter;
+    exports.createQueryBroadcastSync = createQueryBroadcastSync;
+    exports.createQueryClient = createQueryClient;
+    exports.createRSCClientReference = createRSCClientReference;
+    exports.createRSCFlightRecord = createRSCFlightRecord;
+    exports.createRSCFlightStream = createRSCFlightStream;
+    exports.createRedisRateLimitStore = createRedisRateLimitStore;
+    exports.createRouteDataPayload = createRouteDataPayload;
+    exports.createRouteManifest = createRouteManifest;
+    exports.createRouter = createRouter;
+    exports.createRouterView = createRouterView;
+    exports.createSQLiteAdapter = createSQLiteAdapter;
+    exports.createSSRContext = createSSRContext;
+    exports.createSerializedISRCache = createSerializedISRCache;
+    exports.createServerApp = createServerApp;
+    exports.createServerData = createServerData;
+    exports.createServerError = createServerError;
+    exports.createSkipLink = createSkipLink;
+    exports.createStorage = createStorage;
+    exports.createStore = createStore;
+    exports.createStoreRegistry = createStoreRegistry;
+    exports.createStreamingBoundary = createStreamingBoundary;
+    exports.debounce = debounce;
+    exports.decodeRSCFlight = decodeRSCFlight;
+    exports.deepClone = deepClone;
+    exports.defineComponent = defineComponent;
+    exports.defineController = defineController;
+    exports.defineHandler = defineHandler;
+    exports.defineLayoutRoute = defineLayoutRoute;
+    exports.defineMiddleware = defineMiddleware;
+    exports.defineModule = defineModule;
+    exports.defineRoute = defineRoute;
+    exports.defineStore = defineStore;
+    exports.del = del;
+    exports.derive = derive;
+    exports.destroy = destroy;
+    exports.detectEdgeRuntime = detectEdgeRuntime;
+    exports.devToolsSnapshot = devToolsSnapshot;
+    exports.di = di;
+    exports.disableScopeLeakWarnings = disableScopeLeakWarnings;
+    exports.disposeDevToolsResource = disposeDevToolsResource;
+    exports.effect = effect;
+    exports.effectScope = effectScope;
+    exports.emitDevToolsEvent = emitDevToolsEvent;
+    exports.enableDevTools = enableDevTools;
+    exports.enableScopeLeakWarnings = enableScopeLeakWarnings;
+    exports.encodeRSCFlight = encodeRSCFlight;
+    exports.errorHandler = errorHandler;
+    exports.filePathToRoutePath = filePathToRoutePath;
+    exports.findFileRouteConflicts = findFileRouteConflicts;
+    exports.fireEvent = fireEvent;
+    exports.flush = flush;
+    exports.generateId = generateId;
+    exports.get = get;
+    exports.getActiveScopeDiagnostics = getActiveScopeDiagnostics;
+    exports.getAllStores = getAllStores;
+    exports.getCurrentScope = getCurrentScope;
+    exports.getDependencyGraph = getDependencyGraph;
+    exports.getDevToolsEffectId = getDevToolsEffectId;
+    exports.getDevToolsScopeId = getDevToolsScopeId;
+    exports.getDevToolsTargetId = getDevToolsTargetId;
+    exports.getInstance = getInstance;
+    exports.getResourceGraph = getResourceGraph;
+    exports.getRuntimeEnvironment = getRuntimeEnvironment;
+    exports.h = h;
+    exports.hotUpdateComponent = hotUpdateComponent;
+    exports.hydrate = hydrate;
+    exports.initTemplateEngine = initTemplateEngine;
+    exports.isClient = isClient;
+    exports.isClientRuntime = isClientRuntime;
+    exports.isDevToolsEnabled = isDevToolsEnabled;
+    exports.isServer = isServer;
+    exports.isServerRuntime = isServerRuntime;
+    exports.jsonResponse = jsonResponse;
+    exports.jsx = jsx$1;
+    exports.jsxDEV = jsxDEV$1;
+    exports.jsxRuntime = jsx;
+    exports.jsxRuntimeDEV = jsxDEV;
+    exports.jsxs = jsxs;
+    exports.localStorage = localStorage;
+    exports.makeFocusable = makeFocusable;
+    exports.makeUnfocusable = makeUnfocusable;
+    exports.manageTabOrder = manageTabOrder;
+    exports.measureDevTools = measureDevTools;
+    exports.mount = mount;
+    exports.nextTick = nextTick;
+    exports.normalizeSlots = normalizeSlots;
+    exports.ok = ok;
+    exports.okjs = okjs;
+    exports.onDestroyed = onDestroyed;
+    exports.onDevToolsEvent = onDevToolsEvent;
+    exports.onMounted = onMounted;
+    exports.onPropsChanged = onPropsChanged;
+    exports.onScopeDispose = onScopeDispose;
+    exports.onUpdated = onUpdated;
+    exports.parseOkjs = parseOkjs;
+    exports.parseRouteDataPayload = parseRouteDataPayload;
+    exports.patch = patch$1;
+    exports.pluginManager = pluginManager;
+    exports.post = post;
+    exports.preloadModule = preloadModule;
+    exports.preloadScript = preloadScript;
+    exports.preloadStyle = preloadStyle;
+    exports.prerenderRoutes = prerenderRoutes;
+    exports.put = put;
+    exports.reactive = reactive;
+    exports.readStreamingPayloads = readStreamingPayloads;
+    exports.recordDevToolsDependency = recordDevToolsDependency;
+    exports.recordDevToolsError = recordDevToolsError;
+    exports.register = register;
+    exports.registerDevToolsInspector = registerDevToolsInspector;
+    exports.registerDevToolsResource = registerDevToolsResource;
+    exports.registerDirective = registerDirective;
+    exports.registerDisposable = registerDisposable;
+    exports.registerWebComponent = registerWebComponent;
+    exports.removeStore = removeStore;
+    exports.render = render;
+    exports.renderHead = renderHead;
+    exports.renderMeta = renderMeta$1;
+    exports.renderOpenGraph = renderOpenGraph;
+    exports.renderTest = renderTest;
+    exports.renderTitle = renderTitle;
+    exports.renderToString = renderToString;
+    exports.request = request;
+    exports.resolveRSCFlight = resolveRSCFlight;
+    exports.resolveSlot = resolveSlot;
+    exports.resumeStreamingBoundary = resumeStreamingBoundary;
+    exports.resumeStreamingBoundaryChunk = resumeStreamingBoundaryChunk;
+    exports.routeHref = routeHref;
+    exports.router = router;
+    exports.safeMethod = safeMethod;
+    exports.securityMiddleware = securityMiddleware;
+    exports.serverErrorResponse = serverErrorResponse;
+    exports.serverMiddleware = serverMiddleware;
+    exports.serverOnly = serverOnly;
+    exports.sessionStorage = sessionStorage;
+    exports.setAriaAttributes = setAriaAttributes;
+    exports.setErrorReporter = setErrorReporter;
+    exports.setMeta = setMeta;
+    exports.setupComponent = setupComponent;
+    exports.skipToContent = skipToContent;
+    exports.snapshot = snapshot;
+    exports.state = state;
+    exports.stop = stop;
+    exports.textResponse = textResponse;
+    exports.throttle = throttle;
+    exports.trapFocus = trapFocus;
+    exports.unbindHydratedComponent = unbindHydratedComponent;
+    exports.unmount = unmount;
+    exports.updateComponentProps = updateComponentProps;
+    exports.useStore = useStore;
+    exports.validateAccessibility = validateAccessibility;
+    exports.validateBody = validateBody;
+    exports.vdomPatch = patch$1;
+    exports.waitFor = waitFor;
+    exports.watch = watch;
+    exports.watchEffect = watchEffect;
+    exports.withCache = withCache;
+    exports.withScope = withScope;
+
+}));
+//# sourceMappingURL=onekit.js.map
