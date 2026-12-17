@@ -29,7 +29,9 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 22.x
-          registry-url: https://registry.npmjs.org
+          # No registry-url: setup-node would write .npmrc with _authToken=${NODE_AUTH_TOKEN}
+          # (unset/empty), which can make npm skip the OIDC trusted-publishing exchange.
+          # npm publish defaults to registry.npmjs.org via package publishConfig.
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -79,7 +81,9 @@ jobs:
 
       - name: Publish package with provenance
         if: startsWith(github.ref, 'refs/tags/onekit-')
-        run: npm publish --workspace "${{ steps.package.outputs.name }}" --access public --provenance
+        run: |
+          unset NODE_AUTH_TOKEN
+          npm publish --workspace "${{ steps.package.outputs.name }}" --access public --provenance
 
       - name: Verify published version
         if: startsWith(github.ref, 'refs/tags/onekit-')
