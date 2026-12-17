@@ -67,15 +67,15 @@ export interface OneKitVitePlugin {
     moduleParsed?: (module: OneKitModuleInfo) => void;
     buildEnd?: () => void;
     closeBundle?: () => void | Promise<void>;
-    handleHotUpdate?: (context: {
+    handleHotUpdate?: <TModule>(context: {
         file: string;
-        modules: unknown[];
+        modules: TModule[];
         server: {
             ws: {
                 send: (message: unknown) => void;
             };
         };
-    }) => unknown[];
+    }) => TModule[];
 }
 /**
  * Vite plugin for OKJS/HMR plus opt-in file-route generation and component-boundary checks.

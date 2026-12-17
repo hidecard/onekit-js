@@ -34,6 +34,7 @@ export * from './modules/template.cjs';
 export * from './testing.cjs';
 export * from './okjs.cjs';
 export { OneKitWebComponent, registerWebComponent } from './modules/web-components.cjs';
-export { okjs, component, h, jsx, jsxDEV, Fragment } from './modules/jsx.cjs';
+export { okjs, component, h, jsx, jsxDEV, Fragment, createJSXElement } from './modules/jsx.cjs';
+export type { JSXKey, JSXChild, JSXChildren, JSXRef, JSXEventHandler, JSXStyle, HTMLAttributes, AnchorHTMLAttributes, ButtonHTMLAttributes, InputHTMLAttributes, TextareaHTMLAttributes, SelectHTMLAttributes, OptionHTMLAttributes, FormHTMLAttributes, LabelHTMLAttributes, ImgHTMLAttributes, MediaHTMLAttributes, VideoHTMLAttributes, SourceHTMLAttributes, TrackHTMLAttributes, LinkHTMLAttributes, MetaHTMLAttributes, ScriptHTMLAttributes, TableCellHTMLAttributes, DetailsHTMLAttributes, DialogHTMLAttributes, ProgressHTMLAttributes, MeterHTMLAttributes, CanvasHTMLAttributes, IframeHTMLAttributes, FieldsetHTMLAttributes, OutputHTMLAttributes, TimeHTMLAttributes, DataHTMLAttributes, QuoteHTMLAttributes, InsDelHTMLAttributes, LiHTMLAttributes, OlHTMLAttributes, MapHTMLAttributes, AreaHTMLAttributes, ObjectHTMLAttributes, EmbedHTMLAttributes, ColHTMLAttributes, SVGAttributes, JSXIntrinsicElements, FunctionComponent, JSXElementType, ComponentPropsWithChildren, JSXDevSource, } from './modules/jsx.cjs';
 export { jsx as jsxRuntime, jsxs, jsxDEV as jsxRuntimeDEV } from './jsx-runtime.cjs';
 export declare const VERSION = "3.2.0";
