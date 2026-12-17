@@ -3,6 +3,9 @@ name: OneKit V3 Browser Heap Snapshot
 on:
   push:
     branches: [main, V3]
+    # Release tags produce release-tagged lifecycle-heap history records so
+    # per-release percentiles can compare against the previous release.
+    tags: ['v*']
   pull_request:
     branches: [main, V3]
   workflow_dispatch:
