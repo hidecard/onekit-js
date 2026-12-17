@@ -1,4 +1,4 @@
-import { effect, reactive } from '../../dist/onekit.esm.js';
+import { effect, reactive } from 'onekit-js';
 import './style.css';
 
 const state = reactive({ count: 0 });
