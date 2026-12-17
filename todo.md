@@ -607,6 +607,7 @@
   - [x] 2026-12-17: `examples/production-adapters/` runnable example (app-owned observability exporter, queue, CDN headers, HMAC revalidation webhook, deployment manifest, Redis-style fake wired to ISR contracts; no provider client bundled) + provider acceptance suite. Areas with no framework API stay app-owned by design (see below).
 - [ ] Re-run the full release checklist for the next patch/minor release after each roadmap increment.
   - [ ] 2026-12-17: dry-run checklist prepared (`docs/PUBLISH_DRY_RUN.md`, pack/publish --dry-run evidence for all 5 packages, rollback plan); recurring item, re-run at publish time. ဆုံးဖြတ်ရန်: publish ခွင့်ပြုမှ အမှန်တကယ် run မယ်။
+  - [ ] 2026-12-17: Smith approved "Publish 3.2.0"; CHANGELOG finalized to `[3.2.0] - 2026-12-17`, pack counts + registry E404 re-verified pre-tag (see `docs/PUBLISH_DRY_RUN.md`). Publish itself not done yet — tick only after registry verification (Phase 5).
 
 ## Continuation audit — 2026-08-26
 
@@ -696,5 +697,6 @@
 - [x] Add isolated package TypeScript builds, optional vendor peer dependency policy, package READMEs, focused contract tests, and official integrations documentation.
 - [x] Register workspace/package build metadata and update README, API stability, and production-readiness documentation.
 - [ ] Publish the packages to npm and add platform-native Workers/Deno/Vercel environment typings only after provider-version and deployment acceptance tests are available.
+  - [ ] 2026-12-17: Smith approved "Publish 3.2.0" (onekit-js@3.2.0 + create-onekit@1.0.10 + @onekit-js/redis|deno-kv|vercel-global-config@0.1.0, tag order in `docs/PUBLISH_DRY_RUN.md` Phase 4). Not published yet; platform typings remain separate.
 - [x] Add provider outage, retry/timeout, connection lifecycle, lease expiry, eviction, CDN header, authenticated revalidation webhook, observability exporter, and deployment-manifest acceptance suites.
   - [x] 2026-12-17: `tests/provider-acceptance.test.ts` (29 tests, fakes only) pins outage/retry-timeout-absence/lifecycle/lease-expiry/eviction/observability contracts; CDN headers, webhook auth, exporter, manifest and queue have no framework API and are acceptance-tested as app-owned wiring in `examples/production-adapters/`. Three outage bugs reproduced and fixed (lease-release masking regeneration, throwing scheduler breaking stale serve, throwing `waitUntil` breaking edge scheduling).
