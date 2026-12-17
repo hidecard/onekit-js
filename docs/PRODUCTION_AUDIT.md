@@ -94,22 +94,29 @@ by the owner, and no RFC-dependent Stable API was implemented in this batch.
 
 ## Confirmed remaining gaps (not fixed here, in priority order)
 
-1. **Node 18 support story**: root `engines >=18`, but the starter pins
-   Vite 7 (Node 20.19+/22.12+) and runtime deps declare `node >=20`.
-   Either raise the documented floor or downgrade the starter toolchain —
-   owner decision.
-2. **Windows delegated commands**: spawning `npm.cmd` with `shell:false`
-   likely throws `EINVAL` on current Windows Node (CVE-2024-27980 fix);
-   needs a real Windows check before claiming.
+1. **Node 18 support story** (owner decision still open): root
+   `engines >=18`, but the starter pins Vite 7 (Node 20.19+/22.12+).
+   Interim consistency fix landed: README documents the split floor and
+   generated starters declare `engines: ^20.19.0 || >=22.12.0`. Raising
+   the library floor to 20.19+ vs downgrading the starter toolchain to
+   keep a single Node 18 story remains the owner's call.
+2. **Windows delegated commands** (fixed defensively, real-Windows CI
+   verification pending): CLI now runs `npm-cli.js` through the current
+   Node binary instead of spawning `npm.cmd` with `shell:false`
+   (CVE-2024-27980 `EINVAL`), with a quoted-shell fallback and unit tests
+   simulating the win32 spawn choice.
 3. Router/query mediums: post-commit handler/listener failure semantics,
    hash-mode `hashchange`, memory-mode back/forward stack, prefetch
    boundary side effects, loading-boundary flicker between nested loaders,
-   query key collisions (`'["a"]'` vs `['a']`), `createApp` double-mount
+   query key collisions (`'["a"]'` vs `['a']` — fixed with type-tagged
+   keys + legacy snapshot migration), `createApp` double-mount
    leak, dehydrated error queries breaking SSR payload creation.
 4. CLI mediums: library-mode build hijacking Vite apps with `src/index.ts`,
    no emitted types, stale `dist/` artifacts surviving builds into the
-   tarball, no `--version`/subcommand help, permissive package names,
-   starter polish (`.gitignore`, `engines`, host checking).
+   tarball. Fixed: `--version`/`-v`, `help <command>` and `<command>
+   --help`, npm-invalid package names rejected, starter `.gitignore`,
+   starter `engines`, and the starter's `allowedHosts: true` bypass
+   removed.
 
 ## Clean areas verified
 
