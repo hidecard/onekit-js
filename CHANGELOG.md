@@ -4,6 +4,10 @@
 
 The V3 branch continues production hardening after `3.1.19` without changing the published version contract. This release line now includes the first all-in-one backend foundation for full-stack applications.
 
+### Fixed
+
+- Production-readiness audit fixes (see `docs/PRODUCTION_AUDIT.md`): reactive batch queue no longer poisoned by a throwing effect; delete/iteration/`in` are reactive; proxy identity and cyclic deep watch fixed; watchers batch and respect stop; router optional segments (`:tab?`, `*?`) match, guard redirect loops terminate, `RouteLocation` redirects work, `__proto__` query keys and malformed encoding are safe, base root with query matches; component error-boundary fallback mounts; query mutation hooks no longer retry/roll back the mutation, fetch-after-cancel and hydrate races fixed; server-data invalidation no longer resurrects stale cache; SSR fragments render without a wrapper and attribute/tag injection is dropped; CLI rejects empty `--out-dir=` and parses `create` arguments correctly.
+
 ### Added
 
 - Run CI and the browser heap-snapshot workflow on `main` as well as `V3`, preparing `main` to become the canonical branch (V3 is merged into main; V3 is kept until the default branch is switched).

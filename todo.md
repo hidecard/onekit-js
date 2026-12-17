@@ -128,20 +128,21 @@
 ## Production-readiness audit
 
 - [x] Audit public exports, API contracts, and compatibility guarantees against React/Next-like expectations.
-- [ ] Audit component lifecycle, event handling, reactivity scheduling, hydration, and SSR edge cases.
-- [ ] Audit router, data-loading, error/loading boundaries, and application composition primitives.
-- [ ] Audit CLI starter/build/dev/test workflows, TypeScript ergonomics, source maps, and package exports.
-- [ ] Add production-focused tests, benchmarks, and release checks for identified critical gaps.
+- [x] Audit component lifecycle, event handling, reactivity scheduling, hydration, and SSR edge cases.
+- [x] Audit router, data-loading, error/loading boundaries, and application composition primitives.
+- [x] Audit CLI starter/build/dev/test workflows, TypeScript ergonomics, source maps, and package exports.
+  - [x] Production-readiness audit 2026-12-17 (`docs/PRODUCTION_AUDIT.md`): all findings probe-reproduced; fixed batch covers reactive queue/delete/identity/watch batching, router optional segments/redirects/query safety/base root, boundary fallback mounting, query mutation/cancel/hydrate races, server-data invalidation resurrection, SSR fragment/attribute safety, CLI empty-option and create parsing. Regression suite `tests/production-audit-regressions.test.ts` (18 tests). Remaining confirmed gaps documented in the audit doc (publish-blocking subpath type/runtime mismatches, NodeNext types, component update/lifecycle, hydrated reactivity, scheduler diamond/array semantics, Node 18 starter floor, Windows delegated commands) — several need owner decisions before 3.2.0 publish.
+- [x] Add production-focused tests, benchmarks, and release checks for identified critical gaps.
 - [ ] Synchronize production guidance and limitations across README, V3 usage docs, and the permanent website.
-- [ ] Document remaining roadmap items that cannot be safely completed without architectural scope or user decisions.
+- [x] Document remaining roadmap items that cannot be safely completed without architectural scope or user decisions.
 
 ## M1-M3 implementation
 
-- [ ] Define M1 reactive contract: effect cleanup, stoppable watchers, cleanup callbacks, deep watch, arrays, computed chains, batching, and scheduler semantics.
+- [x] Define M1 reactive contract: effect cleanup, stoppable watchers, cleanup callbacks, deep watch, arrays, computed chains, batching, and scheduler semantics.
   - [x] Implement and test proxy identity, conditional dependency cleanup, stoppable effects, computed chains, batching, array length/index invalidation, and deep array watch.
   - [x] Specify cleanup callbacks and the complete scheduler contract.
   - [x] Effects accept per-run cleanup registration; cleanup runs before reruns and on stop/scope disposal, and nested batches flush only at the outermost boundary.
-- [ ] Add M1 regression tests for conditional dependencies, nested proxy identity, arrays, computed values, batch flushing, and stop behavior.
+- [x] Add M1 regression tests for conditional dependencies, nested proxy identity, arrays, computed values, batch flushing, and stop behavior.
   - [x] Added deterministic regression coverage for all listed items, including array additions and removed indexes.
 - [x] Implement M2 Router 1.0 factory API with dynamic params, query parsing, history/hash navigation, guards, async loaders, 404 handling, and unsubscribe lifecycle.
   - [x] Added last-write-wins cancellation for stale async guards/loaders and invalidation on router stop.
@@ -157,9 +158,9 @@
 ## Current-state error audit
 
 - [x] Run type-check, all Jest suites, production build, npm pack dry-run, isolated package verification, and clean git status checks.
-- [ ] Exercise reactive edge cases including arrays, computed invalidation, conditional dependencies, watch disposal, and batching.
+- [x] Exercise reactive edge cases including arrays, computed invalidation, conditional dependencies, watch disposal, and batching.
   - [x] Exercised arrays, computed invalidation, conditional dependencies, watch disposal, and batching in the M1 regression suite.
-- [ ] Exercise router edge cases including query/hash parsing, dynamic params, redirects, guards, loaders, memory mode, and browser-safe SSR behavior.
+- [x] Exercise router edge cases including query/hash parsing, dynamic params, redirects, guards, loaders, memory mode, and browser-safe SSR behavior.
 - [ ] Exercise renderer edge cases including keyed reordering, fragments, event replacement, props removal, refs, and empty children.
 - [x] Exercise SSR, CLI, and representative examples for runtime or packaging failures.
   - [x] Verified streaming propagation of original async render errors and AbortSignal cancellation.
