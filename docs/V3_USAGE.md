@@ -1163,7 +1163,34 @@ if (response.revalidation) await response.revalidation;
 await pages.revalidateTag("docs");
 ```
 
-The memory cache is a reference implementation only. Applications own authorization, persistence, distributed locking, webhook verification, eviction, observability, response headers, and deployment policy. ISR does not create RSC/Flight payloads or replace a deployment adapter.
+The memory cache is a reference implementation only. Applications own authorization, persistence, distributed locking, eviction, and deployment policy; vendor-neutral helpers for webhook verification, observability counters, and response headers are in `onekit-js/deployment` (below). ISR does not create RSC/Flight payloads or replace a deployment adapter.
+
+## Deployment helpers
+
+`onekit-js/deployment` (Experimental, additive) provides vendor-neutral building blocks; hosting, secrets, storage, and provider clients stay application-owned. It does not implement the deferred route-data lifecycle RFC.
+
+```ts
+import {
+  createISRObservabilityCollector,
+  createISRResponseHeaders,
+  createStreamedRouteResponse,
+  generateSitemapXml,
+  rewriteAssetManifest,
+  verifyWebhookSignature,
+} from "onekit-js/deployment";
+
+const collector = createISRObservabilityCollector(event => metrics.record(event.type));
+// pass collector.onEvent as createISRRenderer({ onEvent }) and export collector.snapshot()
+
+const headers = createISRResponseHeaders(isrResult); // cache-control, age, x-onekit-cache
+const sitemap = generateSitemapXml([{ url: "/docs/start", changeFrequency: "weekly" }], { baseUrl: "https://example.com" });
+const html = rewriteAssetManifest(pageHtml, { "/app.js": "/app.abc123.js" });
+const ok = await verifyWebhookSignature({ secret, payload: rawBody, signature, timestamp });
+const response = await createStreamedRouteResponse(App(), { signal: request.signal });
+```
+
+Webhook signatures are HMAC-SHA256 (`sha256=<hex>`); sign with `signWebhookPayload(secret, payload, timestamp)` and verify with a timestamp to reject replays outside the tolerance window (default 300s). Sitemap generation validates http(s) URLs, deduplicates, escapes XML, and enforces the 50,000-entry protocol limit (split files with `generateSitemapIndexXml`). Asset rewriting only replaces exact quoted `src=`/`href=` values. Browser performance history can be kept durably outside the CI cache with `node scripts/record-browser-history.mjs --append-to <file.jsonl>` (append-only JSON lines).
+
 
 ## Secure SSR route-data handoff
 
