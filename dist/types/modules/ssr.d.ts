@@ -89,7 +89,12 @@ export declare class StreamingRenderer {
     private renderHtmlAsync;
     getContext(): SSRContext;
 }
-/** Apply a resolved boundary payload emitted by `StreamingRenderer` to a hydrated shell. */
+/**
+ * Apply a resolved boundary payload emitted by `StreamingRenderer` to a
+ * hydrated shell. Returns false when no matching placeholder exists (the
+ * caller keeps ownership of `html`); a successful resume also retries any
+ * chunk payloads retained for this root.
+ */
 export declare function resumeStreamingBoundary(root: ParentNode, boundaryId: string, html: string): boolean;
 /** Parse one streamed boundary chunk and continue the matching client shell. */
 export interface StreamingPayloadSnapshot {
@@ -98,6 +103,16 @@ export interface StreamingPayloadSnapshot {
 }
 /** Extract inert payload script data from a streamed document without executing it. */
 export declare function readStreamingPayloads(root: ParentNode, options?: Pick<StreamingPayloadOptions, 'routeDataId' | 'rscPayloadId'>): StreamingPayloadSnapshot;
+/**
+ * Parse a streamed boundary chunk and continue the matching client shell.
+ * A chunk may carry several boundary templates (coalesced in transit); each
+ * is applied in order. A payload whose placeholder is not in the DOM yet —
+ * typically a nested boundary that settled before its outer boundary — is
+ * retained for this root and retried after the next successful resume
+ * instead of being lost. Returns true when at least one payload from this
+ * chunk was applied during the call, false when the chunk carried no
+ * payload or every payload had to be retained.
+ */
 export declare function resumeStreamingBoundaryChunk(root: ParentNode, chunk: string): boolean;
 export declare function createSSRContext(): SSRContext;
 /** Append trusted, developer-authored markup to the document head. */
@@ -116,5 +131,13 @@ export declare function renderMeta(name: string, content: string): string;
 export declare function renderOpenGraph(property: string, content: string): string;
 export declare function isServer(): boolean;
 export declare function isClient(): boolean;
+/**
+ * Cache the value `renderFn` produces under `key` for `ttl` milliseconds.
+ * The declared return type is the contract: a hit returns the same `T`
+ * (VNode or string) the first call returned, never a different shape such
+ * as rendered HTML, so callers can treat both paths identically — e.g.
+ * pass the result to `renderToString` or embed it in a tree. The cached
+ * value is shared between hits, so treat it as immutable.
+ */
 export declare function withCache<T extends VNode | string>(key: string, renderFn: () => T, ttl?: number): T;
 export {};

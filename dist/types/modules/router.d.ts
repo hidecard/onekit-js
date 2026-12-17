@@ -1,4 +1,4 @@
-import type { ErrorBoundary, LoadingBoundary } from '../core/error-handler.js';
+import { type ErrorBoundary, type LoadingBoundary } from '../core/error-handler.js';
 import type { HeadManager, HeadMetadata } from './head.js';
 import type { QueryClient, QueryKey, QueryOptions } from './query.js';
 import { type VNode } from './vdom.js';
@@ -106,6 +106,16 @@ export interface RouterOptions<AppContext = unknown> {
     /** Optional head manager updated after a navigation commits. */
     head?: HeadManager;
 }
+export interface PrefetchOptions {
+    /**
+     * Cancels the prefetch: guards and loaders receive an AbortSignal in their
+     * route context that aborts when this signal aborts (or the router stops),
+     * and the prefetch promise rejects with an `AbortError` even if a guard or
+     * loader ignores the signal. An already-aborted signal rejects before any
+     * guard or loader runs.
+     */
+    signal?: AbortSignal;
+}
 type Listener = (to: RouteLocation, from: RouteLocation | null) => void;
 export type MatchedRouteListener = (matched: MatchedRoute | null, from: RouteLocation | null) => void;
 export type RouterViewRender = (matched: MatchedRoute) => VNode | string | null;
@@ -131,6 +141,16 @@ export declare class Router<AppContext = unknown> {
     /** Memory-mode history stack: committed fullPaths plus the current index. */
     private memoryStack;
     private memoryIndex;
+    /**
+     * A browser-initiated navigation (popstate/hashchange) has moved the URL
+     * ahead of the committed route. Until some navigation commits (syncing the
+     * URL) the router owes a restore of the committed URL if the latest
+     * navigation ends without committing (guard cancel, loader/guard failure).
+     */
+    private pendingBrowserRestore;
+    /** Last committed fullPath (base-removed), for restoring the URL. */
+    private committedBrowserPath?;
+    private activePrefetches;
     private readonly options;
     private readonly browserNavigationHandler;
     constructor(routes?: readonly Route[], options?: RouterOptions<AppContext>);
@@ -152,8 +172,28 @@ export declare class Router<AppContext = unknown> {
     start(): Promise<MatchedRoute | null>;
     stop(): void;
     navigate(path: string): Promise<MatchedRoute | null>;
-    /** Resolve guards and route data without committing history or changing current state. */
-    prefetch(path: string): Promise<MatchedRoute | null>;
+    /**
+     * Resolve guards and route data without committing history or changing
+     * current state. Guards and loaders receive an AbortSignal in their route
+     * context; pass `options.signal` to cancel the prefetch (the router also
+     * aborts in-flight prefetches on stop()).
+     */
+    prefetch(path: string, options?: PrefetchOptions): Promise<MatchedRoute | null>;
+    /**
+     * Await prefetch work, rejecting promptly on abort even when the guard or
+     * loader ignores its signal. The underlying promise keeps a handler so a
+     * late rejection after the abort is never unhandled.
+     */
+    private awaitPrefetch;
+    /**
+     * Browser-initiated navigation (popstate/hashchange): the URL has already
+     * moved, so a non-committing outcome restores the committed URL (see
+     * restoreCommittedUrlIfNeeded) and failures are reported through the
+     * global error handler instead of escaping as unhandled rejections.
+     * Loader failures still go through the configured error boundary first;
+     * with a boundary they commit its fallback and never reach here.
+     */
+    private handleBrowserNavigation;
     back(): void;
     forward(): void;
     private traverseMemory;
@@ -165,6 +205,14 @@ export declare class Router<AppContext = unknown> {
     private commitMemory;
     resolve(input: string, push?: boolean, redirectDepth?: number): Promise<MatchedRoute | null>;
     private resolveInternal;
+    /**
+     * Restore the committed URL after a browser-initiated navigation failed
+     * to commit, via replaceState so no extra history entry is created (and
+     * no hashchange/popstate fires). Only the latest navigation may restore:
+     * a superseded one leaves the URL to its successor.
+     */
+    private restoreCommittedUrlIfNeeded;
+    private resolveInternalInner;
     private match;
     private recordsFor;
     private consumeHydratedData;
@@ -179,6 +227,13 @@ export declare class Router<AppContext = unknown> {
     private applyBase;
     private removeBase;
     private readBrowserPath;
+    /**
+     * Sync the browser URL with a committed navigation. Push navigations
+     * pushState; non-push commits (start, popstate/hashchange, redirects from
+     * either) replaceState when the URL differs — e.g. a guard redirect from
+     * the initial URL — so committed state and URL never desync and Back is
+     * not trapped on a redirecting entry.
+     */
     private commit;
 }
 /**

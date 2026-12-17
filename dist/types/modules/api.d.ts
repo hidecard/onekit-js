@@ -8,6 +8,20 @@ interface RequestOptions {
     retries?: number;
     retryDelay?: number;
     onProgress?: (progress: number) => void;
+    /**
+     * Cancels the request: aborts the in-flight XHR, clears the timeout and
+     * any pending retry backoff, and rejects with an `AbortError`. An
+     * already-aborted signal rejects before any request is opened, and no
+     * retry is attempted after an abort.
+     */
+    signal?: AbortSignal;
+    /**
+     * Opt-in: also retry non-idempotent methods (POST/PATCH). By default only
+     * idempotent methods (GET/PUT/DELETE) are retried, and only for network
+     * errors, timeouts, HTTP 429, and HTTP 5xx — other 4xx responses are
+     * never retried.
+     */
+    retryNonIdempotent?: boolean;
 }
 interface ResponseData {
     status: number;
@@ -29,6 +43,7 @@ export declare class API {
     private defaultOptions;
     constructor(baseURL: string, defaultOptions?: RequestOptions);
     private buildURL;
+    private mergeOptions;
     get(endpoint: string, options?: RequestOptions): Promise<ResponseData>;
     post(endpoint: string, data?: any, options?: RequestOptions): Promise<ResponseData>;
     put(endpoint: string, data?: any, options?: RequestOptions): Promise<ResponseData>;
