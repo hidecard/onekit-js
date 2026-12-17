@@ -1,4 +1,4 @@
-import type { DatabaseAdapter } from './server';
+import type { DatabaseAdapter } from './server.js';
 export interface PostgreSQLResult<Row = unknown> {
     rows: readonly Row[];
     rowCount?: number | null;

@@ -1,4 +1,4 @@
-import type { DatabaseAdapter } from './server';
+import type { DatabaseAdapter } from './server.js';
 export interface MySQLConnection {
     query(statement: string, parameters?: readonly unknown[]): Promise<unknown>;
     execute(statement: string, parameters?: readonly unknown[]): Promise<unknown>;

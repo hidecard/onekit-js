@@ -1,4 +1,4 @@
-import { OneKit } from '../core/index';
+import { OneKit } from '../core/index.js';
 declare const animations: {
     scaleIn(this: OneKit, duration?: number): OneKit;
     scaleOut(this: OneKit, duration?: number): OneKit;

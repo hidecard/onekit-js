@@ -1,4 +1,4 @@
-import { type ServerApp } from './server';
+import { type ServerApp } from './server.js';
 export interface EdgeExecutionContext {
     waitUntil?(promise: Promise<unknown>): void;
     passThroughOnException?(): void;

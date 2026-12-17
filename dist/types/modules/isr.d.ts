@@ -1,6 +1,6 @@
-import { type SSRContext } from './ssr';
-import type { QueryClient } from './query';
-import type { PrerenderRenderContext, PrerenderValue } from './prerender';
+import { type SSRContext } from './ssr.js';
+import type { QueryClient } from './query.js';
+import type { PrerenderRenderContext, PrerenderValue } from './prerender.js';
 export interface ISRPageEntry {
     path: string;
     html: string;

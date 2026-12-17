@@ -1,6 +1,6 @@
-import { type RenderResult, type SSRContext } from './ssr';
-import type { VNode } from './vdom';
-import type { FileRouteManifest } from './file-routes';
+import { type RenderResult, type SSRContext } from './ssr.js';
+import type { VNode } from './vdom.js';
+import type { FileRouteManifest } from './file-routes.js';
 export type PrerenderValue = VNode | string | RenderResult;
 export type PrerenderPaths = readonly string[] | (() => readonly string[] | Promise<readonly string[]>);
 export interface PrerenderRenderContext {

@@ -1,5 +1,5 @@
-import { VNode } from './vdom';
-import { ComponentDefinition, StatefulComponentFactory } from './component';
+import { VNode } from './vdom.js';
+import { ComponentDefinition, StatefulComponentFactory } from './component.js';
 export interface OKJSElement {
     tag: string | Function;
     props: Record<string, unknown>;

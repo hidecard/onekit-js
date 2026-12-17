@@ -1,5 +1,5 @@
-import { DisposableScope } from '../core/scope';
-import type { VNode } from './vdom';
+import { DisposableScope } from '../core/scope.js';
+import type { VNode } from './vdom.js';
 export interface ComponentProps {
     [key: string]: unknown;
 }
@@ -85,6 +85,18 @@ export declare function mount(component: ComponentInstance | string, target: str
 export declare const unmount: typeof destroy;
 export declare function getInstance(element: Element): ComponentInstance | undefined;
 export declare function destroy(component: ComponentInstance): void;
+/**
+ * Render a stateful component on the server without a DOM. Returns the
+ * render() result, or interpolated template HTML with directive attributes
+ * stripped. The instance is disposed before returning.
+ */
+export declare function renderStatefulComponentToString(name: string, props?: ComponentProps): {
+    kind: 'vnode';
+    vnode: VNode;
+} | {
+    kind: 'html';
+    html: string;
+} | null;
 export declare function onMounted(callback: () => void): void;
 export declare function onUpdated(callback: () => void): void;
 export declare function onDestroyed(callback: () => void): void;

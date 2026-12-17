@@ -1,4 +1,4 @@
-import type { Route, RouteParams } from './router';
+import type { Route, RouteParams } from './router.js';
 export type FileRouteModule = Route | {
     default?: unknown;
     route?: Omit<Route, 'path'> & {
@@ -57,7 +57,7 @@ export type TypedRoute<Path extends string, Data = unknown, AppContext = unknown
     path: Path;
 };
 export type RouteDataFor<R extends Route> = R extends Route<RouteParams, infer Data, unknown> ? Data : unknown;
-export type RouteContextFor<Path extends string, AppContext = unknown> = import('./router').RouteContext<RouteParamsFor<Path>, AppContext>;
+export type RouteContextFor<Path extends string, AppContext = unknown> = import('./router.js').RouteContext<RouteParamsFor<Path>, AppContext>;
 export type FileRouteLoaderDataFor<Module> = Module extends {
     route?: {
         loader?: infer Loader;

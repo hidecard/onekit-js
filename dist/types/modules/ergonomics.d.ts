@@ -1,5 +1,5 @@
-import { EffectOptions } from './reactive';
-import { ComponentDefinition, ComponentInstance, ComponentProps } from './component';
+import { EffectOptions } from './reactive.js';
+import { ComponentDefinition, ComponentInstance, ComponentProps } from './component.js';
 export interface StateRef<T> {
     value: T;
     readonly __isStateRef: true;
@@ -11,7 +11,7 @@ export interface StateRef<T> {
 export declare function state<T extends object>(initial: T): T;
 export declare function state<T>(initial: T): StateRef<T>;
 /** Create a cached, dependency-tracked derived value. */
-export declare function derive<T>(getter: () => T): import("./reactive").ComputedRef<T>;
+export declare function derive<T>(getter: () => T): import("./reactive.js").ComputedRef<T>;
 /** Create a reactive side effect with a familiar beginner-facing name. */
 export declare function watchEffect(fn: () => void, options?: EffectOptions): () => void;
 export interface AppInstance {
