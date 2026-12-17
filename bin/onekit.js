@@ -5,12 +5,38 @@ import { CliError, formatCliError, optionError } from '../lib/cli/errors.js';
 const [command = 'help', ...args] = process.argv.slice(2);
 
 function parseCreateArgs(values) {
-  const positional = values.filter((value) => !value.startsWith('-'));
-  const templateIndex = values.indexOf('--template');
-  const template = templateIndex >= 0
-    ? values[templateIndex + 1]
-    : values.includes('--javascript') || values.includes('--js') ? 'js' : 'ts';
-  return { appName: positional[0], template, fullStack: values.includes('--full-stack') };
+  const positional = [];
+  let template;
+  let fullStack = false;
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i];
+    if (value === '--template') {
+      const next = values[i + 1];
+      if (!next || next.startsWith('-')) throw optionError('--template', 'Use --template ts or --template js.');
+      template = next;
+      i += 1;
+    } else if (value.startsWith('--template=')) {
+      template = value.slice('--template='.length);
+      if (!template) throw optionError('--template', 'Use --template=ts or --template=js.');
+    } else if (value === '--javascript' || value === '--js') {
+      template = 'js';
+    } else if (value === '--typescript' || value === '--ts') {
+      template = 'ts';
+    } else if (value === '--full-stack') {
+      fullStack = true;
+    } else if (value.startsWith('-')) {
+      throw new CliError(`Unknown option: ${value}.`, { code: 'INVALID_OPTION', hint: 'Run "onekit help" to see available options.' });
+    } else {
+      positional.push(value);
+    }
+  }
+  if (template !== undefined && template !== 'ts' && template !== 'js') {
+    throw optionError('--template', `Unknown template "${template}". Use ts or js.`);
+  }
+  if (positional.length > 1) {
+    throw new CliError(`Unexpected argument: ${positional[1]}.`, { code: 'INVALID_OPTION', hint: 'Usage: onekit create <name> [--template ts|js]' });
+  }
+  return { appName: positional[0], template: template ?? 'ts', fullStack };
 }
 
 function readOption(values, name) {
@@ -22,18 +48,27 @@ function readOption(values, name) {
   }
   const prefix = `${name}=`;
   const inline = values.find(value => value.startsWith(prefix));
-  return inline ? inline.slice(prefix.length) : undefined;
+  if (inline !== undefined) {
+    const value = inline.slice(prefix.length);
+    // An empty inline value (e.g. --out-dir=$UNSET) must never silently
+    // resolve to the project root and overwrite project files.
+    if (!value) throw optionError(name, `Use ${name} <value> or ${name}=<value> with a non-empty value.`);
+    return value;
+  }
+  return undefined;
 }
 
 function parseRunnerArgs(values) {
   const separatorIndex = values.indexOf('--');
   const control = separatorIndex >= 0 ? values.slice(0, separatorIndex) : values;
   const forwarded = separatorIndex >= 0 ? values.slice(separatorIndex + 1) : [];
-  return { cwd: readOption(control, '--cwd'), forwarded };
+  return { cwd: readOption(control, '--cwd'), control, forwarded };
 }
 
 function parseOutputDir(values) {
-  return readOption(values, '--out-dir') ?? 'dist';
+  const separatorIndex = values.indexOf('--');
+  const control = separatorIndex >= 0 ? values.slice(0, separatorIndex) : values;
+  return readOption(control, '--out-dir') ?? 'dist';
 }
 
 function printHelp() {
@@ -62,8 +97,8 @@ try {
     const output = parseOutputDir(args);
     await build({ output, minify: !args.includes('--no-minify') });
   } else if (command === 'dev' || command === 'preview' || command === 'test') {
-    const { cwd, forwarded } = parseRunnerArgs(args);
-    const output = parseOutputDir(args);
+    const { cwd, control, forwarded } = parseRunnerArgs(args);
+    const output = parseOutputDir(control);
     const runner = await import('../lib/cli/run.js');
     const exitCode = command === 'dev'
       ? await runner.runDev(forwarded, { cwd })
