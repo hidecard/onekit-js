@@ -114,8 +114,16 @@ export function createEdgeRequestContext(
     executionContext: context.executionContext,
     waitUntil(promise) {
       const safePromise = Promise.resolve(promise);
-      if (context.executionContext?.waitUntil) context.executionContext.waitUntil(safePromise);
-      else void safePromise.catch(() => undefined);
+      // Observe rejections ourselves so a background task can never become
+      // an unhandled rejection if the platform hook ignores the promise;
+      // the platform still receives the original promise and its outcome.
+      void safePromise.catch(() => undefined);
+      try {
+        context.executionContext?.waitUntil?.(safePromise);
+      } catch {
+        // A platform hook rejecting registration must not break the
+        // request path that scheduled non-critical background work.
+      }
     },
   };
 }

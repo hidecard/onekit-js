@@ -262,7 +262,14 @@ export class ISRRenderer {
       this.emit({ type: 'revalidation-failure', path, error });
       throw error;
     } finally {
-      await lease?.release();
+      try {
+        await lease?.release();
+      } catch {
+        // A release outage must neither fail a regeneration that already
+        // stored its page nor mask the render error above. The lease is
+        // adapter-owned and expires on its own (e.g. Redis PX / KV
+        // expireIn), which is the documented backstop.
+      }
     }
   }
 
@@ -310,7 +317,13 @@ export class ISRRenderer {
     }
     const revalidation = this.regenerate(normalized);
     void revalidation.catch(() => undefined);
-    this.options.scheduleRevalidation?.(revalidation, normalized);
+    try {
+      this.options.scheduleRevalidation?.(revalidation, normalized);
+    } catch {
+      // Scheduling (e.g. platform waitUntil registration) must never break
+      // serving the stale page; the refresh still runs and is returned
+      // to the caller as `revalidation`.
+    }
     this.emit({ type: 'stale', path: normalized, tags: cached.tags });
     return { ...cached, status: 'stale', revalidation };
   }
