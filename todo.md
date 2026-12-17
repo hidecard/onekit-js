@@ -452,8 +452,8 @@
   - [x] 2026-12-17: tests/phase3-{dom,router-api,ssr}-production.test.ts add 77 tests; full suite 55 suites/457 tests pass.
 - [x] Update API/adoption/production documentation and the parity checklist.
   - [x] 2026-12-17: docs/REACT_NEXT_EXPRESS_PARITY.md restructured (capabilities/partial/gaps/roadmap), API_REFERENCE regenerated (761 exports), PERFORMANCE_BENCHMARKS updated.
-- [ ] Run the full release matrix and commit/push the next update to `main` (V3 merged; main is default).
-  - [ ] 2026-12-17: local matrix green (tests/type-check/build/verify scripts; see CHANGELOG) and publish dry-run recorded in `docs/PUBLISH_DRY_RUN.md`; stays open until the batch is pushed via Browser and CI (incl. phase3 spec in 4 browsers) is green. ဆုံးဖြတ်ရန်: မလိုသေး — push + CI စိမ်းရင် ပိတ်မယ်။
+- [x] Run the full release matrix and commit/push the next update to `main` (V3 merged; main is default).
+  - [x] 2026-12-17: pushed via Browser to main; CI #271 (head `207c0c8`, `08f0ee3` content) SUCCESS with no annotations and CI #282 (head `245e95d`, `520147f` content) SUCCESS — Validate Node 18/20/22, browser smoke chromium/firefox/webkit/edge, verify packed package, benchmark. Publish dry-run in `docs/PUBLISH_DRY_RUN.md` (publish itself still needs Smith approval).
 
 ## V3 Security Audit
 
@@ -621,8 +621,8 @@
 - [x] Add the opt-in `"use client"`/`"use server"` static-import boundary validator with client-to-server rejection tests.
 - [x] Add navigation-scoped `AbortSignal` propagation and silent superseded-loader cancellation.
 - [x] Validate the continuation working tree with **36 Jest suites / 211 tests**, strict TypeScript, docs build, production build, declaration/package/API/HMR checks, dependency audit, and Chromium browser coverage.
-- [ ] Run the complete Firefox/WebKit/Microsoft Edge matrix on CI runners with those browser executables installed before the next release.
-  - [ ] Evidence in `docs/BROWSER_MATRIX_EVIDENCE.md`: CI #239/#248 all-4-browser green incl. msedge; stays open until CI on ≥08f0ee3 runs phase3 spec in all 4 browsers with clean annotations. ဆုံးဖြတ်ရန်: မလို — CI စိမ်းရင် ပိတ်မယ်။
+- [x] Run the complete Firefox/WebKit/Microsoft Edge matrix on CI runners with those browser executables installed before the next release.
+  - [x] 2026-12-17: CI #271 (>=`08f0ee3` content) SUCCESS, annotations none; CI #282 SUCCESS with chromium/firefox/webkit/edge smoke jobs green (phase3 spec listed in all 4 projects, no continue-on-error on the test step). Evidence in `docs/BROWSER_MATRIX_EVIDENCE.md`.
 - [ ] Decide whether store persistence and SSR request isolation belong in the next public contract before implementation.
 - [ ] Continue SSR streamed-route integration, browser performance trend storage, cross-browser heap collection, and framework adapter/deployment examples.
   - [ ] 2026-12-17: adapter/deployment example done (production-adapters); streamed-route integration is RFC-dependent, durable trend storage + cross-browser heap remain design/blocked. ဆုံးဖြတ်ရန်: RFC A/B/C ရွေးပြီးမှ streamed-route ဆက်မယ်။
@@ -635,8 +635,8 @@
 - [x] Strengthen the opt-in Server/Client boundary validator with `server-only`/`client-only` markers and transitive static import checks while preserving server-to-client composition.
 - [x] Fix the GitHub Actions browser matrix to target the configured `edge` Playwright project, install the `msedge` channel, and record per-browser cache-backed performance history.
 - [x] Update README, V3 usage, API stability, production readiness, parity, roadmap, changelog, and dedicated SSR route-data documentation.
-- [ ] Execute the full Firefox/WebKit/Edge matrix on CI and verify the Edge channel installation on the hosted runner.
-  - [ ] Same evidence/closure bar as above (`docs/BROWSER_MATRIX_EVIDENCE.md`); Edge channel install already proven in CI #248, phase3-in-4-browsers proof pending. ဆုံးဖြတ်ရန်: မလို — CI စိမ်းရင် ပိတ်မယ်။
+- [x] Execute the full Firefox/WebKit/Edge matrix on CI and verify the Edge channel installation on the hosted runner.
+  - [x] 2026-12-17: Edge (`msedge` channel) smoke job green in CI #248/#282; phase3-in-4-browsers proven by CI #271/#282. Evidence in `docs/BROWSER_MATRIX_EVIDENCE.md`.
 - [ ] Integrate route-data transport with official streaming/deployment adapters and decide replay/key-rotation policy.
 - [ ] Add generated fully typed route declarations, runtime layout/middleware composition, prerendering, RSC/Flight, Server Functions, and cross-browser heap collection only as separate reviewed milestones.
 - [x] Add a declaration-only `virtual:onekit/routes.d.ts` module with literal `FileRoutePath` and `FileRouteParams<Path>` types, plus configurable `typesVirtualModuleId`.
