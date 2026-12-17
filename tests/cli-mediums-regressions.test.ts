@@ -212,6 +212,10 @@ describe('CLI mediums (PRODUCTION_AUDIT item 4)', () => {
       await mkdir(path.join(root, 'src'), { recursive: true });
       await mkdir(path.join(root, 'dist', 'types'), { recursive: true });
       await copyFile(path.resolve('scripts/build-library.mjs'), path.join(root, 'scripts', 'build-library.mjs'));
+      // Mirror the real repo's "type": "module": without it Node 18 treats
+      // the ESM rollup.config.js as CommonJS and dies on `export`
+      // (Node 20.19+/22 mask this via ESM syntax detection).
+      await writeFile(path.join(root, 'package.json'), JSON.stringify({ type: 'module' }));
       await writeFile(path.join(root, 'src', 'index.js'), 'export const value = 1;\n');
       await writeFile(path.join(root, 'rollup.config.js'), [
         'export default {',
