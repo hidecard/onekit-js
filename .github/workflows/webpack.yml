@@ -25,10 +25,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
@@ -73,10 +73,10 @@ jobs:
         browser: [chromium, firefox, webkit, edge]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Use Node.js 22.x
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.x
           cache: npm
@@ -91,10 +91,10 @@ jobs:
       # compare percentiles with previous releases; the record script excludes
       # branch/PR records from release comparisons.
       - name: Restore browser performance history
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: benchmark-results/browser-history
-          key: onekit-browser-history-${{ matrix.browser }}-${{ github.run_id }}
+          key: onekit-browser-history-${{ matrix.browser }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             onekit-browser-history-${{ matrix.browser }}-
       - name: Run real-browser smoke tests and enforce performance budgets
@@ -102,18 +102,29 @@ jobs:
       - name: Record browser performance history
         if: always()
         continue-on-error: true
-        run: node scripts/record-browser-history.mjs --browser ${{ matrix.browser }}
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node scripts/record-browser-history.mjs --browser ${{ matrix.browser }}
+      # Only save when a history directory actually exists (recorded above or
+      # restored): cache/save on a missing path fails with a path-validation
+      # ::error annotation even under continue-on-error.
       - name: Save browser performance history
-        if: always()
+        if: always() && hashFiles('benchmark-results/browser-history/**') != ''
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: benchmark-results/browser-history
-          key: onekit-browser-history-${{ matrix.browser }}-${{ github.run_id }}
+          key: onekit-browser-history-${{ matrix.browser }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: onekit-v3-playwright-${{ matrix.browser }}
           path: |
@@ -129,10 +140,10 @@ jobs:
     needs: validate
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Use Node.js 22.x
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.x
           cache: npm
@@ -158,10 +169,10 @@ jobs:
     needs: package
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Use Node.js 22.x
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.x
           cache: npm
@@ -176,7 +187,7 @@ jobs:
         run: ONEKIT_MEMORY_OBJECTS=10000 npm run benchmark:memory
 
       - name: Upload benchmark report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: onekit-v3-benchmark
           path: |
@@ -191,10 +202,10 @@ jobs:
     needs: package
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Use Node.js 22.x
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.x
           cache: npm
@@ -209,7 +220,7 @@ jobs:
         run: npm pack --pack-destination ./release
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: onekit-v3-release
           path: release/*.tgz
