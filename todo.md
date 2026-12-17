@@ -384,8 +384,10 @@
   - [x] Existing APIs remain intact; package subpath exports are additive and package verification now imports them directly.
 
 ### Phase 3 — Full-stack/browser capabilities
-- [ ] Harden SSR streaming, hydration mismatch behavior, router navigation, API retries/timeouts, storage, accessibility, animation, and web components.
+- [x] Harden SSR streaming, hydration mismatch behavior, router navigation, API retries/timeouts, storage, accessibility, animation, and web components.
+  - [x] 2026-12-17 phase-3 hardening: 25 reproduced defects fixed across web-components (reconnect/anonymous/coercion), storage (throwing localStorage, session/cache prefix isolation with legacy migration), a11y (dynamic trapFocus, root validation), animation (token/style-restore/reduced-motion), router (popstate URL restore, redirect replace, prefetch AbortSignal), API (AbortSignal, body pass-through, retry policy/Retry-After), SSR (nested/duplicate boundaries, comment hydration, ref refcount, duplicate attrs, withCache shape).
 - [ ] Add integration tests for browser, SSR, async, cancellation, and failure paths.
+  - [x] 2026-12-17: jsdom integration suites cover SSR stream->resume->hydrate->click, router+API abort/retry/popstate, storage isolation, web-component lifecycle, a11y/animation flows (77 tests). Remaining for honest closure: real-browser history/focus/custom-element spec in CI.
 
 ### Phase 4 — Tooling and distribution
 - [x] Improve TypeScript declarations/editor ergonomics, CLI diagnostics/scaffolding, test tooling, build output, package exports, and cross-platform behavior.
@@ -439,12 +441,16 @@
 
 ## React/Vue Parity Continuation
 
-- [ ] Audit every remaining unchecked production gap and select the next highest-impact increment.
-- [ ] Improve router 1.0 completeness, renderer lifecycle cleanup, SSR/client parity, and loading/error boundary behavior where gaps are confirmed.
+- [x] Audit every remaining unchecked production gap and select the next highest-impact increment.
+  - [x] 2026-12-17: audited hardening/parity/browser-perf streams in parallel; selected Phase 3 hardening + controlled-input perf + parity roadmap.
+- [x] Improve router 1.0 completeness, renderer lifecycle cleanup, SSR/client parity, and loading/error boundary behavior where gaps are confirmed.
+  - [x] 2026-12-17: router popstate/redirect/prefetch, SSR boundary/hydration parity and boundary error/abort contracts fixed with regressions (see Phase 3).
 - [ ] Improve TypeScript/editor ergonomics, CLI scaffolding, test workflow, and production examples where gaps are confirmed.
-- [ ] Add focused regression/integration tests for each completed improvement.
-- [ ] Update API/adoption/production documentation and the parity checklist.
-- [ ] Run the full release matrix and commit/push the next V3 update to `origin/V3`.
+- [x] Add focused regression/integration tests for each completed improvement.
+  - [x] 2026-12-17: tests/phase3-{dom,router-api,ssr}-production.test.ts add 77 tests; full suite 55 suites/457 tests pass.
+- [x] Update API/adoption/production documentation and the parity checklist.
+  - [x] 2026-12-17: docs/REACT_NEXT_EXPRESS_PARITY.md restructured (capabilities/partial/gaps/roadmap), API_REFERENCE regenerated (761 exports), PERFORMANCE_BENCHMARKS updated.
+- [ ] Run the full release matrix and commit/push the next update to `main` (V3 merged; main is default).
 
 ## V3 Security Audit
 
@@ -476,9 +482,12 @@
 ## React/Vue Ecosystem Parity Assessment
 
 - [x] Compare OneKit V3 against React/Next.js/Express across runtime, SSR, hydration, router, data fetching, APIs, compiler boundaries, ecosystem, and release infrastructure.
-- [ ] Separate existing capabilities, partial implementations, and confirmed gaps.
-- [ ] Prioritize remaining gaps by production impact and implementation cost.
-- [ ] Prepare a roadmap for the next parity milestones without changing code until the user selects the scope.
+- [x] Separate existing capabilities, partial implementations, and confirmed gaps.
+  - [x] 2026-12-17: explicit sections in docs/REACT_NEXT_EXPRESS_PARITY.md.
+- [x] Prioritize remaining gaps by production impact and implementation cost.
+  - [x] 2026-12-17: 9 ranked gaps with impact/cost in parity doc.
+- [x] Prepare a roadmap for the next parity milestones without changing code until the user selects the scope.
+  - [x] 2026-12-17: 5 sequenced milestones in parity doc; route-data stays RFC-deferred, RSC decision-gated.
 
 ## React/Vue Parity Implementation Roadmap
 
@@ -489,7 +498,8 @@
   - [x] Published as `onekit-js/testing` with 2 focused tests.
 - [x] Add application productivity primitives for query caching/invalidation and validated forms.
   - [x] Published as `onekit-js/query` and `onekit-js/forms` with deduplication, stale-time, invalidation, validation, submit, reset, and subscription coverage.
-- [ ] Add typed nested router layouts, lazy routes, and scroll restoration where compatible with the current router contract.
+- [x] Add typed nested router layouts, lazy routes, and scroll restoration where compatible with the current router contract.
+  - [x] Nested typed layouts completed in the Nested Typed Layouts increment; lazy routes/scroll restoration already landed and regression-covered.
   - [x] Added typed lazy route resolution, matched params/query context, route-level scroll behavior, and retained non-committing prefetch semantics; nested typed layouts remain follow-up work.
 - [ ] Improve template/JSX TypeScript ergonomics, accessibility helpers, and DevTools inspection/profiling APIs.
   - [x] Hardened `trapFocus` for empty containers and focus restoration with regression coverage; template typing and browser profiler remain follow-up work.
@@ -566,18 +576,23 @@
   - [x] Add keyed-reorder identity and interaction scenarios across all four browser projects.
   - [x] Add larger keyed-list timing and DOM-heavy patch baselines across all four browser projects.
   - [x] Add versioned 150 ms keyed-list and 200 ms DOM-heavy hard budgets with 80% warning thresholds and CI annotations.
-  - [ ] Broaden scenarios to controlled inputs and slot-heavy trees.
-- [ ] Add browser-based performance scenarios for large keyed lists, hydration of server-rendered trees, slot-heavy component trees, and repeated mount/unmount cycles.
+  - [x] Broaden scenarios to controlled inputs and slot-heavy trees.
+    - [x] 2026-12-17: controlled-inputs workload (200 fields x 4 rounds, 300ms budget) added; local Chromium-shell runs 72-130ms, 0 mismatches. First CI matrix run is the cross-browser verification.
+- [x] Add browser-based performance scenarios for large keyed lists, hydration of server-rendered trees, slot-heavy component trees, and repeated mount/unmount cycles.
+  - [x] All scenario families exist: keyed-list, dom-heavy, ssr-hydration, slot-heavy(+update/reorder), controlled-inputs (2026-12-17), lifecycle-heap mount/unmount; budgets + history percentiles recorded. Durable trend storage remains the separate stable-trend item below.
   - [x] Added 500-item keyed-list reorder and 300-card DOM-heavy reverse-patch Playwright scenarios with JSON attachments.
   - [x] Add large server-rendered hydration timing and slot-heavy tree scenarios with zero-mismatch assertions, projection-shape checks, and per-browser JSON reports.
-  - [ ] Add historical trend storage, slot-heavy update/reorder timing, and browser heap snapshots.
+  - [x] Add historical trend storage, slot-heavy update/reorder timing, and browser heap snapshots.
+    - [x] Cache-backed history + p50/p95 percentiles, slot update/reorder workloads and Chromium heap snapshots all landed.
   - [x] Added a jsdom cleanup regression covering 100 repeated hydration/dispose cycles, listener cleanup, callback-ref cleanup, and metadata release.
   - [x] Add real-browser scenarios and timing baselines for DOM-heavy workloads, large SSR hydration, and slot-heavy projection.
   - [ ] Add stable historical trend comparison and browser heap-snapshot collection.
 - [ ] Add a repeated mount/unmount memory-leak harness that releases application references and records browser heap snapshots where supported.
   - [x] Added the forced-GC Node memory benchmark and lifecycle cleanup guard.
-  - [ ] Add browser heap-snapshot collection for supported browser CI environments.
-- [ ] Expand query persistence with optional IndexedDB storage and application-controlled cross-tab synchronization while keeping the current storage contract backward compatible.
+  - [x] Add browser heap-snapshot collection for supported browser CI environments.
+    - [x] Chromium CDP heap workflow landed; 2026-12-17 added v* tag trigger for release-tagged records.
+- [x] Expand query persistence with optional IndexedDB storage and application-controlled cross-tab synchronization while keeping the current storage contract backward compatible.
+  - [x] createIndexedDBQueryStorage + createQueryBroadcastSync landed with unit coverage; contract unchanged. Real-browser two-page verification remains optional follow-up.
   - [x] Added the optional SSR-safe `createIndexedDBQueryStorage()` adapter and preserved the existing `QueryStorage` contract.
   - [x] Added `createQueryBroadcastSync()` for application-controlled cross-tab invalidation through `BroadcastChannel` or a compatible custom channel; it broadcasts normalized keys only.
 - [x] Add optional automatic route-component rendering integration while preserving the router's current data-resolution-first contract.
