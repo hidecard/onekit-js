@@ -1422,6 +1422,55 @@ function flushJobs() {
     if (firstError !== undefined)
         throw firstError;
 }
+const pendingEffects = new Map();
+const computedCheckers = new WeakMap();
+let triggerDepth = 0;
+let flushingPending = false;
+function flushPendingEffects() {
+    if (flushingPending)
+        return;
+    flushingPending = true;
+    let firstError;
+    try {
+        while (pendingEffects.size > 0) {
+            const entries = Array.from(pendingEffects.entries());
+            pendingEffects.clear();
+            for (const [effectFn, pending] of entries) {
+                if (effectFn.stopped)
+                    continue;
+                if (!pending.direct && pending.computeds.size > 0) {
+                    let changed = false;
+                    for (const checkChanged of pending.computeds) {
+                        if (checkChanged())
+                            changed = true;
+                    }
+                    if (!changed)
+                        continue;
+                }
+                try {
+                    if (effectFn.options?.scheduler) {
+                        effectFn.options.scheduler(effectFn);
+                    }
+                    else if (batchDepth > 0) {
+                        queueJob(effectFn);
+                    }
+                    else {
+                        effectFn();
+                    }
+                }
+                catch (error) {
+                    if (firstError === undefined)
+                        firstError = error;
+                }
+            }
+        }
+    }
+    finally {
+        flushingPending = false;
+    }
+    if (firstError !== undefined)
+        throw firstError;
+}
 function runCleanups(effectFn) {
     const callbacks = effectFn.cleanups.splice(0);
     callbacks.forEach(callback => {
@@ -1490,21 +1539,37 @@ function trigger(target, key, oldValue, newValue) {
     }
     if (effectsToRun.size === 0)
         return;
-    effectsToRun.forEach(effect => {
-        if (effect.stopped)
-            return;
-        if (effect.options?.scheduler) {
-            effect.options.scheduler(effect);
-        }
-        else {
-            if (batchDepth > 0) {
-                queueJob(effect);
+    const checker = key === 'value' ? computedCheckers.get(target) : undefined;
+    triggerDepth += 1;
+    try {
+        effectsToRun.forEach(effect => {
+            if (effect.stopped)
+                return;
+            if (effectStack.includes(effect)) {
+                // Self-trigger: rerun after the current run instead of dropping it.
+                effect.rerunRequested = true;
+                return;
             }
-            else {
-                effect();
+            if (effect.isComputed && effect.options?.scheduler) {
+                effect.options.scheduler(effect);
+                return;
             }
-        }
-    });
+            let pending = pendingEffects.get(effect);
+            if (!pending) {
+                pending = { direct: false, computeds: new Set() };
+                pendingEffects.set(effect, pending);
+            }
+            if (checker)
+                pending.computeds.add(checker);
+            else
+                pending.direct = true;
+        });
+    }
+    finally {
+        triggerDepth -= 1;
+        if (triggerDepth === 0)
+            flushPendingEffects();
+    }
 }
 function isPlainObjectOrArray(value) {
     if (Array.isArray(value))
@@ -1524,6 +1589,13 @@ function reactive(obj) {
         get(target, key, receiver) {
             const result = Reflect.get(target, key, receiver);
             track(target, key);
+            if (Array.isArray(target) &&
+                typeof result === 'function' &&
+                ['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin'].includes(key)) {
+                // Mutators perform many internal writes; batch them so effects only
+                // observe the final state, never intermediate sort/splice states.
+                return (...args) => batch(() => result.apply(receiver, args));
+            }
             if (typeof result === 'object' && result !== null) {
                 return reactive(result);
             }
@@ -1578,54 +1650,88 @@ function reactive(obj) {
 }
 function computed(getter) {
     let value;
+    let hasValue = false;
     let dirty = true;
+    const recompute = () => {
+        const previous = value;
+        effectFn();
+        dirty = false;
+        const changed = !hasValue || !Object.is(previous, value);
+        hasValue = true;
+        return changed;
+    };
     const effectFn = effect(() => {
         value = getter();
     }, {
         lazy: true,
         scheduler: () => {
-            dirty = true;
-            trigger(computedRef, 'value');
+            if (!dirty) {
+                dirty = true;
+                trigger(computedRef, 'value');
+            }
         }
     });
+    effectFn.isComputed = true;
     const computedRef = {
         get value() {
-            if (dirty) {
-                effectFn();
-                dirty = false;
-            }
+            if (dirty)
+                recompute();
             track(computedRef, 'value');
             return value;
         },
         __isComputed: true
     };
+    computedCheckers.set(computedRef, () => (dirty ? recompute() : false));
     return computedRef;
 }
 function effect(fn, options = {}) {
     const effectFn = (() => {
-        if (effectFn.stopped || effectStack.includes(effectFn)) {
-            return; // Prevent infinite recursion
+        if (effectFn.stopped)
+            return;
+        if (effectStack.includes(effectFn)) {
+            effectFn.rerunRequested = true;
+            return;
         }
-        emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'run' });
-        runCleanups(effectFn);
-        cleanup$1(effectFn);
-        try {
-            effectStack.push(effectFn);
-            activeEffect = effectFn;
-            const registerCleanup = callback => {
-                if (!effectFn.stopped)
-                    effectFn.cleanups.push(callback);
-            };
-            return fn(registerCleanup);
-        }
-        finally {
-            effectStack.pop();
-            activeEffect = effectStack[effectStack.length - 1] || null;
-        }
+        let iterations = 0;
+        let result;
+        do {
+            effectFn.rerunRequested = false;
+            // Nested effects from the previous run are owned by this effect:
+            // stop them before rerunning so they cannot leak across reruns.
+            if (effectFn.children) {
+                Array.from(effectFn.children).forEach(child => stop(child));
+                effectFn.children.clear();
+            }
+            emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'run' });
+            runCleanups(effectFn);
+            cleanup$1(effectFn);
+            try {
+                effectStack.push(effectFn);
+                activeEffect = effectFn;
+                const registerCleanup = callback => {
+                    if (!effectFn.stopped)
+                        effectFn.cleanups.push(callback);
+                };
+                result = fn(registerCleanup);
+            }
+            finally {
+                effectStack.pop();
+                activeEffect = effectStack[effectStack.length - 1] || null;
+            }
+            iterations += 1;
+            if (effectFn.rerunRequested && iterations >= 100) {
+                throw new Error('[OneKit] Maximum recursive effect updates exceeded (100); an effect is triggering itself unconditionally');
+            }
+        } while (effectFn.rerunRequested && !effectFn.stopped);
+        return result;
     });
     effectFn.deps = [];
     effectFn.cleanups = [];
+    effectFn.children = new Set();
     effectFn.options = options;
+    if (activeEffect && activeEffect !== effectFn) {
+        activeEffect.children?.add(effectFn);
+    }
     const effectId = getDevToolsEffectId(effectFn);
     const ownerScope = getCurrentScope();
     registerDevToolsResource({
@@ -1659,6 +1765,10 @@ function effect(fn, options = {}) {
 }
 function stop(runner) {
     const effectFn = runner;
+    if (effectFn.children) {
+        Array.from(effectFn.children).forEach(child => stop(child));
+        effectFn.children.clear();
+    }
     effectFn.stopped = true;
     runCleanups(effectFn);
     emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'stop' });
@@ -2072,11 +2182,55 @@ function assignExpression(expression, context, value) {
     target[path[path.length - 1]] = value;
     return true;
 }
-// Compile template with directives
-function compileTemplate(template, context) {
+// Compile template with directives. When `adoptRoot` is given (hydration),
+// directive/interpolation bindings attach to the existing server-rendered
+// nodes paired by position instead of the freshly parsed template nodes, and
+// interpolation does not rewrite server text until the value actually
+// changes. Returns null when the server structure cannot be paired.
+function compileTemplate(template, context, adoptRoot, options = {}) {
     // Create a temporary container
     const container = document.createElement('div');
     container.innerHTML = sanitizeHTML(template);
+    const templateRoot = container.firstElementChild;
+    let adoptPairs = null;
+    if (adoptRoot) {
+        if (!templateRoot || templateRoot.tagName !== adoptRoot.tagName)
+            return null;
+        adoptPairs = new Map();
+        const pair = (templateNode, adoptNode) => {
+            if (templateNode.nodeType !== adoptNode.nodeType)
+                return false;
+            if (templateNode.nodeType === Node.ELEMENT_NODE &&
+                templateNode.tagName !== adoptNode.tagName)
+                return false;
+            if (templateNode.childNodes.length !== adoptNode.childNodes.length)
+                return false;
+            adoptPairs.set(templateNode, adoptNode);
+            if (templateNode.nodeType === Node.ELEMENT_NODE) {
+                const templateEl = templateNode;
+                const adoptEl = adoptNode;
+                Array.from(templateEl.attributes).forEach((attr) => {
+                    if (!attr.name.startsWith('ok-'))
+                        adoptEl.setAttribute(attr.name, attr.value);
+                });
+                Array.from(adoptEl.attributes).forEach((attr) => {
+                    if (attr.name.startsWith('ok-'))
+                        adoptEl.removeAttribute(attr.name);
+                    else if (!options.preserveServerText && !templateEl.hasAttribute(attr.name)) {
+                        adoptEl.removeAttribute(attr.name);
+                    }
+                });
+            }
+            for (let i = 0; i < templateNode.childNodes.length; i += 1) {
+                if (!pair(templateNode.childNodes[i], adoptNode.childNodes[i]))
+                    return false;
+            }
+            return true;
+        };
+        if (!pair(templateRoot, adoptRoot))
+            return null;
+    }
+    const resolveNode = (node) => adoptPairs?.get(node) ?? node;
     // Process all elements for directives
     const elements = container.querySelectorAll('*');
     const directiveBindings = [];
@@ -2107,7 +2261,7 @@ function compileTemplate(template, context) {
             return;
         }
         const directiveCtx = {
-            element: binding.element,
+            element: resolveNode(binding.element),
             expression: binding.expression,
             modifiers: binding.modifiers,
             rootContext: context
@@ -2119,20 +2273,23 @@ function compileTemplate(template, context) {
             directiveCtx.value = binding.directive === 'on' ? undefined : getter();
             handler.bind(directiveCtx);
         }
+        let effectFn;
         if (handler.update) {
             // Create effect for reactive updates
-            const effectFn = effect(() => {
+            effectFn = effect(() => {
                 const newValue = getter();
                 directiveCtx.oldValue = directiveCtx.value;
                 directiveCtx.value = newValue;
                 handler.update(directiveCtx);
             });
-            binding.cleanup = () => {
-                stop(effectFn);
-                handler.unbind?.(directiveCtx);
-            };
-            binding.element.__onekitTemplateCleanup = binding.cleanup;
         }
+        binding.cleanup = () => {
+            if (effectFn)
+                stop(effectFn);
+            handler.unbind?.(directiveCtx);
+        };
+        directiveCtx.element.__onekitTemplateCleanup = binding.cleanup;
+        onScopeDispose(binding.cleanup);
     });
     // Compile text interpolations into fine-grained text-node effects.
     // Each effect updates only its own text node instead of replacing the root DOM.
@@ -2147,15 +2304,25 @@ function compileTemplate(template, context) {
         const source = textNode.nodeValue ?? '';
         if (!/\{\{[^}]+\}\}/.test(source))
             return;
+        const target = resolveNode(textNode);
+        let firstRun = true;
         effect(() => {
             const rendered = source.replace(/\{\{([^}]+)\}\}/g, (_match, expression) => {
                 const value = evaluateExpression(String(expression).trim(), context);
                 return value === undefined || value === null ? '' : String(value);
             });
-            textNode.nodeValue = rendered;
+            // Hydration: preserve server text until the value actually changes.
+            if (firstRun && adoptPairs && options.preserveServerText) {
+                firstRun = false;
+                return;
+            }
+            firstRun = false;
+            target.nodeValue = rendered;
         });
     });
     // Return the first child (the actual template content)
+    if (adoptRoot)
+        return adoptRoot;
     return container.firstElementChild || container;
 }
 // Built-in directives
@@ -2822,10 +2989,37 @@ function cleanupVNode(vnode, domNode) {
 function patch$1(parent, newVNode, oldVNode) {
     patchNode(parent, parent.firstChild, newVNode, oldVNode);
 }
+/**
+ * Patch an existing root element in place (component update / hydration).
+ * Returns the resulting element, which differs from the input only when the
+ * tag or component identity changed.
+ */
+function patchElement(element, next, previous) {
+    const parent = element.parentNode ?? document.createDocumentFragment();
+    if (!element.parentNode)
+        parent.appendChild(element);
+    const result = patchNode(parent, element, next, previous);
+    return result && result.nodeType === Node.ELEMENT_NODE ? result : null;
+}
 
 // Component System Module
 const components = {};
 const componentInstances = new Map();
+const destroyedInstances = new WeakSet();
+const previousVNodes = new WeakMap();
+const internalHooks = new WeakMap();
+const legacyBindings = new WeakMap();
+function destroyNestedInstances(root, except) {
+    const nested = [];
+    root.querySelectorAll('*').forEach((el) => {
+        if (except && except.contains(el))
+            return;
+        const instance = componentInstances.get(el);
+        if (instance)
+            nested.push(instance);
+    });
+    nested.forEach((instance) => destroy(instance));
+}
 registerDevToolsInspector('components', () => Array.from(componentInstances.values()).map((instance) => ({
     id: instance.componentId,
     name: instance.name,
@@ -3007,6 +3201,7 @@ function create(name, props = {}, slots = {}) {
         listeners: [],
         update: function () { } // Placeholder, will be overridden
     };
+    definition.beforeCreate?.call(instance);
     // Composition-style setup returns the public state/method surface used by the template.
     if (definition.setup) {
         const setupState = setupComponent(instance, definition.setup);
@@ -3024,76 +3219,99 @@ function create(name, props = {}, slots = {}) {
     }
     // Unified update method for reactive updates
     instance.update = function () {
-        if (this.element) {
-            if (definition.beforeUpdate) {
-                definition.beforeUpdate.call(this);
+        if (destroyedInstances.has(this) || !this.element)
+            return;
+        definition.beforeUpdate?.call(this);
+        if (definition.template) {
+            // Adopt-compile onto the existing root so element identity (and keyed
+            // retention) survives, with fresh directive bindings.
+            const nextElement = renderTemplate(this.element);
+            swapRootElement(this, nextElement);
+        }
+        else if (definition.render) {
+            const rendered = definition.render.call(this);
+            if (typeof rendered === 'string') {
+                const html = sanitizeHTML(rendered);
+                const wrapper = document.createElement('div');
+                wrapper.innerHTML = html;
+                const nextElement = wrapper.firstElementChild;
+                if (nextElement)
+                    swapRootElement(this, nextElement);
+                previousVNodes.delete(this);
             }
-            let nextElement = null;
-            if (definition.template) {
-                nextElement = renderTemplate();
-            }
-            else if (definition.render) {
-                const rendered = definition.render.call(this);
-                if (typeof rendered === 'string') {
-                    const html = sanitizeHTML(rendered);
-                    const newElement = document.createElement('div');
-                    newElement.innerHTML = html;
-                    nextElement = newElement.firstElementChild;
+            else {
+                const previous = previousVNodes.get(this);
+                const patched = previous !== undefined
+                    ? patchElement(this.element, rendered, previous)
+                    : null;
+                if (patched) {
+                    if (patched !== this.element) {
+                        componentInstances.delete(this.element);
+                        componentInstances.set(patched, this);
+                        this.element = patched;
+                    }
                 }
                 else {
                     const renderedNode = render(rendered);
-                    nextElement = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode : null;
-                }
-            }
-            if (nextElement) {
-                const previousElement = this.element;
-                if (previousElement && previousElement.tagName === nextElement.tagName) {
-                    Array.from(previousElement.attributes).forEach(attribute => {
-                        if (!nextElement.hasAttribute(attribute.name))
-                            previousElement.removeAttribute(attribute.name);
-                    });
-                    Array.from(nextElement.attributes).forEach(attribute => {
-                        previousElement.setAttribute(attribute.name, attribute.value);
-                    });
-                    previousElement.replaceChildren(...Array.from(nextElement.childNodes));
-                }
-                else if (previousElement) {
-                    const parent = previousElement.parentNode;
-                    if (parent) {
-                        parent.replaceChild(nextElement, previousElement);
-                        componentInstances.delete(previousElement);
-                        componentInstances.set(nextElement, this);
-                        this.element = nextElement;
-                    }
-                    else {
-                        previousElement.replaceChildren(...Array.from(nextElement.childNodes));
+                    if (renderedNode.nodeType === Node.ELEMENT_NODE) {
+                        swapRootElement(this, renderedNode);
                     }
                 }
+                previousVNodes.set(this, rendered);
             }
-            // Legacy data-on-* method bindings remain supported for render() components.
-            if (!definition.template && definition.methods && this.element) {
-                Object.keys(definition.methods).forEach(method => {
-                    const events = this.element.querySelectorAll(`[data-on-${method}]`);
-                    events.forEach((el) => {
-                        el.addEventListener(method.split('on')[1], (e) => {
-                            e.preventDefault();
-                            const methodFn = this[method];
-                            if (typeof methodFn === 'function') {
-                                methodFn(e);
-                            }
-                        });
+        }
+        // Legacy data-on-* method bindings remain supported for render() components.
+        // Bind each element/method pair once; the handler reads the current method.
+        if (!definition.template && definition.methods && this.element) {
+            Object.keys(definition.methods).forEach(method => {
+                const event = method.split('on')[1];
+                if (!event)
+                    return;
+                const targets = [this.element, ...Array.from(this.element.querySelectorAll(`[data-on-${method}]`))]
+                    .filter((el) => el.hasAttribute(`data-on-${method}`));
+                targets.forEach((el) => {
+                    let bound = legacyBindings.get(el);
+                    if (!bound) {
+                        bound = new Set();
+                        legacyBindings.set(el, bound);
+                    }
+                    if (bound.has(method))
+                        return;
+                    bound.add(method);
+                    el.addEventListener(event, (e) => {
+                        e.preventDefault();
+                        const methodFn = this[method];
+                        if (typeof methodFn === 'function')
+                            methodFn(e);
                     });
                 });
-            }
-            emitDevToolsEvent({ type: 'component:lifecycle', componentId: this.componentId, name: this.name, phase: 'update' });
-            definition.updated?.call(this);
+            });
         }
+        emitDevToolsEvent({ type: 'component:lifecycle', componentId: this.componentId, name: this.name, phase: 'update' });
+        definition.updated?.call(this);
+        lifecycleHooks.get(this)?.onUpdated.forEach(hook => hook());
+    };
+    const swapRootElement = (instanceRef, nextElement) => {
+        const previousElement = instanceRef.element;
+        if (!previousElement || previousElement === nextElement) {
+            instanceRef.element = nextElement;
+            componentInstances.set(nextElement, instanceRef);
+            return;
+        }
+        // Nested instances in the discarded subtree must not leak.
+        destroyNestedInstances(previousElement, nextElement);
+        const parent = previousElement.parentNode;
+        if (parent)
+            parent.replaceChild(nextElement, previousElement);
+        componentInstances.delete(previousElement);
+        componentInstances.set(nextElement, instanceRef);
+        instanceRef.element = nextElement;
     };
     // Keep template effects/listeners in a replaceable child scope. Recompiling this
     // scope on update preserves ok-on/ok-model/ok-for behavior after root replacement.
     let templateScope = null;
     let templateContext = null;
-    const renderTemplate = () => {
+    const renderTemplate = (adoptRoot, preserveServerText = false) => {
         templateScope?.dispose();
         templateScope = effectScope(true);
         const context = templateContext ?? new Proxy({}, {
@@ -3126,7 +3344,19 @@ function create(name, props = {}, slots = {}) {
             },
         });
         templateContext = context;
-        return templateScope.run(() => compileTemplate(definition.template, context));
+        const compiled = templateScope.run(() => compileTemplate(definition.template, context, adoptRoot, { preserveServerText }));
+        if (compiled)
+            return compiled;
+        // Server structure could not be paired: compile fresh and morph the
+        // server root's children/attributes, preserving the root identity.
+        const fresh = templateScope.run(() => compileTemplate(definition.template, context));
+        if (adoptRoot) {
+            Array.from(fresh.attributes).forEach((attr) => adoptRoot.setAttribute(attr.name, attr.value));
+            destroyNestedInstances(adoptRoot, fresh);
+            adoptRoot.replaceChildren(...Array.from(fresh.childNodes));
+            return adoptRoot;
+        }
+        return fresh;
     };
     instance.scope.add(() => templateScope?.dispose());
     // Create element inside the component scope so template effects and directive
@@ -3139,45 +3369,79 @@ function create(name, props = {}, slots = {}) {
             return fallback;
         },
     });
-    instance.scope.run(() => {
-        const boundaryResult = renderBoundary.render(() => {
-            if (definition.template) {
-                instance.element = renderTemplate();
-            }
-            else if (definition.render) {
-                const rendered = definition.render.call(instance);
-                if (typeof rendered === 'string') {
-                    const html = sanitizeHTML(rendered);
-                    const tempDiv = document.createElement('div');
-                    tempDiv.innerHTML = html;
-                    instance.element = tempDiv.firstElementChild;
-                }
-                else {
-                    const renderedNode = render(rendered);
-                    instance.element = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode : null;
-                }
-            }
-            return instance.element ?? document.createElement('div');
-        });
-        // If render() threw, the boundary fallback is the element to mount;
-        // discarding it left an empty host with a null element.
-        if (!instance.element && boundaryResult instanceof Element) {
-            instance.element = boundaryResult;
-        }
-    });
-    // Add lifecycle hooks
-    definition.beforeCreate?.call(instance);
     definition.created?.call(instance);
+    if (typeof document !== 'undefined')
+        instance.scope.run(() => {
+            const boundaryResult = renderBoundary.render(() => {
+                if (definition.template) {
+                    instance.element = renderTemplate();
+                }
+                else if (definition.render) {
+                    const rendered = definition.render.call(instance);
+                    if (typeof rendered === 'string') {
+                        const html = sanitizeHTML(rendered);
+                        const tempDiv = document.createElement('div');
+                        tempDiv.innerHTML = html;
+                        instance.element = tempDiv.firstElementChild;
+                    }
+                    else {
+                        previousVNodes.set(instance, rendered);
+                        const renderedNode = render(rendered);
+                        instance.element = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode : null;
+                    }
+                }
+                return instance.element ?? document.createElement('div');
+            });
+            // If render() threw, the boundary fallback is the element to mount;
+            // discarding it left an empty host with a null element.
+            if (!instance.element && boundaryResult instanceof Element) {
+                instance.element = boundaryResult;
+            }
+        });
     emitDevToolsEvent({ type: 'component:lifecycle', componentId: instance.componentId, name: instance.name, phase: 'create' });
     // Store instance
     if (instance.element) {
         componentInstances.set(instance.element, instance);
     }
+    internalHooks.set(instance, {
+        adoptHydrated: (element) => {
+            if (definition.template) {
+                const adopted = renderTemplate(element, true);
+                if (adopted !== element)
+                    swapRootElement(instance, adopted);
+                instance.element = element;
+                componentInstances.set(element, instance);
+            }
+            else if (definition.render) {
+                const rendered = definition.render.call(instance);
+                if (typeof rendered === 'string') {
+                    const wrapper = document.createElement('div');
+                    wrapper.innerHTML = sanitizeHTML(rendered);
+                    const nextElement = wrapper.firstElementChild;
+                    if (nextElement) {
+                        Array.from(nextElement.attributes).forEach((attr) => element.setAttribute(attr.name, attr.value));
+                        destroyNestedInstances(element, nextElement);
+                        element.replaceChildren(...Array.from(nextElement.childNodes));
+                    }
+                    previousVNodes.delete(instance);
+                }
+                else {
+                    const previous = previousVNodes.get(instance);
+                    const patched = patchElement(element, rendered, previous);
+                    previousVNodes.set(instance, rendered);
+                    instance.element = patched ?? element;
+                    componentInstances.set(instance.element, instance);
+                }
+            }
+        },
+    });
     return instance;
 }
 function activate(component) {
-    if (component.mounted)
+    if (component.mounted || destroyedInstances.has(component))
         return;
+    const definitionForMount = components[component.name];
+    definitionForMount?.beforeMount?.call(component);
     component.mounted = true;
     emitDevToolsEvent({ type: 'component:lifecycle', componentId: component.componentId, name: component.name, phase: 'mount' });
     const definition = components[component.name];
@@ -3189,19 +3453,28 @@ function activate(component) {
 }
 /** Bind a newly-created instance to an existing server-rendered root without replacing it. */
 function bindHydratedComponent(component, element, slots = {}) {
-    if (component.element && component.element !== element)
+    if (component.element && component.element !== element) {
+        destroyNestedInstances(component.element, element);
         componentInstances.delete(component.element);
-    component.element = element;
+    }
     if (Object.keys(slots).length > 0)
         component.slots = normalizeSlots(component.props, slots);
+    component.element = element;
     componentInstances.set(element, component);
+    // Attach template/render bindings to the server DOM so the hydrated
+    // component is reactive immediately, without a manual update().
+    internalHooks.get(component)?.adoptHydrated(element);
+    if (component.element !== element && component.element) {
+        componentInstances.set(component.element, component);
+    }
     activate(component);
     return component;
 }
 /** Release a hydrated instance while preserving the DOM tree owned by the caller. */
 function unbindHydratedComponent(component) {
-    if (!component)
+    if (!component || destroyedInstances.has(component))
         return;
+    destroyedInstances.add(component);
     const element = component.element;
     const definition = components[component.name];
     definition?.beforeUnmount?.call(component);
@@ -3258,16 +3531,16 @@ function getInstance(element) {
     return componentInstances.get(element);
 }
 function destroy(component) {
-    if (!component || !component.element)
+    if (!component || destroyedInstances.has(component))
         return;
+    destroyedInstances.add(component);
     const definition = components[component.name];
+    if (component.element)
+        destroyNestedInstances(component.element);
     definition?.beforeUnmount?.call(component);
-    // Call composition API onDestroyed hooks
     const hooks = lifecycleHooks.get(component);
-    if (hooks?.onDestroyed) {
-        hooks.onDestroyed.forEach(hook => hook());
-    }
-    if (component.element.parentNode) {
+    hooks?.onDestroyed.forEach(hook => hook());
+    if (component.element?.parentNode) {
         component.element.parentNode.removeChild(component.element);
     }
     component.listeners.forEach((listener) => {
@@ -3276,13 +3549,70 @@ function destroy(component) {
             element.removeEventListener(event, handler);
         }
     });
-    componentInstances.delete(component.element);
+    if (component.element)
+        componentInstances.delete(component.element);
+    const wasMounted = component.mounted;
     component.mounted = false;
-    if (definition && definition.unmounted) {
-        definition.unmounted.call(component);
-    }
+    if (wasMounted)
+        definition?.unmounted?.call(component);
+    // Scope disposal must happen even when there is no element (SSR-created
+    // or already-detached instances), otherwise effects leak.
     component.scope.dispose();
+    component.element = null;
     emitDevToolsEvent({ type: 'component:lifecycle', componentId: component.componentId, name: component.name, phase: 'unmount' });
+}
+/**
+ * Render a stateful component on the server without a DOM. Returns the
+ * render() result, or interpolated template HTML with directive attributes
+ * stripped. The instance is disposed before returning.
+ */
+function renderStatefulComponentToString(name, props = {}) {
+    const definition = components[name];
+    if (!definition)
+        return null;
+    const instance = create(name, props);
+    if (!instance)
+        return null;
+    try {
+        if (definition.template) {
+            const context = new Proxy({}, {
+                get(_target, key) {
+                    if (key in instance.state)
+                        return instance.state[key];
+                    if (key in instance.props)
+                        return instance.props[key];
+                    if (key in instance && typeof key === 'string')
+                        return instance[key];
+                    if (key === '$slots')
+                        return instance.slots;
+                    return undefined;
+                },
+                has(_target, key) {
+                    return key in instance.state || key in instance.props || key in instance || key === '$slots';
+                },
+            });
+            const escape = (value) => value
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            const html = definition.template
+                .replace(/\s+ok-[a-zA-Z_][\w.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'))?/g, '')
+                .replace(/\{\{([^}]+)\}\}/g, (_match, expression) => {
+                const value = evaluateSafeExpression(String(expression).trim(), context);
+                return value === undefined || value === null ? '' : escape(String(value));
+            });
+            return { kind: 'html', html: sanitizeHTML(html) };
+        }
+        if (definition.render) {
+            const rendered = definition.render.call(instance);
+            return typeof rendered === 'string'
+                ? { kind: 'html', html: sanitizeHTML(rendered) }
+                : { kind: 'vnode', vnode: rendered };
+        }
+        return { kind: 'html', html: '' };
+    }
+    finally {
+        destroy(instance);
+    }
 }
 // Composition API lifecycle hooks
 function onMounted(callback) {
@@ -5756,10 +6086,18 @@ function renderToString(vnode, context = {}) {
         if (tag === 'fragment') {
             return children.map(renderVNode).join('');
         }
-        // Handle component rendering (simplified for SSR)
         if (typeof tag === 'function') {
-            // For functional components, call them to get vnode
+            const stateful = tag;
+            if (stateful.__onekitStateful && stateful.__onekitName) {
+                const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
+                if (!rendered)
+                    throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
+                return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode);
+            }
             const componentResult = tag(props);
+            if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
+                throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
+            }
             return renderVNode(componentResult);
         }
         if (!isSafeTagName(tag))
@@ -5822,10 +6160,18 @@ function renderVNode(node, context = createSSRContext()) {
     if (tag === 'fragment') {
         return children.map(child => renderVNode(child, context)).join('');
     }
-    // Handle component rendering (simplified for SSR)
     if (typeof tag === 'function') {
-        // For functional components, call them to get vnode
+        const stateful = tag;
+        if (stateful.__onekitStateful && stateful.__onekitName) {
+            const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
+            if (!rendered)
+                throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
+            return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode, context);
+        }
         const componentResult = tag(props);
+        if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
+            throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
+        }
         return renderVNode(componentResult, context);
     }
     if (!isSafeTagName(tag))
@@ -8477,5 +8823,5 @@ const jsxDEV = jsx;
 // Version info
 const VERSION = '3.2.0';
 
-export { API, DependencyInjector, EdgeRuntimeError, Fragment, HydrationMismatchError, ISRLockUnavailableError, ISRRenderer, ONEKIT_RSC_PROTOCOL_VERSION, OneKit, OneKitWebComponent, QueryClient, RouteDataTransportError, Router, ServerError, StreamingRenderer, VERSION, activate, addScript, addStorePlugin, addStyle, addToBody, addToHead, animations, announce, patch as apiPatch, applyHead, applyRouteDataPayload, assertClient, assertEdgeRuntime, assertServer, autorun, batch, bind, bindHydratedComponent, cache, cleanup, clearDevToolsDependencies, clientOnly, compileOkjs, compileTemplate, component, composeFileRouteInfrastructure, computed, create, createApi, createApp, createEdgeHandler, createEdgeRequestContext, createElement, createErrorBoundary, createErrorReport, createFileRouteAssociations, createFileRouteManifest, createFileRoutes, createForm, createHeadManager, createHmacSha256Signer, createISRRenderer, createIndexedDBQueryStorage, createLandmarks, createLoadingBoundary, createMemoryISRCache, createMemoryRateLimitStore, createMemoryServerDataCache, createMongoDBAdapter, createMySQLAdapter, createNodeHandler, createPostgreSQLAdapter, createQueryBroadcastSync, createQueryClient, createRSCClientReference, createRSCFlightRecord, createRSCFlightStream, createRedisRateLimitStore, createRouteDataPayload, createRouteManifest, createRouter, createRouterView, createSQLiteAdapter, createSSRContext, createSerializedISRCache, createServerApp, createServerData, createServerError, createSkipLink, createStorage, createStore, createStoreRegistry, createStreamingBoundary, debounce, decodeRSCFlight, deepClone, deepCloneSafe, defineComponent, defineController, defineHandler, defineLayoutRoute, defineMiddleware, defineModule, defineRoute, defineStore, del, derive, destroy, detectEdgeRuntime, devToolsSnapshot, di, disableScopeLeakWarnings, disposeDevToolsResource, effect, effectScope, emitDevToolsEvent, enableDevTools, enableScopeLeakWarnings, encodeRSCFlight, errorHandler, filePathToRoutePath, findFileRouteConflicts, fireEvent, flush, generateCSPHeader, generateId, get, getActiveScopeDiagnostics, getAllStores, getCurrentScope, getDependencyGraph, getDevToolsEffectId, getDevToolsScopeId, getDevToolsTargetId, getInstance, getResourceGraph, getRuntimeEnvironment, getSecurityConfig, h, hotUpdateComponent, hydrate, initTemplateEngine, isClient, isClientRuntime, isDevToolsEnabled, isSafeURL, isServer, isServerRuntime, jsonResponse, jsx$1 as jsx, jsxDEV$1 as jsxDEV, jsx as jsxRuntime, jsxDEV as jsxRuntimeDEV, jsxs, localStorage, makeFocusable, makeUnfocusable, manageTabOrder, measureDevTools, mount, nextTick, normalizeSlots, ok, okjs, onDestroyed, onDevToolsEvent, onMounted, onPropsChanged, onScopeDispose, onUpdated, parseOkjs, parseRouteDataPayload, patch$1 as patch, pluginManager, post, preloadModule, preloadScript, preloadStyle, prerenderRoutes, put, reactive, readStreamingPayloads, recordDevToolsDependency, recordDevToolsError, register, registerDevToolsInspector, registerDevToolsResource, registerDirective, registerDisposable, registerWebComponent, removeStore, render, renderHead, renderMeta$1 as renderMeta, renderOpenGraph, renderTest, renderTitle, renderToString, request, resolveRSCFlight, resolveSlot, resumeStreamingBoundary, resumeStreamingBoundaryChunk, routeHref, router, safeMethod, sanitizeHTML, sanitizeInput, sanitizeStyleValue, sanitizeURL, securityMiddleware, serverErrorResponse, serverMiddleware, serverOnly, sessionStorage, setAriaAttributes, setErrorReporter, setMeta, setupComponent, skipToContent, snapshot, state, stop, textResponse, throttle, trapFocus, unbindHydratedComponent, unmount, updateComponentProps, updateSecurityConfig, useStore, validateAccessibility, validateBody, validateJSON, validateSelector, validateStorageKey, patch$1 as vdomPatch, waitFor, watch, watchEffect, withCache, withScope };
+export { API, DependencyInjector, EdgeRuntimeError, Fragment, HydrationMismatchError, ISRLockUnavailableError, ISRRenderer, ONEKIT_RSC_PROTOCOL_VERSION, OneKit, OneKitWebComponent, QueryClient, RouteDataTransportError, Router, ServerError, StreamingRenderer, VERSION, activate, addScript, addStorePlugin, addStyle, addToBody, addToHead, animations, announce, patch as apiPatch, applyHead, applyRouteDataPayload, assertClient, assertEdgeRuntime, assertServer, autorun, batch, bind, bindHydratedComponent, cache, cleanup, clearDevToolsDependencies, clientOnly, compileOkjs, compileTemplate, component, composeFileRouteInfrastructure, computed, create, createApi, createApp, createEdgeHandler, createEdgeRequestContext, createElement, createErrorBoundary, createErrorReport, createFileRouteAssociations, createFileRouteManifest, createFileRoutes, createForm, createHeadManager, createHmacSha256Signer, createISRRenderer, createIndexedDBQueryStorage, createLandmarks, createLoadingBoundary, createMemoryISRCache, createMemoryRateLimitStore, createMemoryServerDataCache, createMongoDBAdapter, createMySQLAdapter, createNodeHandler, createPostgreSQLAdapter, createQueryBroadcastSync, createQueryClient, createRSCClientReference, createRSCFlightRecord, createRSCFlightStream, createRedisRateLimitStore, createRouteDataPayload, createRouteManifest, createRouter, createRouterView, createSQLiteAdapter, createSSRContext, createSerializedISRCache, createServerApp, createServerData, createServerError, createSkipLink, createStorage, createStore, createStoreRegistry, createStreamingBoundary, debounce, decodeRSCFlight, deepClone, deepCloneSafe, defineComponent, defineController, defineHandler, defineLayoutRoute, defineMiddleware, defineModule, defineRoute, defineStore, del, derive, destroy, detectEdgeRuntime, devToolsSnapshot, di, disableScopeLeakWarnings, disposeDevToolsResource, effect, effectScope, emitDevToolsEvent, enableDevTools, enableScopeLeakWarnings, encodeRSCFlight, errorHandler, filePathToRoutePath, findFileRouteConflicts, fireEvent, flush, generateCSPHeader, generateId, get, getActiveScopeDiagnostics, getAllStores, getCurrentScope, getDependencyGraph, getDevToolsEffectId, getDevToolsScopeId, getDevToolsTargetId, getInstance, getResourceGraph, getRuntimeEnvironment, getSecurityConfig, h, hotUpdateComponent, hydrate, initTemplateEngine, isClient, isClientRuntime, isDevToolsEnabled, isSafeURL, isServer, isServerRuntime, jsonResponse, jsx$1 as jsx, jsxDEV$1 as jsxDEV, jsx as jsxRuntime, jsxDEV as jsxRuntimeDEV, jsxs, localStorage, makeFocusable, makeUnfocusable, manageTabOrder, measureDevTools, mount, nextTick, normalizeSlots, ok, okjs, onDestroyed, onDevToolsEvent, onMounted, onPropsChanged, onScopeDispose, onUpdated, parseOkjs, parseRouteDataPayload, patch$1 as patch, pluginManager, post, preloadModule, preloadScript, preloadStyle, prerenderRoutes, put, reactive, readStreamingPayloads, recordDevToolsDependency, recordDevToolsError, register, registerDevToolsInspector, registerDevToolsResource, registerDirective, registerDisposable, registerWebComponent, removeStore, render, renderHead, renderMeta$1 as renderMeta, renderOpenGraph, renderStatefulComponentToString, renderTest, renderTitle, renderToString, request, resolveRSCFlight, resolveSlot, resumeStreamingBoundary, resumeStreamingBoundaryChunk, routeHref, router, safeMethod, sanitizeHTML, sanitizeInput, sanitizeStyleValue, sanitizeURL, securityMiddleware, serverErrorResponse, serverMiddleware, serverOnly, sessionStorage, setAriaAttributes, setErrorReporter, setMeta, setupComponent, skipToContent, snapshot, state, stop, textResponse, throttle, trapFocus, unbindHydratedComponent, unmount, updateComponentProps, updateSecurityConfig, useStore, validateAccessibility, validateBody, validateJSON, validateSelector, validateStorageKey, patch$1 as vdomPatch, waitFor, watch, watchEffect, withCache, withScope };
 //# sourceMappingURL=onekit.esm.js.map

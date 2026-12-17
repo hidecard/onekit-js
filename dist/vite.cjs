@@ -309,6 +309,43 @@ function sanitizeStyleValue(value) {
     const unsafe = /(?:javascript|vbscript|data)\s*:|expression\s*\(|url\s*\(\s*["']?\s*(?:javascript|vbscript|data):|-moz-binding|behavior\s*:/i;
     return unsafe.test(value) ? '' : value;
 }
+// Deep clone with security checks
+function deepCloneSafe(obj) {
+    if (obj === null || typeof obj !== 'object')
+        return obj;
+    if (obj instanceof Date)
+        return new Date(obj);
+    if (obj instanceof RegExp)
+        return new RegExp(obj);
+    if (typeof obj === 'function')
+        return obj; // Functions are allowed but not cloned
+    if (Array.isArray(obj)) {
+        return obj.map(item => deepCloneSafe(item));
+    }
+    const cloned = Object.create(null);
+    for (const key of Object.keys(obj)) {
+        if (validateStorageKey(key) || !['__proto__', 'constructor', 'prototype'].includes(key)) {
+            cloned[key] = deepCloneSafe(obj[key]);
+        }
+    }
+    return cloned;
+}
+// Validate storage key
+function validateStorageKey(key) {
+    if (!securityConfig.enableValidation)
+        return true;
+    // Prevent prototype pollution and other attacks
+    const dangerousKeys = [
+        '__proto__',
+        'constructor',
+        'prototype',
+        'toString',
+        'valueOf',
+        'hasOwnProperty',
+        'isPrototypeOf'
+    ];
+    return !dangerousKeys.includes(key) && typeof key === 'string' && key.length > 0;
+}
 
 // OneKit DevTools foundation: opt-in, browser/SSR-safe event inspection.
 let nextTargetId = 1;
@@ -320,6 +357,16 @@ const resources = new Map();
 const dependencies = new Map();
 const scopeIds = new WeakMap();
 let nextScopeId = 1;
+function recordDevToolsError(error, context = 'Unknown') {
+    const normalized = error instanceof Error ? error : new Error(String(error));
+    emitDevToolsEvent({
+        error: {
+            name: normalized.name || 'Error',
+            message: normalized.message,
+            ...(normalized.stack ? { stack: normalized.stack } : {})
+        }
+    });
+}
 function getDevToolsTargetId(target) {
     const existing = targetIds.get(target);
     if (existing)
@@ -460,6 +507,91 @@ const rawMap = new WeakMap();
 const ITERATE_KEY = Symbol('onekit.iterate');
 let activeEffect = null;
 const effectStack = [];
+// Batch updates
+let batchDepth = 0;
+const updateQueue = new Set();
+let isFlushing = false;
+function queueJob(job) {
+    if (!updateQueue.has(job)) {
+        updateQueue.add(job);
+        if (!isFlushing) {
+            isFlushing = true;
+            queueMicrotask(flushJobs);
+        }
+    }
+}
+function flushJobs() {
+    if (isFlushing && updateQueue.size === 0) {
+        isFlushing = false;
+        return;
+    }
+    const jobs = Array.from(updateQueue);
+    updateQueue.clear();
+    let firstError;
+    for (const job of jobs) {
+        if (job.stopped)
+            continue;
+        try {
+            job();
+        }
+        catch (error) {
+            if (firstError === undefined)
+                firstError = error;
+        }
+    }
+    isFlushing = false;
+    if (firstError !== undefined)
+        throw firstError;
+}
+const pendingEffects = new Map();
+const computedCheckers = new WeakMap();
+let triggerDepth = 0;
+let flushingPending = false;
+function flushPendingEffects() {
+    if (flushingPending)
+        return;
+    flushingPending = true;
+    let firstError;
+    try {
+        while (pendingEffects.size > 0) {
+            const entries = Array.from(pendingEffects.entries());
+            pendingEffects.clear();
+            for (const [effectFn, pending] of entries) {
+                if (effectFn.stopped)
+                    continue;
+                if (!pending.direct && pending.computeds.size > 0) {
+                    let changed = false;
+                    for (const checkChanged of pending.computeds) {
+                        if (checkChanged())
+                            changed = true;
+                    }
+                    if (!changed)
+                        continue;
+                }
+                try {
+                    if (effectFn.options?.scheduler) {
+                        effectFn.options.scheduler(effectFn);
+                    }
+                    else if (batchDepth > 0) {
+                        queueJob(effectFn);
+                    }
+                    else {
+                        effectFn();
+                    }
+                }
+                catch (error) {
+                    if (firstError === undefined)
+                        firstError = error;
+                }
+            }
+        }
+    }
+    finally {
+        flushingPending = false;
+    }
+    if (firstError !== undefined)
+        throw firstError;
+}
 function runCleanups(effectFn) {
     const callbacks = effectFn.cleanups.splice(0);
     callbacks.forEach(callback => {
@@ -523,18 +655,37 @@ function trigger(target, key, oldValue, newValue) {
     }
     if (effectsToRun.size === 0)
         return;
-    effectsToRun.forEach(effect => {
-        if (effect.stopped)
-            return;
-        if (effect.options?.scheduler) {
-            effect.options.scheduler(effect);
-        }
-        else {
-            {
-                effect();
+    const checker = key === 'value' ? computedCheckers.get(target) : undefined;
+    triggerDepth += 1;
+    try {
+        effectsToRun.forEach(effect => {
+            if (effect.stopped)
+                return;
+            if (effectStack.includes(effect)) {
+                // Self-trigger: rerun after the current run instead of dropping it.
+                effect.rerunRequested = true;
+                return;
             }
-        }
-    });
+            if (effect.isComputed && effect.options?.scheduler) {
+                effect.options.scheduler(effect);
+                return;
+            }
+            let pending = pendingEffects.get(effect);
+            if (!pending) {
+                pending = { direct: false, computeds: new Set() };
+                pendingEffects.set(effect, pending);
+            }
+            if (checker)
+                pending.computeds.add(checker);
+            else
+                pending.direct = true;
+        });
+    }
+    finally {
+        triggerDepth -= 1;
+        if (triggerDepth === 0)
+            flushPendingEffects();
+    }
 }
 function isPlainObjectOrArray(value) {
     if (Array.isArray(value))
@@ -554,6 +705,13 @@ function reactive(obj) {
         get(target, key, receiver) {
             const result = Reflect.get(target, key, receiver);
             track(target, key);
+            if (Array.isArray(target) &&
+                typeof result === 'function' &&
+                ['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin'].includes(key)) {
+                // Mutators perform many internal writes; batch them so effects only
+                // observe the final state, never intermediate sort/splice states.
+                return (...args) => batch(() => result.apply(receiver, args));
+            }
             if (typeof result === 'object' && result !== null) {
                 return reactive(result);
             }
@@ -608,29 +766,52 @@ function reactive(obj) {
 }
 function effect(fn, options = {}) {
     const effectFn = (() => {
-        if (effectFn.stopped || effectStack.includes(effectFn)) {
-            return; // Prevent infinite recursion
+        if (effectFn.stopped)
+            return;
+        if (effectStack.includes(effectFn)) {
+            effectFn.rerunRequested = true;
+            return;
         }
-        emitDevToolsEvent({ effectId: getDevToolsEffectId(effectFn)});
-        runCleanups(effectFn);
-        cleanup(effectFn);
-        try {
-            effectStack.push(effectFn);
-            activeEffect = effectFn;
-            const registerCleanup = callback => {
-                if (!effectFn.stopped)
-                    effectFn.cleanups.push(callback);
-            };
-            return fn(registerCleanup);
-        }
-        finally {
-            effectStack.pop();
-            activeEffect = effectStack[effectStack.length - 1] || null;
-        }
+        let iterations = 0;
+        let result;
+        do {
+            effectFn.rerunRequested = false;
+            // Nested effects from the previous run are owned by this effect:
+            // stop them before rerunning so they cannot leak across reruns.
+            if (effectFn.children) {
+                Array.from(effectFn.children).forEach(child => stop(child));
+                effectFn.children.clear();
+            }
+            emitDevToolsEvent({ effectId: getDevToolsEffectId(effectFn)});
+            runCleanups(effectFn);
+            cleanup(effectFn);
+            try {
+                effectStack.push(effectFn);
+                activeEffect = effectFn;
+                const registerCleanup = callback => {
+                    if (!effectFn.stopped)
+                        effectFn.cleanups.push(callback);
+                };
+                result = fn(registerCleanup);
+            }
+            finally {
+                effectStack.pop();
+                activeEffect = effectStack[effectStack.length - 1] || null;
+            }
+            iterations += 1;
+            if (effectFn.rerunRequested && iterations >= 100) {
+                throw new Error('[OneKit] Maximum recursive effect updates exceeded (100); an effect is triggering itself unconditionally');
+            }
+        } while (effectFn.rerunRequested && !effectFn.stopped);
+        return result;
     });
     effectFn.deps = [];
     effectFn.cleanups = [];
+    effectFn.children = new Set();
     effectFn.options = options;
+    if (activeEffect && activeEffect !== effectFn) {
+        activeEffect.children?.add(effectFn);
+    }
     const effectId = getDevToolsEffectId(effectFn);
     const ownerScope = getCurrentScope();
     registerDevToolsResource({
@@ -650,10 +831,25 @@ function effect(fn, options = {}) {
 }
 function stop(runner) {
     const effectFn = runner;
+    if (effectFn.children) {
+        Array.from(effectFn.children).forEach(child => stop(child));
+        effectFn.children.clear();
+    }
     effectFn.stopped = true;
     runCleanups(effectFn);
     emitDevToolsEvent({ effectId: getDevToolsEffectId(effectFn)});
     cleanup(effectFn);
+}
+function batch(fn) {
+    batchDepth += 1;
+    try {
+        return fn();
+    }
+    finally {
+        batchDepth -= 1;
+        if (batchDepth === 0)
+            flushJobs();
+    }
 }
 
 const blockedIdentifiers = new Set(['globalThis', 'window', 'document', 'Function', 'eval', 'constructor', '__proto__', 'prototype', 'import', 'new']);
@@ -916,11 +1112,55 @@ function assignExpression(expression, context, value) {
     target[path[path.length - 1]] = value;
     return true;
 }
-// Compile template with directives
-function compileTemplate(template, context) {
+// Compile template with directives. When `adoptRoot` is given (hydration),
+// directive/interpolation bindings attach to the existing server-rendered
+// nodes paired by position instead of the freshly parsed template nodes, and
+// interpolation does not rewrite server text until the value actually
+// changes. Returns null when the server structure cannot be paired.
+function compileTemplate(template, context, adoptRoot, options = {}) {
     // Create a temporary container
     const container = document.createElement('div');
     container.innerHTML = sanitizeHTML(template);
+    const templateRoot = container.firstElementChild;
+    let adoptPairs = null;
+    if (adoptRoot) {
+        if (!templateRoot || templateRoot.tagName !== adoptRoot.tagName)
+            return null;
+        adoptPairs = new Map();
+        const pair = (templateNode, adoptNode) => {
+            if (templateNode.nodeType !== adoptNode.nodeType)
+                return false;
+            if (templateNode.nodeType === Node.ELEMENT_NODE &&
+                templateNode.tagName !== adoptNode.tagName)
+                return false;
+            if (templateNode.childNodes.length !== adoptNode.childNodes.length)
+                return false;
+            adoptPairs.set(templateNode, adoptNode);
+            if (templateNode.nodeType === Node.ELEMENT_NODE) {
+                const templateEl = templateNode;
+                const adoptEl = adoptNode;
+                Array.from(templateEl.attributes).forEach((attr) => {
+                    if (!attr.name.startsWith('ok-'))
+                        adoptEl.setAttribute(attr.name, attr.value);
+                });
+                Array.from(adoptEl.attributes).forEach((attr) => {
+                    if (attr.name.startsWith('ok-'))
+                        adoptEl.removeAttribute(attr.name);
+                    else if (!options.preserveServerText && !templateEl.hasAttribute(attr.name)) {
+                        adoptEl.removeAttribute(attr.name);
+                    }
+                });
+            }
+            for (let i = 0; i < templateNode.childNodes.length; i += 1) {
+                if (!pair(templateNode.childNodes[i], adoptNode.childNodes[i]))
+                    return false;
+            }
+            return true;
+        };
+        if (!pair(templateRoot, adoptRoot))
+            return null;
+    }
+    const resolveNode = (node) => adoptPairs?.get(node) ?? node;
     // Process all elements for directives
     const elements = container.querySelectorAll('*');
     const directiveBindings = [];
@@ -951,7 +1191,7 @@ function compileTemplate(template, context) {
             return;
         }
         const directiveCtx = {
-            element: binding.element,
+            element: resolveNode(binding.element),
             expression: binding.expression,
             modifiers: binding.modifiers,
             rootContext: context
@@ -963,20 +1203,23 @@ function compileTemplate(template, context) {
             directiveCtx.value = binding.directive === 'on' ? undefined : getter();
             handler.bind(directiveCtx);
         }
+        let effectFn;
         if (handler.update) {
             // Create effect for reactive updates
-            const effectFn = effect(() => {
+            effectFn = effect(() => {
                 const newValue = getter();
                 directiveCtx.oldValue = directiveCtx.value;
                 directiveCtx.value = newValue;
                 handler.update(directiveCtx);
             });
-            binding.cleanup = () => {
-                stop(effectFn);
-                handler.unbind?.(directiveCtx);
-            };
-            binding.element.__onekitTemplateCleanup = binding.cleanup;
         }
+        binding.cleanup = () => {
+            if (effectFn)
+                stop(effectFn);
+            handler.unbind?.(directiveCtx);
+        };
+        directiveCtx.element.__onekitTemplateCleanup = binding.cleanup;
+        onScopeDispose(binding.cleanup);
     });
     // Compile text interpolations into fine-grained text-node effects.
     // Each effect updates only its own text node instead of replacing the root DOM.
@@ -991,15 +1234,25 @@ function compileTemplate(template, context) {
         const source = textNode.nodeValue ?? '';
         if (!/\{\{[^}]+\}\}/.test(source))
             return;
+        const target = resolveNode(textNode);
+        let firstRun = true;
         effect(() => {
             const rendered = source.replace(/\{\{([^}]+)\}\}/g, (_match, expression) => {
                 const value = evaluateExpression(String(expression).trim(), context);
                 return value === undefined || value === null ? '' : String(value);
             });
-            textNode.nodeValue = rendered;
+            // Hydration: preserve server text until the value actually changes.
+            if (firstRun && adoptPairs && options.preserveServerText) {
+                firstRun = false;
+                return;
+            }
+            firstRun = false;
+            target.nodeValue = rendered;
         });
     });
     // Return the first child (the actual template content)
+    if (adoptRoot)
+        return adoptRoot;
     return container.firstElementChild || container;
 }
 // Built-in directives
@@ -1276,8 +1529,510 @@ registerDirective('on', {
     }
 });
 
+// Error handling system
+let errorReporter = null;
+function toError(error) {
+    return error instanceof Error ? error : new Error(String(error));
+}
+function createErrorReport(error, context = 'Unknown') {
+    const normalized = toError(error);
+    return {
+        context,
+        error: {
+            name: normalized.name || 'Error',
+            message: normalized.message,
+            ...(normalized.stack ? { stack: normalized.stack } : {})
+        }
+    };
+}
+function errorHandler(error, context = 'Unknown') {
+    console.error(`OneKit Error [${context}]:`, error);
+    const report = createErrorReport(error, context);
+    recordDevToolsError(error, context);
+    try {
+        errorReporter?.(report);
+    }
+    catch {
+        // User-provided reporters must never break application execution.
+    }
+    // Dispatch a custom error event only when a DOM is available.
+    if (typeof document !== 'undefined' && typeof CustomEvent !== 'undefined') {
+        const event = new CustomEvent('onekit-error', {
+            detail: { error, context, report },
+            bubbles: true,
+            cancelable: true
+        });
+        document.dispatchEvent(event);
+    }
+    return null;
+}
+function createErrorBoundary(options) {
+    const state = { error: null, pending: false };
+    let runToken = 0;
+    const reset = () => {
+        runToken += 1;
+        state.error = null;
+        state.pending = false;
+    };
+    const report = (error, context) => {
+        const normalized = toError(error);
+        state.error = normalized;
+        options.onError?.(normalized, context);
+        errorHandler(normalized, context);
+        return normalized;
+    };
+    const run = (work, context = 'boundary') => {
+        runToken += 1;
+        try {
+            state.error = null;
+            return work();
+        }
+        catch (error) {
+            throw report(error, context);
+        }
+    };
+    const runAsync = async (work, context = 'boundary') => {
+        const token = ++runToken;
+        state.pending = true;
+        state.error = null;
+        try {
+            const value = await work();
+            return value;
+        }
+        catch (error) {
+            if (token !== runToken)
+                throw toError(error);
+            throw report(error, context);
+        }
+        finally {
+            if (token === runToken)
+                state.pending = false;
+        }
+    };
+    const render = (work, context = 'render') => {
+        try {
+            return run(work, context);
+        }
+        catch (error) {
+            return options.fallback(toError(error), reset);
+        }
+    };
+    const renderAsync = async (work, context = 'render') => {
+        try {
+            return await runAsync(work, context);
+        }
+        catch (error) {
+            return options.fallback(toError(error), reset);
+        }
+    };
+    return { state, run, runAsync, render, renderAsync, reset };
+}
+
+/* OneKit style: a tiny host registry breaks the component <-> vdom import cycle.
+   The vdom renderer only needs to activate, update, and destroy component
+   instances it encounters; the component module registers those operations
+   when it loads. A component instance can only exist after the component
+   module has loaded, so the host is always registered before first use. */
+let host = null;
+function registerComponentHost(next) {
+    host = next;
+}
+function getComponentHost() {
+    if (!host) {
+        throw new Error('OneKit component host is not registered; import the component module before rendering component vnodes.');
+    }
+    return host;
+}
+
+/* OneKit style: predictable DOM ownership, keyed updates, explicit prop diffing, and small renderer primitives. */
+const eventListeners = new WeakMap();
+function isFragment(vnode) { return vnode.tag === 'fragment'; }
+function setProp(element, prop, value, oldValue) {
+    if (prop === 'key' || prop === 'children')
+        return;
+    if (prop === 'ref') {
+        if (oldValue && oldValue !== value) {
+            if (typeof oldValue === 'function')
+                oldValue(null);
+            else if (typeof oldValue === 'object')
+                oldValue.current = null;
+        }
+        if (typeof value === 'function')
+            value(element);
+        else if (value && typeof value === 'object')
+            value.current = element;
+        return;
+    }
+    if (/^on/i.test(prop)) {
+        const event = prop.slice(2).toLowerCase();
+        const registered = eventListeners.get(element);
+        const previousListener = registered?.get(event);
+        if (previousListener && previousListener !== value) {
+            element.removeEventListener(event, previousListener);
+            registered?.delete(event);
+        }
+        else if (oldValue && typeof oldValue === 'function' && oldValue !== value) {
+            element.removeEventListener(event, oldValue);
+        }
+        if (typeof value === 'function' && value !== oldValue) {
+            element.addEventListener(event, value);
+            const listeners = registered ?? new Map();
+            listeners.set(event, value);
+            eventListeners.set(element, listeners);
+        }
+        return;
+    }
+    if (prop === 'className') {
+        if (value == null || value === false)
+            element.removeAttribute('class');
+        else
+            element.setAttribute('class', String(value));
+        return;
+    }
+    if (prop === 'style' && value && typeof value === 'object') {
+        const style = element.style;
+        const previous = (oldValue && typeof oldValue === 'object') ? oldValue : {};
+        Object.keys(previous).forEach(key => { if (!(key in value))
+            style.removeProperty(key); });
+        Object.entries(value).forEach(([key, item]) => {
+            const safeValue = sanitizeStyleValue(String(item));
+            if (safeValue)
+                style.setProperty(key, safeValue);
+            else
+                style.removeProperty(key);
+        });
+        return;
+    }
+    const propertyNames = new Set(['value', 'checked', 'selected', 'selectedIndex', 'disabled', 'readOnly', 'required', 'multiple', 'muted', 'hidden']);
+    if (propertyNames.has(prop) && prop in element) {
+        try {
+            element[prop] = value == null ? (typeof value === 'boolean' ? false : '') : value;
+        }
+        catch { /* fall through to attribute */ }
+    }
+    if (value == null || value === false) {
+        element.removeAttribute(prop);
+        const booleanProps = new Set(['checked', 'disabled', 'hidden', 'multiple', 'muted', 'required', 'readOnly', 'selected']);
+        if (booleanProps.has(prop) && prop in element) {
+            try {
+                element[prop] = false;
+            }
+            catch { /* read-only DOM property */ }
+        }
+        return;
+    }
+    if (value === true) {
+        element.setAttribute(prop, '');
+        return;
+    }
+    if (['href', 'src', 'action', 'formaction', 'poster'].includes(prop.toLowerCase()) && !isSafeURL(String(value))) {
+        element.removeAttribute(prop);
+        return;
+    }
+    if (prop in element && typeof value !== 'string') {
+        try {
+            element[prop] = value;
+            return;
+        }
+        catch { /* fall through to attribute */ }
+    }
+    element.setAttribute(prop, String(value));
+}
+function updateProps(element, next, previous) {
+    const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+    keys.forEach(prop => setProp(element, prop, next[prop], previous[prop]));
+}
+function isStatefulComponent(tag) {
+    return tag.__onekitStateful === true;
+}
+function renderComponent(vnode) {
+    const result = vnode.tag(vnode.props);
+    if (result && typeof result === 'object' && 'element' in result && 'update' in result) {
+        const instance = result;
+        const node = instance.element ?? document.createElement('div');
+        if (node.nodeType === Node.ELEMENT_NODE) {
+            node._componentVNode = vnode;
+            node._componentInstance = instance;
+            setProp(node, 'ref', vnode.props.ref);
+        }
+        return node;
+    }
+    const rendered = result;
+    const node = render(rendered);
+    if (node.nodeType === Node.ELEMENT_NODE) {
+        node._componentVNode = rendered;
+        setProp(node, 'ref', vnode.props.ref);
+    }
+    return node;
+}
+function render(vnode) {
+    if (typeof vnode === 'string')
+        return document.createTextNode(vnode);
+    if (isFragment(vnode)) {
+        const fragment = document.createDocumentFragment();
+        vnode.children.forEach(child => fragment.appendChild(render(child)));
+        return fragment;
+    }
+    if (typeof vnode.tag === 'function')
+        return renderComponent(vnode);
+    const element = document.createElement(vnode.tag);
+    updateProps(element, vnode.props, {});
+    vnode.children.forEach(child => {
+        const childNode = render(child);
+        element.appendChild(childNode);
+        if (childNode.nodeType === Node.ELEMENT_NODE && childNode._componentInstance) {
+            getComponentHost().activate(childNode._componentInstance);
+        }
+    });
+    element._vnode = vnode;
+    return element;
+}
+function patchNode(parent, domNode, next, previous) {
+    if (previous === undefined || domNode === null) {
+        const created = render(next);
+        parent.appendChild(created);
+        if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
+            getComponentHost().activate(created._componentInstance);
+        return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.lastChild : created;
+    }
+    if (typeof next === 'string' && typeof previous === 'string') {
+        if (next !== previous && domNode.nodeValue !== next)
+            domNode.nodeValue = next;
+        return domNode;
+    }
+    const nextIsComponent = typeof next !== 'string' && typeof next.tag === 'function';
+    const previousIsComponent = typeof previous !== 'string' && typeof previous.tag === 'function';
+    if (nextIsComponent || previousIsComponent) {
+        if (nextIsComponent && previousIsComponent && next.tag === previous.tag && next.key === previous.key && domNode.nodeType === Node.ELEMENT_NODE) {
+            const element = domNode;
+            if (isStatefulComponent(next.tag) && element._componentInstance) {
+                const instance = element._componentInstance;
+                const current = getComponentHost().updateComponentProps(instance, next.props);
+                const currentElement = current?.nodeType === Node.ELEMENT_NODE ? current : element;
+                setProp(currentElement, 'ref', next.props.ref, previous.props.ref);
+                if (current) {
+                    current._componentVNode = next;
+                    current._componentInstance = instance;
+                    return current;
+                }
+                return domNode;
+            }
+            const previousRendered = element._componentVNode;
+            if (previousRendered !== undefined) {
+                const nextRendered = next.tag(next.props);
+                const updated = patchNode(parent, domNode, nextRendered, previousRendered);
+                if (updated?.nodeType === Node.ELEMENT_NODE) {
+                    updated._componentVNode = nextRendered;
+                }
+                return updated;
+            }
+        }
+        const nextSibling = domNode.nextSibling;
+        if (typeof previous !== 'string') {
+            const previousElement = domNode;
+            if (previousIsComponent && previousElement._componentInstance) {
+                setProp(previousElement, 'ref', undefined, previous.props.ref);
+                getComponentHost().destroy(previousElement._componentInstance);
+            }
+            else {
+                const renderedPrevious = previousIsComponent ? previousElement._componentVNode : undefined;
+                cleanupVNode(renderedPrevious ?? previous, domNode);
+            }
+        }
+        const created = nextIsComponent ? renderComponent(next) : render(next);
+        if (domNode.parentNode === parent)
+            parent.replaceChild(created, domNode);
+        else
+            parent.insertBefore(created, nextSibling);
+        if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
+            getComponentHost().activate(created._componentInstance);
+        return created;
+    }
+    if (typeof next === 'string' || typeof previous === 'string') {
+        if (typeof previous !== 'string')
+            cleanupVNode(previous, domNode);
+        const created = render(next);
+        parent.replaceChild(created, domNode);
+        return created;
+    }
+    if (isFragment(next) || isFragment(previous)) {
+        const oldCount = countTopLevelNodes(previous);
+        const childNodes = Array.from(parent.childNodes);
+        const domIndex = childNodes.findIndex(node => node === domNode);
+        const anchor = childNodes[domIndex + oldCount] ?? null;
+        let current = domNode;
+        for (let index = 0; index < oldCount && current; index += 1) {
+            const following = current.nextSibling;
+            parent.removeChild(current);
+            current = following;
+        }
+        const created = render(next);
+        parent.insertBefore(created, anchor);
+        return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.childNodes[Math.max(0, Array.from(parent.childNodes).indexOf(anchor) - 1)] ?? null : created;
+    }
+    if (next.tag !== previous.tag || next.key !== previous.key) {
+        cleanupVNode(previous, domNode);
+        const created = render(next);
+        parent.replaceChild(created, domNode);
+        return created;
+    }
+    const element = domNode;
+    updateProps(element, next.props, previous.props);
+    patchChildren(element, next.children, previous.children);
+    element._vnode = next;
+    return element;
+}
+function countTopLevelNodes(vnode) {
+    if (typeof vnode === 'string' || !isFragment(vnode))
+        return 1;
+    return vnode.children.reduce((count, child) => count + countTopLevelNodes(child), 0);
+}
+function patchChildren(parent, nextChildren, previousChildren) {
+    // Fragments can occupy more than one DOM node, so retain the fragment-specific
+    // path until the renderer has explicit range ownership. The keyed path below
+    // deliberately handles one-node element/text children only.
+    if (nextChildren.some(child => typeof child !== 'string' && isFragment(child)) ||
+        previousChildren.some(child => typeof child !== 'string' && isFragment(child))) {
+        patchChildrenLegacy(parent, nextChildren, previousChildren);
+        return;
+    }
+    const domChildren = Array.from(parent.childNodes);
+    const entries = previousChildren.map((vnode, index) => ({
+        vnode,
+        node: domChildren[index],
+        used: false,
+    })).filter(entry => Boolean(entry.node));
+    const keyed = new Map();
+    const unkeyed = entries.filter(entry => typeof entry.vnode === 'string' || entry.vnode.key === undefined);
+    entries.forEach(entry => {
+        if (typeof entry.vnode !== 'string' && entry.vnode.key !== undefined) {
+            const bucket = keyed.get(entry.vnode.key) ?? [];
+            bucket.push(entry);
+            keyed.set(entry.vnode.key, bucket);
+        }
+    });
+    let unkeyedIndex = 0;
+    let anchor = parent.firstChild;
+    nextChildren.forEach(nextChild => {
+        const nextKey = typeof nextChild === 'string' ? undefined : nextChild.key;
+        let entry;
+        if (nextKey !== undefined) {
+            entry = keyed.get(nextKey)?.find(candidate => !candidate.used);
+        }
+        else {
+            while (unkeyedIndex < unkeyed.length && unkeyed[unkeyedIndex].used)
+                unkeyedIndex += 1;
+            entry = unkeyed[unkeyedIndex++];
+        }
+        if (entry) {
+            entry.used = true;
+            const updated = patchNode(parent, entry.node, nextChild, entry.vnode);
+            if (updated) {
+                if (anchor && anchor.parentNode !== parent)
+                    anchor = null;
+                if (updated !== anchor)
+                    parent.insertBefore(updated, anchor);
+                anchor = updated.nextSibling;
+            }
+            return;
+        }
+        const created = render(nextChild);
+        if (anchor && anchor.parentNode !== parent)
+            anchor = null;
+        parent.insertBefore(created, anchor);
+        if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
+            getComponentHost().activate(created._componentInstance);
+        anchor = created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.firstChild : created.nextSibling;
+    });
+    entries.forEach(entry => {
+        if (!entry.used && entry.node.parentNode === parent) {
+            const element = entry.node.nodeType === Node.ELEMENT_NODE ? entry.node : null;
+            if (element?._componentInstance) {
+                const previousRef = typeof entry.vnode === 'string' ? undefined : entry.vnode.props.ref;
+                setProp(element, 'ref', undefined, previousRef);
+                getComponentHost().destroy(element._componentInstance);
+            }
+            else
+                cleanupVNode(entry.vnode, entry.node);
+            if (entry.node.parentNode === parent)
+                parent.removeChild(entry.node);
+        }
+    });
+}
+function patchChildrenLegacy(parent, nextChildren, previousChildren) {
+    const used = new Set();
+    nextChildren.forEach((nextChild, index) => {
+        const currentNode = parent.childNodes[index] ?? null;
+        const previousChild = previousChildren[index];
+        if (currentNode && previousChild !== undefined) {
+            const updated = patchNode(parent, currentNode, nextChild, previousChild);
+            if (updated)
+                used.add(updated);
+        }
+        else {
+            const created = render(nextChild);
+            parent.insertBefore(created, parent.childNodes[index] || null);
+            if (created.nodeType !== Node.DOCUMENT_FRAGMENT_NODE)
+                used.add(created);
+        }
+    });
+    Array.from(parent.childNodes).forEach(node => {
+        if (!used.has(node)) {
+            const oldVNode = node._vnode;
+            if (oldVNode)
+                cleanupVNode(oldVNode, node);
+            parent.removeChild(node);
+        }
+    });
+}
+function cleanupVNode(vnode, domNode) {
+    if (typeof vnode === 'string')
+        return;
+    const element = domNode.nodeType === Node.ELEMENT_NODE ? domNode : null;
+    if (element) {
+        const listeners = eventListeners.get(element);
+        listeners?.forEach((listener, event) => element.removeEventListener(event, listener));
+        eventListeners.delete(element);
+    }
+    if (vnode.props.ref)
+        setProp(domNode, 'ref', undefined, vnode.props.ref);
+    vnode.children.forEach((child, index) => {
+        const childNode = domNode.childNodes[index];
+        if (childNode)
+            cleanupVNode(child, childNode);
+    });
+}
+/**
+ * Patch an existing root element in place (component update / hydration).
+ * Returns the resulting element, which differs from the input only when the
+ * tag or component identity changed.
+ */
+function patchElement(element, next, previous) {
+    const parent = element.parentNode ?? document.createDocumentFragment();
+    if (!element.parentNode)
+        parent.appendChild(element);
+    const result = patchNode(parent, element, next, previous);
+    return result && result.nodeType === Node.ELEMENT_NODE ? result : null;
+}
+
 // Component System Module
+const components = {};
 const componentInstances = new Map();
+const destroyedInstances = new WeakSet();
+const previousVNodes = new WeakMap();
+const internalHooks = new WeakMap();
+const legacyBindings = new WeakMap();
+function destroyNestedInstances(root, except) {
+    const nested = [];
+    root.querySelectorAll('*').forEach((el) => {
+        if (except && except.contains(el))
+            return;
+        const instance = componentInstances.get(el);
+        if (instance)
+            nested.push(instance);
+    });
+    nested.forEach((instance) => destroy(instance));
+}
 registerDevToolsInspector('components', () => Array.from(componentInstances.values()).map((instance) => ({
     id: instance.componentId,
     name: instance.name,
@@ -1285,6 +2040,493 @@ registerDevToolsInspector('components', () => Array.from(componentInstances.valu
     props: instance.props,
     state: instance.state,
 })));
+// Lifecycle hooks registry for composition API style
+const lifecycleHooks = new WeakMap();
+// Props validation utilities
+function validatePropType(value, type) {
+    switch (type) {
+        case 'string':
+            return typeof value === 'string';
+        case 'number':
+            return typeof value === 'number' && !isNaN(value);
+        case 'boolean':
+            return typeof value === 'boolean';
+        case 'object':
+            return typeof value === 'object' && value !== null && !Array.isArray(value);
+        case 'array':
+            return Array.isArray(value);
+        case 'function':
+            return typeof value === 'function';
+        case 'symbol':
+            return typeof value === 'symbol';
+        default:
+            return false;
+    }
+}
+function validateProps(props, propDefs, componentName) {
+    const validatedProps = {};
+    const missingRequired = [];
+    const typeErrors = [];
+    // Process each prop definition
+    for (const propName in propDefs) {
+        const def = propDefs[propName];
+        const propDef = typeof def === 'string' ? { type: def } : def;
+        const providedValue = props[propName];
+        // Check if required prop is missing
+        if (propDef.required && (providedValue === undefined || providedValue === null)) {
+            missingRequired.push(propName);
+            continue;
+        }
+        // Use default value if prop is not provided
+        let finalValue = providedValue;
+        if (finalValue === undefined || finalValue === null) {
+            if (propDef.default !== undefined) {
+                finalValue = typeof propDef.default === 'function' ? propDef.default() : propDef.default;
+            }
+        }
+        // Type validation
+        if (finalValue !== undefined && propDef.type) {
+            const types = Array.isArray(propDef.type) ? propDef.type : [propDef.type];
+            const isValidType = types.some(type => validatePropType(finalValue, type));
+            if (!isValidType) {
+                typeErrors.push(`${propName}: expected ${types.join(' or ')}, got ${typeof finalValue}`);
+            }
+        }
+        // Custom validator
+        if (finalValue !== undefined && propDef.validator && !propDef.validator(finalValue)) {
+            typeErrors.push(`${propName}: custom validation failed`);
+        }
+        validatedProps[propName] = finalValue;
+    }
+    // Add any extra props that weren't defined (for flexibility)
+    for (const propName in props) {
+        if (!(propName in propDefs)) {
+            validatedProps[propName] = props[propName];
+        }
+    }
+    // Log validation errors in development
+    if ((typeof process !== 'undefined' && process.env.NODE_ENV === 'development') ||
+        (typeof window !== 'undefined' && window.__ONEKIT_DEV__)) {
+        if (missingRequired.length > 0) {
+            console.warn(`[OneKit] Component "${componentName}": Missing required props: ${missingRequired.join(', ')}`);
+        }
+        if (typeErrors.length > 0) {
+            console.warn(`[OneKit] Component "${componentName}": Prop validation errors:`, typeErrors);
+        }
+    }
+    return validatedProps;
+}
+function isVNodeSlot(value) {
+    return Boolean(value && typeof value === 'object' && 'tag' in value && 'children' in value);
+}
+/** Normalize explicit and JSX-style named children into predictable slot values. */
+function normalizeSlots(props = {}, explicit = {}) {
+    const normalized = { ...explicit };
+    const provided = props.slots;
+    if (provided && typeof provided === 'object' && !Array.isArray(provided)) {
+        Object.assign(normalized, provided);
+    }
+    const children = props.children;
+    if (Array.isArray(children)) {
+        const defaults = [];
+        children.forEach(child => {
+            if (isVNodeSlot(child) && typeof child.props.slot === 'string') {
+                const slotName = child.props.slot;
+                const existing = normalized[slotName];
+                normalized[slotName] = existing === undefined
+                    ? child
+                    : Array.isArray(existing) ? [...existing, child] : [existing, child];
+            }
+            else if (typeof child === 'string' || isVNodeSlot(child)) {
+                defaults.push(child);
+            }
+        });
+        if (defaults.length > 0 && normalized.default === undefined)
+            normalized.default = defaults;
+    }
+    else if (children !== undefined && normalized.default === undefined) {
+        normalized.default = children;
+    }
+    return normalized;
+}
+function create(name, props = {}, slots = {}) {
+    if (!components[name]) {
+        console.error(`Component "${name}" not found`);
+        return null;
+    }
+    const definition = components[name];
+    const normalizedSlots = normalizeSlots(props, slots);
+    // Validate and process props
+    const validatedProps = definition.props ? validateProps(props, definition.props, name) : props;
+    const instance = {
+        name,
+        props: reactive(validatedProps),
+        scope: effectScope(true),
+        componentId: getDevToolsTargetId({}),
+        slots: normalizedSlots,
+        state: reactive(definition.data ? deepCloneSafe(definition.data()) : {}),
+        element: null,
+        mounted: false,
+        listeners: [],
+        update: function () { } // Placeholder, will be overridden
+    };
+    definition.beforeCreate?.call(instance);
+    // Composition-style setup returns the public state/method surface used by the template.
+    if (definition.setup) {
+        const setupState = setupComponent(instance, definition.setup);
+        if (setupState && typeof setupState === 'object') {
+            Object.assign(instance.state, setupState);
+        }
+    }
+    // Add methods
+    if (definition.methods) {
+        Object.keys(definition.methods).forEach(method => {
+            instance[method] = function (...args) {
+                return definition.methods[method].call(instance, ...args);
+            };
+        });
+    }
+    // Unified update method for reactive updates
+    instance.update = function () {
+        if (destroyedInstances.has(this) || !this.element)
+            return;
+        definition.beforeUpdate?.call(this);
+        if (definition.template) {
+            // Adopt-compile onto the existing root so element identity (and keyed
+            // retention) survives, with fresh directive bindings.
+            const nextElement = renderTemplate(this.element);
+            swapRootElement(this, nextElement);
+        }
+        else if (definition.render) {
+            const rendered = definition.render.call(this);
+            if (typeof rendered === 'string') {
+                const html = sanitizeHTML(rendered);
+                const wrapper = document.createElement('div');
+                wrapper.innerHTML = html;
+                const nextElement = wrapper.firstElementChild;
+                if (nextElement)
+                    swapRootElement(this, nextElement);
+                previousVNodes.delete(this);
+            }
+            else {
+                const previous = previousVNodes.get(this);
+                const patched = previous !== undefined
+                    ? patchElement(this.element, rendered, previous)
+                    : null;
+                if (patched) {
+                    if (patched !== this.element) {
+                        componentInstances.delete(this.element);
+                        componentInstances.set(patched, this);
+                        this.element = patched;
+                    }
+                }
+                else {
+                    const renderedNode = render(rendered);
+                    if (renderedNode.nodeType === Node.ELEMENT_NODE) {
+                        swapRootElement(this, renderedNode);
+                    }
+                }
+                previousVNodes.set(this, rendered);
+            }
+        }
+        // Legacy data-on-* method bindings remain supported for render() components.
+        // Bind each element/method pair once; the handler reads the current method.
+        if (!definition.template && definition.methods && this.element) {
+            Object.keys(definition.methods).forEach(method => {
+                const event = method.split('on')[1];
+                if (!event)
+                    return;
+                const targets = [this.element, ...Array.from(this.element.querySelectorAll(`[data-on-${method}]`))]
+                    .filter((el) => el.hasAttribute(`data-on-${method}`));
+                targets.forEach((el) => {
+                    let bound = legacyBindings.get(el);
+                    if (!bound) {
+                        bound = new Set();
+                        legacyBindings.set(el, bound);
+                    }
+                    if (bound.has(method))
+                        return;
+                    bound.add(method);
+                    el.addEventListener(event, (e) => {
+                        e.preventDefault();
+                        const methodFn = this[method];
+                        if (typeof methodFn === 'function')
+                            methodFn(e);
+                    });
+                });
+            });
+        }
+        emitDevToolsEvent({ componentId: this.componentId, name: this.name});
+        definition.updated?.call(this);
+        lifecycleHooks.get(this)?.onUpdated.forEach(hook => hook());
+    };
+    const swapRootElement = (instanceRef, nextElement) => {
+        const previousElement = instanceRef.element;
+        if (!previousElement || previousElement === nextElement) {
+            instanceRef.element = nextElement;
+            componentInstances.set(nextElement, instanceRef);
+            return;
+        }
+        // Nested instances in the discarded subtree must not leak.
+        destroyNestedInstances(previousElement, nextElement);
+        const parent = previousElement.parentNode;
+        if (parent)
+            parent.replaceChild(nextElement, previousElement);
+        componentInstances.delete(previousElement);
+        componentInstances.set(nextElement, instanceRef);
+        instanceRef.element = nextElement;
+    };
+    // Keep template effects/listeners in a replaceable child scope. Recompiling this
+    // scope on update preserves ok-on/ok-model/ok-for behavior after root replacement.
+    let templateScope = null;
+    let templateContext = null;
+    const renderTemplate = (adoptRoot, preserveServerText = false) => {
+        templateScope?.dispose();
+        templateScope = effectScope(true);
+        const context = templateContext ?? new Proxy({}, {
+            get(_target, key) {
+                if (key in instance.state)
+                    return instance.state[key];
+                if (key in instance.props)
+                    return instance.props[key];
+                if (key in instance && typeof key === 'string')
+                    return instance[key];
+                if (key === '$slots')
+                    return instance.slots;
+                return undefined;
+            },
+            has(_target, key) {
+                return key in instance.state || key in instance.props || key in instance || key === '$slots';
+            },
+            set(_target, key, value) {
+                if (typeof key !== 'string')
+                    return false;
+                if (key in instance.state) {
+                    instance.state[key] = value;
+                    return true;
+                }
+                if (key in instance.props) {
+                    instance.props[key] = value;
+                    return true;
+                }
+                return false;
+            },
+        });
+        templateContext = context;
+        const compiled = templateScope.run(() => compileTemplate(definition.template, context, adoptRoot, { preserveServerText }));
+        if (compiled)
+            return compiled;
+        // Server structure could not be paired: compile fresh and morph the
+        // server root's children/attributes, preserving the root identity.
+        const fresh = templateScope.run(() => compileTemplate(definition.template, context));
+        if (adoptRoot) {
+            Array.from(fresh.attributes).forEach((attr) => adoptRoot.setAttribute(attr.name, attr.value));
+            destroyNestedInstances(adoptRoot, fresh);
+            adoptRoot.replaceChildren(...Array.from(fresh.childNodes));
+            return adoptRoot;
+        }
+        return fresh;
+    };
+    instance.scope.add(() => templateScope?.dispose());
+    // Create element inside the component scope so template effects and directive
+    // listeners are disposed automatically when the component is destroyed.
+    const renderBoundary = createErrorBoundary({
+        fallback: (_error) => {
+            const fallback = document.createElement('div');
+            fallback.setAttribute('data-onekit-error-boundary', instance.name);
+            fallback.textContent = 'OneKit component failed to render';
+            return fallback;
+        },
+    });
+    definition.created?.call(instance);
+    if (typeof document !== 'undefined')
+        instance.scope.run(() => {
+            const boundaryResult = renderBoundary.render(() => {
+                if (definition.template) {
+                    instance.element = renderTemplate();
+                }
+                else if (definition.render) {
+                    const rendered = definition.render.call(instance);
+                    if (typeof rendered === 'string') {
+                        const html = sanitizeHTML(rendered);
+                        const tempDiv = document.createElement('div');
+                        tempDiv.innerHTML = html;
+                        instance.element = tempDiv.firstElementChild;
+                    }
+                    else {
+                        previousVNodes.set(instance, rendered);
+                        const renderedNode = render(rendered);
+                        instance.element = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode : null;
+                    }
+                }
+                return instance.element ?? document.createElement('div');
+            });
+            // If render() threw, the boundary fallback is the element to mount;
+            // discarding it left an empty host with a null element.
+            if (!instance.element && boundaryResult instanceof Element) {
+                instance.element = boundaryResult;
+            }
+        });
+    emitDevToolsEvent({ componentId: instance.componentId, name: instance.name});
+    // Store instance
+    if (instance.element) {
+        componentInstances.set(instance.element, instance);
+    }
+    internalHooks.set(instance, {
+        adoptHydrated: (element) => {
+            if (definition.template) {
+                const adopted = renderTemplate(element, true);
+                if (adopted !== element)
+                    swapRootElement(instance, adopted);
+                instance.element = element;
+                componentInstances.set(element, instance);
+            }
+            else if (definition.render) {
+                const rendered = definition.render.call(instance);
+                if (typeof rendered === 'string') {
+                    const wrapper = document.createElement('div');
+                    wrapper.innerHTML = sanitizeHTML(rendered);
+                    const nextElement = wrapper.firstElementChild;
+                    if (nextElement) {
+                        Array.from(nextElement.attributes).forEach((attr) => element.setAttribute(attr.name, attr.value));
+                        destroyNestedInstances(element, nextElement);
+                        element.replaceChildren(...Array.from(nextElement.childNodes));
+                    }
+                    previousVNodes.delete(instance);
+                }
+                else {
+                    const previous = previousVNodes.get(instance);
+                    const patched = patchElement(element, rendered, previous);
+                    previousVNodes.set(instance, rendered);
+                    instance.element = patched ?? element;
+                    componentInstances.set(instance.element, instance);
+                }
+            }
+        },
+    });
+    return instance;
+}
+function activate(component) {
+    if (component.mounted || destroyedInstances.has(component))
+        return;
+    const definitionForMount = components[component.name];
+    definitionForMount?.beforeMount?.call(component);
+    component.mounted = true;
+    emitDevToolsEvent({ componentId: component.componentId, name: component.name});
+    const definition = components[component.name];
+    component.scope.run(() => {
+        definition?.mounted?.call(component);
+        const hooks = lifecycleHooks.get(component);
+        hooks?.onMounted.forEach(hook => hook());
+    });
+}
+function updateComponentProps(component, nextProps) {
+    const definition = components[component.name];
+    const previousProps = { ...component.props };
+    const validatedProps = definition?.props ? validateProps(nextProps, definition.props, component.name) : nextProps;
+    Object.keys(component.props).forEach(key => {
+        if (!(key in validatedProps))
+            delete component.props[key];
+    });
+    Object.assign(component.props, validatedProps);
+    lifecycleHooks.get(component)?.onPropsChanged.forEach(hook => hook(component.props, previousProps));
+    component.update();
+    return component.element;
+}
+function destroy(component) {
+    if (!component || destroyedInstances.has(component))
+        return;
+    destroyedInstances.add(component);
+    const definition = components[component.name];
+    if (component.element)
+        destroyNestedInstances(component.element);
+    definition?.beforeUnmount?.call(component);
+    const hooks = lifecycleHooks.get(component);
+    hooks?.onDestroyed.forEach(hook => hook());
+    if (component.element?.parentNode) {
+        component.element.parentNode.removeChild(component.element);
+    }
+    component.listeners.forEach((listener) => {
+        if (typeof listener === 'object' && listener !== null && 'element' in listener && 'event' in listener && 'handler' in listener) {
+            const { element, event, handler } = listener;
+            element.removeEventListener(event, handler);
+        }
+    });
+    if (component.element)
+        componentInstances.delete(component.element);
+    const wasMounted = component.mounted;
+    component.mounted = false;
+    if (wasMounted)
+        definition?.unmounted?.call(component);
+    // Scope disposal must happen even when there is no element (SSR-created
+    // or already-detached instances), otherwise effects leak.
+    component.scope.dispose();
+    component.element = null;
+    emitDevToolsEvent({ componentId: component.componentId, name: component.name});
+}
+/**
+ * Render a stateful component on the server without a DOM. Returns the
+ * render() result, or interpolated template HTML with directive attributes
+ * stripped. The instance is disposed before returning.
+ */
+function renderStatefulComponentToString(name, props = {}) {
+    const definition = components[name];
+    if (!definition)
+        return null;
+    const instance = create(name, props);
+    if (!instance)
+        return null;
+    try {
+        if (definition.template) {
+            const context = new Proxy({}, {
+                get(_target, key) {
+                    if (key in instance.state)
+                        return instance.state[key];
+                    if (key in instance.props)
+                        return instance.props[key];
+                    if (key in instance && typeof key === 'string')
+                        return instance[key];
+                    if (key === '$slots')
+                        return instance.slots;
+                    return undefined;
+                },
+                has(_target, key) {
+                    return key in instance.state || key in instance.props || key in instance || key === '$slots';
+                },
+            });
+            const escape = (value) => value
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            const html = definition.template
+                .replace(/\s+ok-[a-zA-Z_][\w.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'))?/g, '')
+                .replace(/\{\{([^}]+)\}\}/g, (_match, expression) => {
+                const value = evaluateSafeExpression(String(expression).trim(), context);
+                return value === undefined || value === null ? '' : escape(String(value));
+            });
+            return { kind: 'html', html: sanitizeHTML(html) };
+        }
+        if (definition.render) {
+            const rendered = definition.render.call(instance);
+            return typeof rendered === 'string'
+                ? { kind: 'html', html: sanitizeHTML(rendered) }
+                : { kind: 'vnode', vnode: rendered };
+        }
+        return { kind: 'html', html: '' };
+    }
+    finally {
+        destroy(instance);
+    }
+}
+// Setup function for composition API
+function setupComponent(instance, setupFn) {
+    try {
+        return instance.scope.run(() => setupFn(instance.props));
+    }
+    finally {
+    }
+}
+// Register with the vdom renderer host (breaks the component <-> vdom cycle).
+registerComponentHost({ activate, destroy, updateComponentProps });
 
 // Server-side rendering function
 function renderToString(vnode, context = {}) {
@@ -1307,10 +2549,18 @@ function renderToString(vnode, context = {}) {
         if (tag === 'fragment') {
             return children.map(renderVNode).join('');
         }
-        // Handle component rendering (simplified for SSR)
         if (typeof tag === 'function') {
-            // For functional components, call them to get vnode
+            const stateful = tag;
+            if (stateful.__onekitStateful && stateful.__onekitName) {
+                const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
+                if (!rendered)
+                    throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
+                return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode);
+            }
             const componentResult = tag(props);
+            if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
+                throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
+            }
             return renderVNode(componentResult);
         }
         if (!isSafeTagName(tag))
@@ -1373,10 +2623,18 @@ function renderVNode(node, context = createSSRContext()) {
     if (tag === 'fragment') {
         return children.map(child => renderVNode(child, context)).join('');
     }
-    // Handle component rendering (simplified for SSR)
     if (typeof tag === 'function') {
-        // For functional components, call them to get vnode
+        const stateful = tag;
+        if (stateful.__onekitStateful && stateful.__onekitName) {
+            const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
+            if (!rendered)
+                throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
+            return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode, context);
+        }
         const componentResult = tag(props);
+        if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
+            throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
+        }
         return renderVNode(componentResult, context);
     }
     if (!isSafeTagName(tag))
