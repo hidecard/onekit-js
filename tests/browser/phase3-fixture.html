@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>OneKit Phase 3 browser contracts</title></head>
+  <body>
+    <main>
+      <section aria-label="Router">
+        <output id="route-view">none</output>
+      </section>
+
+      <section aria-label="Focus trap">
+        <button id="before-trap" type="button">Before</button>
+        <button id="open-dialog" type="button">Open dialog</button>
+        <div id="dialog" role="dialog" aria-label="Phase 3 dialog">
+          <button id="trap-first" type="button">First</button>
+          <button id="trap-disabled" type="button" disabled>Disabled</button>
+          <button id="trap-hidden" type="button" hidden>Hidden</button>
+          <button id="trap-mid" type="button">Mid</button>
+          <button id="trap-last" type="button">Last</button>
+        </div>
+      </section>
+
+      <section aria-label="Custom element">
+        <div id="ce-first-home"></div>
+        <div id="ce-second-home"></div>
+      </section>
+    </main>
+
+    <script type="module">
+      import { createRouter, registerWebComponent, trapFocus } from '/dist/onekit.esm.js';
+
+      // --- Router (history mode) -------------------------------------------
+      // The fixture is served from /tests/browser/, so seed the history entry
+      // with the initial route before starting the router, exactly like an
+      // SPA entry document served at its route URL.
+      const routeView = document.querySelector('#route-view');
+      const commits = [];
+      let blockA = false;
+      let router = null;
+
+      const renderRoute = label => () => { routeView.textContent = label; };
+
+      async function startRouter() {
+        window.history.replaceState({}, '', '/phase3/a');
+        router = createRouter([
+          { path: '/phase3/a', beforeEnter: () => !blockA, handler: renderRoute('a') },
+          { path: '/phase3/b', handler: renderRoute('b') },
+          { path: '/phase3/c', handler: renderRoute('c') },
+        ]);
+        router.subscribe(to => commits.push(to.fullPath));
+        await router.start();
+        return routerSnapshot();
+      }
+
+      function routerSnapshot() {
+        return {
+          currentPath: router ? router.getCurrentPath() : null,
+          urlPath: window.location.pathname,
+          view: routeView.textContent,
+          historyLength: window.history.length,
+          commits: commits.slice(),
+        };
+      }
+
+      // --- Focus trap --------------------------------------------------------
+      const dialog = document.querySelector('#dialog');
+      let releaseTrap = null;
+
+      // --- Custom element ----------------------------------------------------
+      registerWebComponent('ok-phase3-card', {
+        name: 'ok-phase3-card',
+        props: {
+          active: { type: 'boolean', default: true },
+          count: { type: 'number', default: 7 },
+          label: { type: 'string', default: 'hi' },
+          userName: { type: 'string', default: 'anon' },
+          items: { type: 'array', default: () => [] },
+        },
+        data: () => ({ mounts: 0 }),
+        mounted() {
+          this.state.mounts += 1;
+          this.update();
+        },
+        render() {
+          const items = this.props.items;
+          return `<span>${String(this.props.active)}|${typeof this.props.count}:${String(this.props.count)}|` +
+            `${String(this.props.label)}|${String(this.props.userName)}|${items.join(',')}|mounts:${this.state.mounts}</span>`;
+        },
+      });
+
+      window.OneKitPhase3 = {
+        startRouter,
+        routerSnapshot,
+        async navigate(path) {
+          await router.navigate(path);
+          return routerSnapshot();
+        },
+        setBlockA(value) { blockA = value; },
+        stopRouter() { router?.stop(); },
+
+        openTrap() {
+          releaseTrap = trapFocus(dialog);
+          return document.activeElement?.id || null;
+        },
+        closeTrap() {
+          releaseTrap?.();
+          releaseTrap = null;
+          return document.activeElement?.id || null;
+        },
+        addTrapButton() {
+          const extra = document.createElement('button');
+          extra.id = 'trap-extra';
+          extra.type = 'button';
+          extra.textContent = 'Extra';
+          dialog.append(extra);
+        },
+        setTrapExtraDisabled(disabled) {
+          document.querySelector('#trap-extra').disabled = disabled;
+        },
+        setTrapLastVisibility(visibility) {
+          document.querySelector('#trap-last').style.visibility = visibility;
+        },
+        removeTrapMid() {
+          document.querySelector('#trap-mid')?.remove();
+        },
+        activeId() { return document.activeElement?.id || null; },
+      };
+    </script>
+  </body>
+</html>

@@ -1,10 +1,22 @@
 import { test, expect } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const performanceBudgets = JSON.parse(
   readFileSync(resolve(process.cwd(), 'scripts/browser-performance-budgets.json'), 'utf8'),
 );
+
+// Write the report under test-results/ and attach it by path, like the heap
+// spec. A body-only attachment never lands on disk, so
+// scripts/record-browser-history.mjs found no *-performance.json reports on
+// firefox/webkit/edge (where the Chromium-only heap spec is skipped), threw,
+// and the follow-up cache save failed on the never-created history directory
+// -- two exit-code-1 ::error annotations inside otherwise green jobs.
+async function attachPerformanceReport(testInfo, name, report) {
+  const reportPath = testInfo.outputPath(name);
+  writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+  await testInfo.attach(name, { path: reportPath, contentType: 'application/json' });
+}
 
 test.describe('OneKit V3 real-browser hydration contracts', () => {
   test('hydrates server DOM and attaches interactive behavior', async ({ page }) => {
@@ -90,10 +102,7 @@ test.describe('OneKit V3 real-browser hydration contracts', () => {
     expect(result.durationMs).toBeLessThanOrEqual(budget.maxDurationMs);
     const report = { ...result, budgetMs: budget.maxDurationMs, warningThresholdMs: budget.maxDurationMs * budget.warningRatio };
     console.log(`[browser-performance] keyed-list ${JSON.stringify(report)}`);
-    await testInfo.attach('keyed-list-performance.json', {
-      body: Buffer.from(JSON.stringify(report, null, 2)),
-      contentType: 'application/json',
-    });
+    await attachPerformanceReport(testInfo, 'keyed-list-performance.json', report);
   });
 
   test('records DOM-heavy patch timing baseline', async ({ page }, testInfo) => {
@@ -112,10 +121,7 @@ test.describe('OneKit V3 real-browser hydration contracts', () => {
     expect(result.durationMs).toBeLessThanOrEqual(budget.maxDurationMs);
     const report = { ...result, budgetMs: budget.maxDurationMs, warningThresholdMs: budget.maxDurationMs * budget.warningRatio };
     console.log(`[browser-performance] dom-heavy ${JSON.stringify(report)}`);
-    await testInfo.attach('dom-heavy-performance.json', {
-      body: Buffer.from(JSON.stringify(report, null, 2)),
-      contentType: 'application/json',
-    });
+    await attachPerformanceReport(testInfo, 'dom-heavy-performance.json', report);
   });
 
   test('records large SSR hydration timing baseline', async ({ page }, testInfo) => {
@@ -135,10 +141,7 @@ test.describe('OneKit V3 real-browser hydration contracts', () => {
     expect(result.durationMs).toBeLessThanOrEqual(budget.maxDurationMs);
     const report = { ...result, budgetMs: budget.maxDurationMs, warningThresholdMs: budget.maxDurationMs * budget.warningRatio };
     console.log(`[browser-performance] ssr-hydration ${JSON.stringify(report)}`);
-    await testInfo.attach('ssr-hydration-performance.json', {
-      body: Buffer.from(JSON.stringify(report, null, 2)),
-      contentType: 'application/json',
-    });
+    await attachPerformanceReport(testInfo, 'ssr-hydration-performance.json', report);
   });
 
   test('records slot-heavy hydration timing baseline and projection shape', async ({ page }, testInfo) => {
@@ -159,10 +162,7 @@ test.describe('OneKit V3 real-browser hydration contracts', () => {
     expect(result.durationMs).toBeLessThanOrEqual(budget.maxDurationMs);
     const report = { ...result, budgetMs: budget.maxDurationMs, warningThresholdMs: budget.maxDurationMs * budget.warningRatio };
     console.log(`[browser-performance] slot-heavy ${JSON.stringify(report)}`);
-    await testInfo.attach('slot-heavy-performance.json', {
-      body: Buffer.from(JSON.stringify(report, null, 2)),
-      contentType: 'application/json',
-    });
+    await attachPerformanceReport(testInfo, 'slot-heavy-performance.json', report);
   });
 
   test('records slot-heavy post-hydration content update timing baseline', async ({ page }, testInfo) => {
@@ -183,10 +183,7 @@ test.describe('OneKit V3 real-browser hydration contracts', () => {
     expect(result.durationMs).toBeLessThanOrEqual(budget.maxDurationMs);
     const report = { ...result, budgetMs: budget.maxDurationMs, warningThresholdMs: budget.maxDurationMs * budget.warningRatio };
     console.log(`[browser-performance] slot-heavy-update ${JSON.stringify(report)}`);
-    await testInfo.attach('slot-heavy-update-performance.json', {
-      body: Buffer.from(JSON.stringify(report, null, 2)),
-      contentType: 'application/json',
-    });
+    await attachPerformanceReport(testInfo, 'slot-heavy-update-performance.json', report);
   });
 
   test('records controlled-input hydration, patch, and input-event timing baseline', async ({ page }, testInfo) => {
@@ -207,10 +204,7 @@ test.describe('OneKit V3 real-browser hydration contracts', () => {
     expect(result.durationMs).toBeLessThanOrEqual(budget.maxDurationMs);
     const report = { ...result, budgetMs: budget.maxDurationMs, warningThresholdMs: budget.maxDurationMs * budget.warningRatio };
     console.log(`[browser-performance] controlled-inputs ${JSON.stringify(report)}`);
-    await testInfo.attach('controlled-inputs-performance.json', {
-      body: Buffer.from(JSON.stringify(report, null, 2)),
-      contentType: 'application/json',
-    });
+    await attachPerformanceReport(testInfo, 'controlled-inputs-performance.json', report);
   });
 
   test('records slot-heavy keyed reorder timing and preserves projected node identity', async ({ page }, testInfo) => {
@@ -231,10 +225,7 @@ test.describe('OneKit V3 real-browser hydration contracts', () => {
     expect(result.durationMs).toBeLessThanOrEqual(budget.maxDurationMs);
     const report = { ...result, budgetMs: budget.maxDurationMs, warningThresholdMs: budget.maxDurationMs * budget.warningRatio };
     console.log(`[browser-performance] slot-heavy-reorder ${JSON.stringify(report)}`);
-    await testInfo.attach('slot-heavy-reorder-performance.json', {
-      body: Buffer.from(JSON.stringify(report, null, 2)),
-      contentType: 'application/json',
-    });
+    await attachPerformanceReport(testInfo, 'slot-heavy-reorder-performance.json', report);
   });
 
   test('disposes listeners, refs, and vnode metadata without rewriting the DOM', async ({ page }) => {
