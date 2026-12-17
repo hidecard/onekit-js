@@ -71,6 +71,20 @@ function parseOutputDir(values) {
   return readOption(control, '--out-dir') ?? 'dist';
 }
 
+const SUBCOMMAND_HELP = {
+  create: 'Usage: onekit create <name> [--template ts|js] [--full-stack]',
+  build: 'Usage: onekit build [--out-dir <dir>] [--no-minify]',
+  dev: 'Usage: onekit dev [--cwd <dir>] [-- vite-options]',
+  preview: 'Usage: onekit preview [--cwd <dir>] [--out-dir <dir>] [-- vite-options]',
+  test: 'Usage: onekit test [--cwd <dir>] [-- test-runner-options]',
+};
+
+async function printVersion() {
+  const { readFile } = await import('node:fs/promises');
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  console.log(pkg.version);
+}
+
 function printHelp() {
   console.log(`OneKit JS CLI
 
@@ -87,7 +101,11 @@ Usage:
 }
 
 try {
-  if (command === 'create') {
+  if (command === '--version' || command === '-v' || command === 'version') {
+    await printVersion();
+  } else if (SUBCOMMAND_HELP[command] && (args.includes('--help') || args.includes('-h'))) {
+    console.log(SUBCOMMAND_HELP[command]);
+  } else if (command === 'create') {
     const { appName, template, fullStack } = parseCreateArgs(args);
     const result = await createApp(appName, { template, fullStack });
     console.log(`Created OneKit ${template.toUpperCase()}${fullStack ? ' full-stack' : ''} app: ${result.appPath}`);
@@ -107,7 +125,8 @@ try {
         : await runner.runTest(forwarded, { cwd });
     if (exitCode !== 0) process.exitCode = exitCode;
   } else if (command === 'help' || command === '--help' || command === '-h') {
-    printHelp();
+    if (args[0] && SUBCOMMAND_HELP[args[0]]) console.log(SUBCOMMAND_HELP[args[0]]);
+    else printHelp();
   } else {
     throw new CliError(`Unknown command: ${command}.`, {
       code: 'UNKNOWN_COMMAND',
