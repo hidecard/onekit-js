@@ -181,6 +181,7 @@ export interface MutationOptions<TData, TVariables, TContext = unknown> {
 }
 
 interface QueryRecord<T> {
+  generation: number;
   state: QueryState<T>;
   promise?: Promise<T>;
   controller?: AbortController;
@@ -245,6 +246,7 @@ export class QueryClient {
     let record = this.records.get(normalized) as QueryRecord<T> | undefined;
     if (!record) {
       record = {
+        generation: 0,
         state: {
           status: options.initialData === undefined ? 'idle' : 'success',
           data: options.initialData,
@@ -274,13 +276,21 @@ export class QueryClient {
     const record = this.record<T>(key, options);
     record.loader = loader;
     record.options = options;
-    if (record.promise) return record.promise;
+    if (record.promise) {
+      // A cancelled/aborted in-flight fetch must not poison the next caller:
+      // wait for it to settle, then start fresh.
+      if (record.controller?.signal.aborted) {
+        return record.promise.catch(() => undefined).then(() => this.fetch(key, loader, options));
+      }
+      return record.promise;
+    }
     const freshness = options.staleTime ?? options.revalidate;
     const isFresh = record.state.status === 'success' && freshness !== undefined
       && Date.now() - record.state.updatedAt < freshness;
     if (isFresh) return record.state.data as T;
 
     const controller = createController(options.signal);
+    const generation = ++record.generation;
     record.controller = controller;
     record.state = { ...record.state, status: 'pending', error: undefined };
     this.notify(record);
@@ -293,9 +303,11 @@ export class QueryClient {
         try {
           if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
           const data = await loader({ signal: controller.signal });
-          record.state = { status: 'success', data, updatedAt: Date.now() };
-          this.notify(record);
-          this.schedulePersist();
+          if (record.generation === generation) {
+            record.state = { status: 'success', data, updatedAt: Date.now() };
+            this.notify(record);
+            this.schedulePersist();
+          }
           return data;
         } catch (error) {
           const canRetry = typeof retry === 'function' ? retry(attempt, error) : attempt < maxRetries;
@@ -305,15 +317,19 @@ export class QueryClient {
             await sleep(wait, controller.signal);
             continue;
           }
-          record.state = { ...record.state, status: 'error', error, updatedAt: Date.now() };
-          this.notify(record);
-          this.schedulePersist();
+          if (record.generation === generation) {
+            record.state = { ...record.state, status: 'error', error, updatedAt: Date.now() };
+            this.notify(record);
+            this.schedulePersist();
+          }
           throw error;
         }
       }
     })().finally(() => {
-      record.promise = undefined;
-      record.controller = undefined;
+      if (record.generation === generation) {
+        record.promise = undefined;
+        record.controller = undefined;
+      }
     });
     return record.promise;
   }
@@ -380,12 +396,14 @@ export class QueryClient {
   ): Promise<TData> {
     const controller = createController(options.signal);
     const optimistic = options.optimistic;
-    const previous = optimistic ? this.getData(optimistic.key) : undefined;
-    const context = await options.onMutate?.(variables);
-    if (optimistic) this.setData(optimistic.key, optimistic.update(previous, variables));
+    const previousState = optimistic ? this.getState(optimistic.key) : undefined;
+    const previous = previousState?.data;
+    let context: TContext | undefined;
     let data: TData | undefined;
     let error: unknown;
     try {
+      context = await options.onMutate?.(variables);
+      if (optimistic) this.setData(optimistic.key, optimistic.update(previous, variables));
       const retry = options.retry;
       const maxRetries = typeof retry === 'number' ? Math.max(0, retry) : 0;
       let attempt = 0;
@@ -393,8 +411,7 @@ export class QueryClient {
         try {
           if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
           data = await options.mutationFn(variables, { signal: controller.signal });
-          await options.onSuccess?.(data, variables, context);
-          return data;
+          break;
         } catch (caught) {
           error = caught;
           const canRetry = typeof retry === 'function' ? retry(attempt, caught) : attempt < maxRetries;
@@ -405,15 +422,30 @@ export class QueryClient {
             continue;
           }
           if (optimistic) {
-            const rolledBack = optimistic.rollback
-              ? optimistic.rollback(this.getData(optimistic.key), context as TContext, variables)
-              : previous;
-            this.setData(optimistic.key, rolledBack);
+            if (optimistic.rollback) {
+              this.setData(optimistic.key, optimistic.rollback(this.getData(optimistic.key), context as TContext, variables));
+            } else if (previousState && previousState.status === 'success') {
+              this.setData(optimistic.key, previous);
+            } else {
+              // No previous data: restore idle instead of a fake success
+              // holding undefined, which staleTime fetches would serve.
+              const record = this.record(optimistic.key);
+              record.state = { status: 'idle', data: undefined, updatedAt: 0 };
+              this.notify(record);
+            }
           }
           await options.onError?.(caught, variables, context);
           throw caught;
         }
       }
+      error = undefined;
+      // onSuccess is a post-success hook: its failure must not retry or
+      // roll back the already-committed mutation.
+      await options.onSuccess?.(data as TData, variables, context);
+      return data as TData;
+    } catch (caught) {
+      if (error === undefined) error = caught;
+      throw caught;
     } finally {
       await options.onSettled?.(data, error, variables, context);
     }
@@ -475,10 +507,12 @@ export class QueryClient {
       const state = entry.state as QueryState<unknown>;
       if (!['idle', 'pending', 'success', 'error'].includes(state.status)) continue;
       const record = this.records.get(entry.key) ?? {
+        generation: 0,
         state: { status: 'idle', updatedAt: 0 } as QueryState<unknown>,
         tags: new Set<string>(),
         listeners: new Set<(state: QueryState<unknown>) => void>(),
       };
+      record.generation = (record.generation ?? 0) + 1;
       record.state = { ...state };
       if (Array.isArray(entry.tags)) for (const tag of entry.tags) if (typeof tag === 'string' && tag) record.tags.add(tag);
       record.promise = undefined;
@@ -535,7 +569,9 @@ export class QueryClient {
   }
 
   private notify<T>(record: QueryRecord<T>): void {
-    for (const listener of record.listeners) listener(record.state);
+    for (const listener of record.listeners) {
+      try { listener(record.state); } catch (error) { console.error('OneKit query listener failed:', error); }
+    }
   }
 }
 

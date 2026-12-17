@@ -67,6 +67,9 @@ export function renderToString(vnode: VNode | string, context: SSRContext = {}):
       return renderBodyTag(node, ctx);
     }
 
+    if (tag === 'fragment') {
+      return children.map(renderVNode).join('');
+    }
     // Handle component rendering (simplified for SSR)
     if (typeof tag === 'function') {
       // For functional components, call them to get vnode
@@ -74,6 +77,7 @@ export function renderToString(vnode: VNode | string, context: SSRContext = {}):
       return renderVNode(componentResult);
     }
 
+    if (!isSafeTagName(tag)) return children.map(renderVNode).join('');
     // Regular HTML element
     const attrs = renderAttributes(props);
     const childrenHtml = children.map(renderVNode).join('');
@@ -138,6 +142,9 @@ function renderVNode(node: VNode | string, context: SSRContext = createSSRContex
     return renderBodyTag(node, context);
   }
 
+  if (tag === 'fragment') {
+    return children.map(child => renderVNode(child, context)).join('');
+  }
   // Handle component rendering (simplified for SSR)
   if (typeof tag === 'function') {
     // For functional components, call them to get vnode
@@ -145,6 +152,7 @@ function renderVNode(node: VNode | string, context: SSRContext = createSSRContex
     return renderVNode(componentResult, context);
   }
 
+  if (!isSafeTagName(tag)) return children.map(child => renderVNode(child, context)).join('');
   // Regular HTML element
   const attrs = renderAttributes(props);
   const childrenHtml = children.map(child => renderVNode(child, context)).join('');
@@ -207,32 +215,44 @@ function renderBodyTag(node: VNode, context: SSRContext): string {
   return `<body${attrs}>${content}</body>`;
 }
 
+const SAFE_ATTR_NAME = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
+
+function isSafeTagName(tag: unknown): tag is string {
+  return typeof tag === 'string' && /^[A-Za-z][A-Za-z0-9-]*$/.test(tag);
+}
+
+function hyphenateStyleKey(key: string): string {
+  if (key.startsWith('--')) return key;
+  return key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+}
+
 function renderAttributes(props: Record<string, unknown>): string {
   const attrs: string[] = [];
 
-  for (const [key, value] of Object.entries(props)) {
-    if (key === 'key' || key === 'children') continue;
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (key === 'key' || key === 'children' || key === 'ref') continue;
+    if (value === null || value === undefined) continue;
 
-    if (key === 'className') {
-      attrs.push(`class="${escapeHtml(String(value))}"`);
-    } else if (key === 'style' && typeof value === 'object') {
+    const attrName = key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key;
+    if (!SAFE_ATTR_NAME.test(attrName)) continue;
+
+    if (key === 'style' && typeof value === 'object') {
       const styleStr = Object.entries(value as Record<string, string>)
         .map(([k, v]) => {
           const safeValue = sanitizeStyleValue(String(v));
-          return safeValue ? `${k}:${safeValue}` : '';
+          return safeValue ? `${hyphenateStyleKey(k)}:${safeValue}` : '';
         })
         .filter(Boolean)
         .join(';');
       if (styleStr) attrs.push(`style="${escapeHtml(styleStr)}"`);
     } else if (/^on/i.test(key)) {
-      // Never serialize event-handler props, including attacker-controlled strings.
       continue;
     } else if (['href', 'src', 'action', 'formaction', 'poster'].includes(key.toLowerCase()) && !isSafeURL(String(value))) {
       continue;
     } else if (typeof value === 'boolean') {
-      if (value) attrs.push(key);
-    } else if (value !== null && value !== undefined) {
-      attrs.push(`${key}="${escapeHtml(String(value))}"`);
+      if (value) attrs.push(attrName);
+    } else if (typeof value !== 'function' && typeof value !== 'object') {
+      attrs.push(`${attrName}="${escapeHtml(String(value))}"`);
     }
   }
 
@@ -658,6 +678,13 @@ export class StreamingRenderer {
     }
     const { tag, props, children } = resolved;
 
+    if (tag === 'fragment' || (typeof tag !== 'function' && !isSafeTagName(tag))) {
+      for (const child of children) {
+        if (typeof child === 'string') await writer.write(escapeHtml(child));
+        else await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary);
+      }
+      return;
+    }
     // Handle async components
     if (typeof tag === 'function') {
       const componentResult = await (tag as Function)(props);
@@ -691,6 +718,9 @@ export class StreamingRenderer {
     const resolved = await vnode;
     if (typeof resolved === 'string') return escapeHtml(resolved);
     const { tag, props, children } = resolved;
+    if (tag === 'fragment' || (typeof tag !== 'function' && !isSafeTagName(tag))) {
+      return (await Promise.all(children.map(child => this.renderVNodeToStringAsync(child, signal)))).join('');
+    }
     if (typeof tag === 'function') {
       return this.renderVNodeToStringAsync(await (tag as Function)(props), signal);
     }

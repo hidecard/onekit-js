@@ -66,8 +66,8 @@ export function createRouteManifest(routes: readonly Route[] = []): RouteManifes
         ? `${parentPath.replace(/\/$/, '')}/${route.path.replace(/^\//, '')}`
         : route.path;
       const entry: RouteManifestEntry = {
-        path: normalizePath(path),
-        ...(parentPath ? { parentPath: normalizePath(parentPath) } : {}),
+        path: normalizePatternPath(path),
+        ...(parentPath ? { parentPath: normalizePatternPath(parentPath) } : {}),
         hasLoader: typeof route.loader === 'function',
         hasLazyComponent: typeof route.lazy === 'function',
         ...(route.queryKey !== undefined && typeof route.queryKey !== 'function' ? { queryKey: route.queryKey } : {}),
@@ -159,6 +159,15 @@ function normalizePath(path: string): string {
   return normalized.startsWith('/') ? normalized : `/${normalized}`;
 }
 
+// Route patterns may contain optional-segment markers (`:tab?`, `*?`), so
+// they must not go through normalizePath, which strips `?` as a query string.
+function normalizePatternPath(path: string): string {
+  const withoutHash = path.split('#')[0];
+  const normalized = withoutHash.replace(/\\+/g, '/').replace(/\/+/g, '/');
+  if (normalized.length > 1 && normalized.endsWith('/')) return normalized.slice(0, -1);
+  return normalized.startsWith('/') ? normalized : `/${normalized}`;
+}
+
 function parseLocation(input: string): RouteLocation {
   const raw = input || '/';
   const hashIndex = raw.indexOf('#');
@@ -166,7 +175,7 @@ function parseLocation(input: string): RouteLocation {
   const hash = hashIndex >= 0 ? raw.slice(hashIndex) : '';
   const queryIndex = beforeHash.indexOf('?');
   const path = normalizePath(queryIndex >= 0 ? beforeHash.slice(0, queryIndex) : beforeHash);
-  const query: QueryParams = {};
+  const query: QueryParams = Object.create(null) as QueryParams;
   if (queryIndex >= 0) {
     const params = new URLSearchParams(beforeHash.slice(queryIndex + 1));
     params.forEach((value, key) => {
@@ -182,10 +191,10 @@ function parseLocation(input: string): RouteLocation {
 
 function compilePath(pattern: string): { regex: RegExp; keys: string[] } {
   const keys: string[] = [];
-  const segments = normalizePath(pattern).split('/').filter(Boolean);
+  const segments = normalizePatternPath(pattern).split('/').filter(Boolean);
   const source = segments.map(segment => {
     if (segment.startsWith(':')) {
-      keys.push(segment.slice(1).replace(/\\?$/, ''));
+      keys.push(segment.slice(1).replace(/\?$/, ''));
       return segment.endsWith('?') ? '(?:/([^/]+))?' : '/([^/]+)';
     }
     if (segment === '*?') {
@@ -215,17 +224,30 @@ function matchRoute(route: Route, location: RouteLocation): RouteParams | null {
   const match = location.path.match(regex);
   if (!match) return null;
   return keys.reduce<RouteParams>((params, key, index) => {
-    params[key] = decodeURIComponent(match[index + 1] || '');
+    const raw = match[index + 1] || '';
+    try {
+      params[key] = decodeURIComponent(raw);
+    } catch {
+      // Malformed percent-encoding in a user-supplied URL must not crash
+      // navigation; keep the raw segment as the param value.
+      params[key] = raw;
+    }
     return params;
-  }, {});
+  }, Object.create(null) as RouteParams);
 }
 
 function matchRoutePrefix(route: Route, location: RouteLocation): RouteParams | null {
-  const patternSegments = normalizePath(route.path).split('/').filter(Boolean);
+  const patternSegments = normalizePatternPath(route.path).split('/').filter(Boolean);
   const locationSegments = normalizePath(location.path).split('/').filter(Boolean);
   if (locationSegments.length < patternSegments.length) return null;
   const prefixLocation = { ...location, path: `/${locationSegments.slice(0, patternSegments.length).join('/')}` };
   return matchRoute(route, prefixLocation);
+}
+
+function redirectTarget(result: NavigationResult): string | null {
+  if (typeof result === 'string') return result;
+  if (result && typeof result === 'object') return result.fullPath || result.path || null;
+  return null;
 }
 
 export class Router<AppContext = unknown> {
@@ -238,6 +260,8 @@ export class Router<AppContext = unknown> {
   private navigationToken = 0;
   private activeNavigation?: AbortController;
   private hydratedRouteData?: RouteDataSnapshot;
+  private startPromise?: Promise<MatchedRoute | null>;
+  private lazyPromises = new WeakMap<Route, Promise<void>>();
   private readonly options: RouterOptions<AppContext>;
   private readonly popstateHandler = () => { void this.resolve(this.readBrowserPath(), false); };
 
@@ -309,10 +333,12 @@ export class Router<AppContext = unknown> {
   }
 
   start(): Promise<MatchedRoute | null> {
-    if (this.started) return Promise.resolve(this.currentMatch);
+    if (this.started) return this.startPromise ?? Promise.resolve(this.currentMatch);
     this.started = true;
     if (typeof window !== 'undefined' && this.options.mode !== 'memory') window.addEventListener('popstate', this.popstateHandler);
-    return this.resolve(this.options.initialPath ?? this.readBrowserPath(), false);
+    this.startPromise = this.resolve(this.options.initialPath ?? this.readBrowserPath(), false)
+      .finally(() => { this.startPromise = undefined; });
+    return this.startPromise;
   }
 
   stop(): void {
@@ -321,6 +347,7 @@ export class Router<AppContext = unknown> {
     this.activeNavigation?.abort();
     this.activeNavigation = undefined;
     this.started = false;
+    this.startPromise = undefined;
   }
 
   navigate(path: string): Promise<MatchedRoute | null> {
@@ -360,7 +387,7 @@ export class Router<AppContext = unknown> {
   back(): void { if (typeof window !== 'undefined' && this.options.mode !== 'memory') window.history.back(); }
   forward(): void { if (typeof window !== 'undefined' && this.options.mode !== 'memory') window.history.forward(); }
 
-  async resolve(input: string, push = false): Promise<MatchedRoute | null> {
+  async resolve(input: string, push = false, redirectDepth = 0): Promise<MatchedRoute | null> {
     const navigationToken = ++this.navigationToken;
     this.activeNavigation?.abort();
     const controller = new AbortController();
@@ -376,7 +403,8 @@ export class Router<AppContext = unknown> {
     const guardResult = await this.runGuard(this.options.beforeEach, baseContext);
     if (!isCurrentNavigation()) return null;
     if (guardResult === false) return null;
-    if (typeof guardResult === 'string' && guardResult !== to.fullPath) return this.resolve(guardResult, true);
+    const globalRedirect = redirectTarget(guardResult);
+    if (globalRedirect && globalRedirect !== to.fullPath) return this.followRedirect(globalRedirect, redirectDepth);
     if (!route) {
       this.current = to;
       this.currentMatch = null;
@@ -389,7 +417,8 @@ export class Router<AppContext = unknown> {
       const routeGuard = await this.runGuard(record.route.beforeEnter, { ...context, to: record.location });
       if (!isCurrentNavigation()) return null;
       if (routeGuard === false) return null;
-      if (typeof routeGuard === 'string' && routeGuard !== to.fullPath) return this.resolve(routeGuard, true);
+      const routeRedirect = redirectTarget(routeGuard);
+      if (routeRedirect && routeRedirect !== to.fullPath) return this.followRedirect(routeRedirect, redirectDepth);
     }
     for (const record of records) {
       await this.ensureLazyComponent(record.route);
@@ -445,7 +474,7 @@ export class Router<AppContext = unknown> {
         const prefixParams = route.children ? matchRoutePrefix(routeWithFullPath, location) : null;
         if (prefixParams && route.children) {
           const parentLocation = { ...location, params: { ...prefixParams } };
-          const childMatch = search(route.children, normalizePath(fullPattern), [
+          const childMatch = search(route.children, normalizePatternPath(fullPattern), [
             ...parentMatches,
             { route, location: parentLocation },
           ]);
@@ -480,7 +509,11 @@ export class Router<AppContext = unknown> {
 
   private consumeHydratedData(location: RouteLocation, records: readonly RouteMatch[]): readonly unknown[] | undefined {
     const snapshot = this.hydratedRouteData;
-    if (!snapshot || snapshot.fullPath !== location.fullPath || snapshot.routes.length !== records.length) return undefined;
+    if (!snapshot) return undefined;
+    // One-shot: a snapshot is only for the next navigation. If it does not
+    // match, drop it instead of applying stale data to a later visit.
+    this.hydratedRouteData = undefined;
+    if (snapshot.fullPath !== location.fullPath || snapshot.routes.length !== records.length) return undefined;
     if (snapshot.routes.some((entry, index) => entry.path !== records[index]?.route.path)) return undefined;
     this.hydratedRouteData = undefined;
     return snapshot.routes.map(entry => entry.data);
@@ -511,10 +544,24 @@ export class Router<AppContext = unknown> {
 
   private async ensureLazyComponent(route: Route): Promise<void> {
     if (!route.lazy || route.component !== undefined) return;
-    const loaded = await route.lazy();
-    route.component = loaded && typeof loaded === 'object' && 'default' in loaded
-      ? (loaded as { default: unknown }).default
-      : loaded;
+    let pending = this.lazyPromises.get(route);
+    if (!pending) {
+      pending = (async () => {
+        const loaded = await route!.lazy!();
+        route.component = loaded && typeof loaded === 'object' && 'default' in loaded
+          ? (loaded as { default: unknown }).default
+          : loaded;
+      })().finally(() => { this.lazyPromises.delete(route); });
+      this.lazyPromises.set(route, pending);
+    }
+    await pending;
+  }
+
+  private followRedirect(target: string, redirectDepth: number): Promise<MatchedRoute | null> {
+    if (redirectDepth >= 10) {
+      throw new Error(`OneKit router: redirect loop detected (more than 10 guard redirects, last target ${target})`);
+    }
+    return this.resolve(target, true, redirectDepth + 1);
   }
 
   private updateHead(records: readonly RouteMatch[]): void {
@@ -533,8 +580,14 @@ export class Router<AppContext = unknown> {
   }
 
   private notify(to: RouteLocation, from: RouteLocation | null, matched: MatchedRoute | null): void {
-    this.listeners.forEach(listener => listener(to, from));
-    this.matchedListeners.forEach(listener => listener(matched, from));
+    // Isolate listeners: one throwing subscriber must not block the rest or
+    // leave the committed navigation half-notified.
+    this.listeners.forEach(listener => {
+      try { listener(to, from); } catch (error) { console.error('OneKit router listener failed:', error); }
+    });
+    this.matchedListeners.forEach(listener => {
+      try { listener(matched, from); } catch (error) { console.error('OneKit router matched listener failed:', error); }
+    });
   }
 
   private applyBase(path: string): string {
@@ -549,6 +602,7 @@ export class Router<AppContext = unknown> {
     const base = rawBase ? normalizePath(rawBase) : '';
     if (!base || base === '/' ) return path;
     if (path === base) return '/';
+    if (path.startsWith(`${base}?`) || path.startsWith(`${base}#`)) return `/${path.slice(base.length)}`;
     if (path.startsWith(`${base}/`)) return path.slice(base.length) || '/';
     return path;
   }

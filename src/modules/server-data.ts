@@ -53,6 +53,8 @@ function createAbortSignal(signal?: AbortSignal): { signal: AbortSignal; dispose
 export function createServerData<TInput, TData>(options: ServerDataOptions<TInput, TData>): ServerDataResource<TInput, TData> {
   const keyFor = options.key ?? defaultKey;
   const pending = new Map<string, Promise<TData>>();
+  const generations = new Map<string, number>();
+  let clearGeneration = 0;
   const localCache = new Map<string, ServerDataCacheEntry<TData>>();
   const cache = options.cache;
 
@@ -71,14 +73,21 @@ export function createServerData<TInput, TData>(options: ServerDataOptions<TInpu
   return {
     async load(input, requestOptions = {}) {
       const key = keyFor(input);
+      const generationAtStart = generations.get(key) ?? 0;
+      const clearedAtStart = clearGeneration;
       const cached = await get(key);
       if (cached && (options.staleTime === undefined || Date.now() - cached.updatedAt < options.staleTime)) return cached.data;
       const existing = pending.get(key);
       if (existing) return existing;
 
       const { signal, dispose } = createAbortSignal(requestOptions.signal);
+      const generation = generationAtStart;
+      const clearedAt = clearedAtStart;
       const promise = Promise.resolve(options.load(input, { request: requestOptions.request, signal }))
         .then(async data => {
+          // Invalidated/cleared while loading: return the value to this
+          // caller but do not resurrect it into the cache.
+          if ((generations.get(key) ?? 0) !== generation || clearGeneration !== clearedAt) return data;
           const updatedAt = Date.now();
           const entry = {
             data,
@@ -91,22 +100,27 @@ export function createServerData<TInput, TData>(options: ServerDataOptions<TInpu
         })
         .finally(() => {
           dispose();
-          pending.delete(key);
+          if (pending.get(key) === promise) pending.delete(key);
         });
       pending.set(key, promise);
       return promise;
     },
     async invalidate(input) {
       if (input === undefined) {
+        clearGeneration += 1;
+        pending.clear();
         localCache.clear();
         await cache?.clear?.();
         return;
       }
       const key = keyFor(input);
+      generations.set(key, (generations.get(key) ?? 0) + 1);
+      pending.delete(key);
       localCache.delete(key);
       await cache?.delete?.(key);
     },
     async clear() {
+      clearGeneration += 1;
       pending.clear();
       localCache.clear();
       await cache?.clear?.();

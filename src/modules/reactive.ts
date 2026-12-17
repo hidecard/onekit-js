@@ -40,6 +40,9 @@ const watchers: { [key: string]: Watcher[] } = {};
 // Dependency tracking
 const targetMap = new WeakMap<object, Map<string | symbol, Set<EffectFn>>>();
 const proxyCache = new WeakMap<object, object>();
+const proxySet = new WeakSet<object>();
+const rawMap = new WeakMap<object, object>();
+const ITERATE_KEY = Symbol('onekit.iterate');
 let activeEffect: EffectFn | null = null;
 const effectStack: EffectFn[] = [];
 
@@ -59,9 +62,16 @@ function queueJob(job: EffectFn) {
 }
 
 function flushJobs() {
-  updateQueue.forEach(job => job());
+  if (isFlushing && updateQueue.size === 0) { isFlushing = false; return; }
+  const jobs = Array.from(updateQueue);
   updateQueue.clear();
+  let firstError: unknown;
+  for (const job of jobs) {
+    if (job.stopped) continue;
+    try { job(); } catch (error) { if (firstError === undefined) firstError = error; }
+  }
   isFlushing = false;
+  if (firstError !== undefined) throw firstError;
 }
 
 function runCleanups(effectFn: EffectFn) {
@@ -139,6 +149,7 @@ function trigger(target: object, key: string | symbol, oldValue?: unknown, newVa
 
   if (effectsToRun.size === 0) return;
   effectsToRun.forEach(effect => {
+    if (effect.stopped) return;
     if (effect.options?.scheduler) {
       effect.options.scheduler(effect);
     } else {
@@ -151,7 +162,15 @@ function trigger(target: object, key: string | symbol, oldValue?: unknown, newVa
   });
 }
 
+function isPlainObjectOrArray(value: object): boolean {
+  if (Array.isArray(value)) return true;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 export function reactive<T extends object>(obj: T): T {
+  if (proxySet.has(obj)) return obj;
+  if (!isPlainObjectOrArray(obj)) return obj;
   const cached = proxyCache.get(obj);
   if (cached) return cached as T;
 
@@ -165,21 +184,47 @@ export function reactive<T extends object>(obj: T): T {
       return result;
     },
     set(target, key, value, receiver) {
+      const rawValue = (typeof value === 'object' && value !== null && rawMap.has(value))
+        ? rawMap.get(value) : value;
+      const hadKey = Object.prototype.hasOwnProperty.call(target, key);
       const oldValue = Reflect.get(target, key, receiver);
-      const result = Reflect.set(target, key, value, receiver);
-      if (oldValue !== value) {
-        trigger(target, key, oldValue, value);
-        // Also trigger watchers for backward compatibility
+      const result = Reflect.set(target, key, rawValue, receiver);
+      if (!Object.is(oldValue, rawValue)) {
+        trigger(target, key, oldValue, rawValue);
+        if (!hadKey) trigger(target, ITERATE_KEY);
         if (watchers[key as string]) {
           watchers[key as string].forEach(watcher => {
-            watcher.callback(value, oldValue, watcher.property);
+            watcher.callback(rawValue, oldValue, watcher.property);
           });
         }
+      } else if (!hadKey) {
+        trigger(target, ITERATE_KEY);
       }
       return result;
+    },
+    deleteProperty(target, key) {
+      const hadKey = Object.prototype.hasOwnProperty.call(target, key);
+      const oldValue = Reflect.get(target, key);
+      const result = Reflect.deleteProperty(target, key);
+      if (result && hadKey) {
+        trigger(target, key, oldValue, undefined);
+        trigger(target, ITERATE_KEY);
+        if (Array.isArray(target) && isArrayIndex(key)) trigger(target, 'length');
+      }
+      return result;
+    },
+    has(target, key) {
+      track(target, key);
+      return Reflect.has(target, key);
+    },
+    ownKeys(target) {
+      track(target, ITERATE_KEY);
+      return Reflect.ownKeys(target);
     }
   });
   proxyCache.set(obj, proxy);
+  proxySet.add(proxy);
+  rawMap.set(proxy, obj);
   return proxy;
 }
 
@@ -310,22 +355,43 @@ export function watch(
       }
     };
   } else if (typeof source === 'function') {
-    getter = source as () => unknown;
+    const sourceGetter = source as () => unknown;
+    getter = () => {
+      const value = sourceGetter();
+      return options.deep ? traverse(value, true) : value;
+    };
   } else if (typeof source === 'object' && source !== null) {
-    getter = () => traverse(source, options.deep ?? true);
+    getter = () => {
+      if (options.deep ?? true) return traverse(source, true);
+      // Shallow: track the object's own keys without descending.
+      for (const key of Object.keys(source as object)) {
+        void (source as Record<string, unknown>)[key];
+      }
+      return source;
+    };
   } else {
     throw new Error('Invalid watch source');
   }
 
+  let stopped = false;
   const job = () => {
+    if (stopped) return;
     const newValue = runner();
-    callback(newValue, oldValue);
+    const previousValue = oldValue;
     oldValue = newValue;
+    callback(newValue, previousValue);
   };
+  const queuedJob = (() => job()) as EffectFn;
+  queuedJob.deps = [];
+  queuedJob.cleanups = [];
 
   const runner = effect(getter, {
     lazy: true,
-    scheduler: job
+    scheduler: () => {
+      if (stopped) return;
+      if (batchDepth > 0) queueJob(queuedJob);
+      else job();
+    }
   });
 
   if (options.immediate) {
@@ -335,6 +401,8 @@ export function watch(
   }
 
   return () => {
+    stopped = true;
+    queuedJob.stopped = true;
     stop(runner);
   };
 }

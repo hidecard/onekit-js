@@ -417,7 +417,8 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
     },
   });
 
-  instance.scope.run(() => renderBoundary.render(() => {
+  instance.scope.run(() => {
+    const boundaryResult = renderBoundary.render(() => {
     if (definition.template) {
       instance.element = renderTemplate();
     } else if (definition.render) {
@@ -433,7 +434,13 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
       }
     }
     return instance.element ?? document.createElement('div');
-  }));
+    });
+    // If render() threw, the boundary fallback is the element to mount;
+    // discarding it left an empty host with a null element.
+    if (!instance.element && boundaryResult instanceof Element) {
+      instance.element = boundaryResult;
+    }
+  });
 
   // Add lifecycle hooks
   definition.beforeCreate?.call(instance);
