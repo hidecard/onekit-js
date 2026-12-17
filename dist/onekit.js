@@ -5539,7 +5539,31 @@
         };
     }
     function normalizeKey(key) {
-        return typeof key === 'string' ? key : JSON.stringify(key);
+        // Type-tagged so the string '["a"]' never collides with the array ['a'].
+        return typeof key === 'string' ? `s:${key}` : `j:${JSON.stringify(key)}`;
+    }
+    function legacyKey(normalized) {
+        // Snapshots persisted before type-tagging stored the bare string or the
+        // JSON array; migrate array-looking keys back to arrays.
+        if (normalized.startsWith('s:'))
+            return normalized.slice(2);
+        if (normalized.startsWith('j:')) {
+            try {
+                return JSON.parse(normalized.slice(2));
+            }
+            catch {
+                return normalized.slice(2);
+            }
+        }
+        if (normalized.startsWith('[')) {
+            try {
+                const parsed = JSON.parse(normalized);
+                if (Array.isArray(parsed))
+                    return parsed;
+            }
+            catch { /* fall through to string */ }
+        }
+        return normalized;
     }
     function sleep(delay, signal) {
         if (delay <= 0)
@@ -5593,6 +5617,7 @@
             let record = this.records.get(normalized);
             if (!record) {
                 record = {
+                    key,
                     generation: 0,
                     state: {
                         status: options.initialData === undefined ? 'idle' : 'success',
@@ -5718,10 +5743,10 @@
         }
         async revalidateTag(tag) {
             const jobs = [];
-            for (const [key, record] of this.records.entries()) {
+            for (const record of this.records.values()) {
                 if (!record.tags.has(tag) || !record.loader || record.promise)
                     continue;
-                jobs.push(this.fetch(key, record.loader, record.options));
+                jobs.push(this.fetch(record.key, record.loader, record.options));
             }
             await Promise.allSettled(jobs);
         }
@@ -5854,7 +5879,10 @@
                 const state = entry.state;
                 if (!['idle', 'pending', 'success', 'error'].includes(state.status))
                     continue;
-                const record = this.records.get(entry.key) ?? {
+                const originalKey = legacyKey(entry.key);
+                const normalized = normalizeKey(originalKey);
+                const record = this.records.get(normalized) ?? {
+                    key: originalKey,
                     generation: 0,
                     state: { status: 'idle', updatedAt: 0 },
                     tags: new Set(),
@@ -5868,17 +5896,14 @@
                             record.tags.add(tag);
                 record.promise = undefined;
                 record.controller = undefined;
-                this.records.set(entry.key, record);
+                this.records.set(normalized, record);
             }
             this.schedulePersist();
         }
         async fetchFromRecord(record, _reason) {
             if (!record.loader)
                 return undefined;
-            const key = Array.from(this.records.entries()).find(([, value]) => value === record)?.[0];
-            if (!key)
-                return undefined;
-            return this.fetch(key, record.loader, record.options);
+            return this.fetch(record.key, record.loader, record.options);
         }
         restorePersisted() {
             const persistence = this.options.persistence;
@@ -5957,7 +5982,7 @@
             if (payload.type === 'invalidate') {
                 if (payload.key !== undefined && typeof payload.key !== 'string')
                     return;
-                client.invalidate(payload.key);
+                client.invalidate(payload.key === undefined ? undefined : legacyKey(payload.key));
             }
             else if (payload.type === 'invalidate-tag' && typeof payload.tag === 'string') {
                 client.invalidateTag(payload.tag);
