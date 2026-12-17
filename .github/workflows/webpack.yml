@@ -2,10 +2,10 @@ name: OneKit V3 CI
 
 on:
   push:
-    branches: [V3]
+    branches: [main, V3]
     tags: ['v*']
   pull_request:
-    branches: [V3]
+    branches: [main, V3]
 
 permissions:
   contents: read
