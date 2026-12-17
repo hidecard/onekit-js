@@ -104,7 +104,7 @@ describe('query lifecycle', () => {
 
     senderSync.publishInvalidate(['todos', 1]);
     expect(receiver.getState(['todos', 1]).updatedAt).toBe(0);
-    expect(messages[0]).toMatchObject({ type: 'invalidate', key: '["todos",1]' });
+    expect(messages[0]).toMatchObject({ type: 'invalidate', key: 'j:["todos",1]' });
     expect(messages[0]).not.toHaveProperty('data');
 
     receiver.setData(['todos', 1], ['fresh']);
@@ -127,7 +127,7 @@ describe('query lifecycle', () => {
     client.setData('profile', { name: 'OneKit' });
     client.dispose();
     await new Promise(resolve => setTimeout(resolve, 0));
-    expect(JSON.parse(values.get('dispose-cache') ?? '{}').queries[0].key).toBe('profile');
+    expect(JSON.parse(values.get('dispose-cache') ?? '{}').queries[0].key).toBe('s:profile');
   });
 
   it('revalidates remembered loaders on window focus and reconnect', async () => {
