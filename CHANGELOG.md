@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Publish workflows now upgrade npm to `^11.5.1` after setup-node: npm trusted publishing (OIDC) requires npm CLI >= 11.5.1 and Node >= 22.14.0; Node 22.x latest meets the Node floor but bundles npm 10.x, which never performs the OIDC exchange and failed publish with E404 on PUT even after the trusted publisher was configured. Applied to `publish-onekit.yml`, `publish-create-onekit.yml`, and `publish-integrations.yml` (`id-token: write` already present in all three).
+
 ### Added
 
 - Additive design-prep helpers (no Stable API change): `prerenderFilePath` / `createPrerenderFileMap` / `prerenderRoutesToFiles` (app-owned static file map, duplicate outputs throw), `composeRouteMiddleware` (onion order, short-circuit, double-`next()` throws) and `composeRouteLayouts` (root-to-leaf). Store persistence + SSR isolation proposal at `docs/STORE_PERSISTENCE_SSR_ISOLATION_PROPOSAL.md` (option A app-owned contract recommended; Smith decides). App-owned Workers/Deno/Vercel examples in `examples/platform-adapters/` with local env-typing notes (no vendor packages).
