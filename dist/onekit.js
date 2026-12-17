@@ -506,6 +506,17 @@
     function sanitizeHTML(html) {
         if (!securityConfig.enableSanitization)
             return html;
+        if (typeof document === 'undefined') {
+            // DOM-free SSR (Node/edge): no parser is available, so strip the
+            // executable constructs a string pass can identify reliably. Template
+            // interpolations are escaped by callers; treat remaining markup as
+            // developer-authored and prefer VNode rendering for untrusted content.
+            return html
+                .replace(/<\s*(script|iframe|object|embed|base|link|meta|form)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+                .replace(/<\s*(script|iframe|object|embed|base|link|meta)\b[^>]*\/?>/gi, '')
+                .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+                .replace(/\s(href|src|action|formaction|poster)\s*=\s*(?:"\s*(?:javascript|vbscript|data)\s*:[^"]*"|'\s*(?:javascript|vbscript|data)\s*:[^']*'|(?:javascript|vbscript|data):[^\s>]*)/gi, '');
+        }
         const div = document.createElement('div');
         div.innerHTML = html;
         const sanitizeNode = (node) => {
@@ -1477,7 +1488,7 @@
         if (firstError !== undefined)
             throw firstError;
     }
-    function runCleanups(effectFn) {
+    function runCleanups$1(effectFn) {
         const callbacks = effectFn.cleanups.splice(0);
         callbacks.forEach(callback => {
             try {
@@ -1709,7 +1720,7 @@
                     effectFn.children.clear();
                 }
                 emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'run' });
-                runCleanups(effectFn);
+                runCleanups$1(effectFn);
                 cleanup$1(effectFn);
                 try {
                     effectStack.push(effectFn);
@@ -1776,7 +1787,7 @@
             effectFn.children.clear();
         }
         effectFn.stopped = true;
-        runCleanups(effectFn);
+        runCleanups$1(effectFn);
         emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'stop' });
         cleanup$1(effectFn);
     }
@@ -2627,6 +2638,99 @@
 
     /* OneKit style: predictable DOM ownership, keyed updates, explicit prop diffing, and small renderer primitives. */
     const eventListeners = new WeakMap();
+    /** Record a listener attached outside the renderer (hydration) so patch cleanup can remove it. */
+    function trackEventListener(element, event, listener) {
+        const listeners = eventListeners.get(element) ?? new Map();
+        listeners.set(event, listener);
+        eventListeners.set(element, listeners);
+    }
+    /** Drop a tracked listener record when it still points at the given listener. */
+    function untrackEventListener(element, event, listener) {
+        const listeners = eventListeners.get(element);
+        if (listeners?.get(event) === listener)
+            listeners.delete(event);
+    }
+    const booleanAttributes$1 = new Set([
+        'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls',
+        'default', 'defer', 'disabled', 'formnovalidate', 'hidden', 'inert',
+        'ismap', 'itemscope', 'loop', 'multiple', 'muted', 'nomodule',
+        'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed',
+        'selected',
+    ]);
+    const voidTags = new Set([
+        'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+        'link', 'meta', 'param', 'source', 'track', 'wbr',
+    ]);
+    function hyphenateStyleKey(key) {
+        if (key.startsWith('--'))
+            return key;
+        return key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+    }
+    /** Parse a style string into sanitized [property, value] declarations. */
+    function parseStyleDeclarations(style) {
+        const declarations = [];
+        let current = '';
+        let depth = 0;
+        let quote = '';
+        const parts = [];
+        for (const char of style) {
+            if (quote) {
+                current += char;
+                if (char === quote)
+                    quote = '';
+            }
+            else if (char === '"' || char === "'") {
+                quote = char;
+                current += char;
+            }
+            else if (char === '(') {
+                depth += 1;
+                current += char;
+            }
+            else if (char === ')') {
+                depth = Math.max(0, depth - 1);
+                current += char;
+            }
+            else if (char === ';' && depth === 0) {
+                parts.push(current);
+                current = '';
+            }
+            else {
+                current += char;
+            }
+        }
+        if (current)
+            parts.push(current);
+        for (const part of parts) {
+            const colon = part.indexOf(':');
+            if (colon <= 0)
+                continue;
+            const property = part.slice(0, colon).trim();
+            const value = part.slice(colon + 1).trim();
+            if (!/^(--)?[A-Za-z][A-Za-z0-9-]*$/.test(property) || !value)
+                continue;
+            const safeValue = sanitizeStyleValue(value);
+            if (safeValue)
+                declarations.push([property.startsWith('--') ? property : property.toLowerCase(), safeValue]);
+        }
+        return declarations;
+    }
+    /** Normalize an object or string style prop into sanitized declarations (SSR/client shared shape). */
+    function styleDeclarations(value) {
+        if (typeof value === 'string')
+            return parseStyleDeclarations(value);
+        if (!value || typeof value !== 'object')
+            return [];
+        const declarations = [];
+        for (const [key, item] of Object.entries(value)) {
+            if (item == null || item === false || item === '')
+                continue;
+            const safeValue = sanitizeStyleValue(String(item));
+            if (safeValue)
+                declarations.push([hyphenateStyleKey(key), safeValue]);
+        }
+        return declarations;
+    }
     function createElement(tag, props = {}, ...children) {
         const normalized = children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false).map(child => typeof child === 'object' ? child : String(child));
         return {
@@ -2655,6 +2759,8 @@
         }
         if (/^on/i.test(prop)) {
             const event = prop.slice(2).toLowerCase();
+            if (!event)
+                return;
             const registered = eventListeners.get(element);
             const previousListener = registered?.get(event);
             if (previousListener && previousListener !== value) {
@@ -2672,25 +2778,30 @@
             }
             return;
         }
-        if (prop === 'className') {
+        if (prop === 'className' || prop === 'htmlFor') {
+            const attribute = prop === 'className' ? 'class' : 'for';
             if (value == null || value === false)
-                element.removeAttribute('class');
+                element.removeAttribute(attribute);
             else
-                element.setAttribute('class', String(value));
+                element.setAttribute(attribute, String(value));
             return;
         }
-        if (prop === 'style' && value && typeof value === 'object') {
+        if (prop === 'style' && value != null && value !== false) {
             const style = element.style;
-            const previous = (oldValue && typeof oldValue === 'object') ? oldValue : {};
-            Object.keys(previous).forEach(key => { if (!(key in value))
-                style.removeProperty(key); });
-            Object.entries(value).forEach(([key, item]) => {
-                const safeValue = sanitizeStyleValue(String(item));
-                if (safeValue)
-                    style.setProperty(key, safeValue);
-                else
+            if (!style)
+                return;
+            const next = new Map(styleDeclarations(value));
+            styleDeclarations(oldValue).forEach(([key]) => {
+                if (!next.has(key))
                     style.removeProperty(key);
             });
+            next.forEach((item, key) => style.setProperty(key, item));
+            if (next.size === 0)
+                element.removeAttribute('style');
+            return;
+        }
+        if (prop === 'style') {
+            element.removeAttribute('style');
             return;
         }
         const propertyNames = new Set(['value', 'checked', 'selected', 'selectedIndex', 'disabled', 'readOnly', 'required', 'multiple', 'muted', 'hidden']);
@@ -2712,7 +2823,9 @@
             return;
         }
         if (value === true) {
-            element.setAttribute(prop, '');
+            // Boolean attributes serialize bare; enumerated/other attributes need "true"
+            // so client DOM matches SSR output and hydration expectations.
+            element.setAttribute(prop, booleanAttributes$1.has(prop.toLowerCase()) ? '' : 'true');
             return;
         }
         if (['href', 'src', 'action', 'formaction', 'poster'].includes(prop.toLowerCase()) && !isSafeURL(String(value))) {
@@ -2758,6 +2871,13 @@
     function render(vnode) {
         if (typeof vnode === 'string')
             return document.createTextNode(vnode);
+        if (Array.isArray(vnode)) {
+            const fragment = document.createDocumentFragment();
+            vnode.forEach(child => fragment.appendChild(render(child)));
+            return fragment;
+        }
+        if (vnode == null || typeof vnode === 'boolean')
+            return document.createTextNode('');
         if (isFragment(vnode)) {
             const fragment = document.createDocumentFragment();
             vnode.children.forEach(child => fragment.appendChild(render(child)));
@@ -2767,6 +2887,11 @@
             return renderComponent(vnode);
         const element = document.createElement(vnode.tag);
         updateProps(element, vnode.props, {});
+        // Void elements cannot have children in HTML; SSR drops them, so client does too.
+        if (voidTags.has(vnode.tag.toLowerCase())) {
+            element._vnode = vnode;
+            return element;
+        }
         vnode.children.forEach(child => {
             const childNode = render(child);
             element.appendChild(childNode);
@@ -6730,6 +6855,7 @@
         };
     }
 
+    // Server-Side Rendering (SSR) Support Module
     let streamingBoundaryId = 0;
     function createStreamingBoundary(content, fallback, options = {}) {
         const id = options.id ?? `okjs-boundary-${++streamingBoundaryId}`;
@@ -6738,206 +6864,265 @@
     function isStreamingBoundary(value) {
         return Boolean(value && typeof value === 'object' && value.__onekitStreamingBoundary === true);
     }
-    // Server-side rendering function
-    function renderToString(vnode, context = {}) {
-        const ctx = { ...context };
-        function renderVNode(node) {
-            if (typeof node === 'string') {
-                return escapeHtml$1(node);
-            }
-            const { tag, props, children } = node;
-            // Handle special tags
-            if (tag === 'html') {
-                return renderHtmlTag(node, ctx);
-            }
-            if (tag === 'head') {
-                return renderHeadTag(node, ctx);
-            }
-            if (tag === 'body') {
-                return renderBodyTag(node, ctx);
-            }
-            if (tag === 'fragment') {
-                return children.map(renderVNode).join('');
-            }
-            if (typeof tag === 'function') {
-                const stateful = tag;
-                if (stateful.__onekitStateful && stateful.__onekitName) {
-                    const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
-                    if (!rendered)
-                        throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
-                    return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode);
-                }
-                const componentResult = tag(props);
-                if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
-                    throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
-                }
-                return renderVNode(componentResult);
-            }
-            if (!isSafeTagName(tag))
-                return children.map(renderVNode).join('');
-            // Regular HTML element
-            const attrs = renderAttributes(props);
-            const childrenHtml = children.map(renderVNode).join('');
-            if (isSelfClosingTag(tag)) {
-                return `<${tag}${attrs}>`;
-            }
-            return `<${tag}${attrs}>${childrenHtml}</${tag}>`;
-        }
-        const html = renderVNode(vnode);
+    function isThenable(value) {
+        return Boolean(value && (typeof value === 'object' || typeof value === 'function')
+            && typeof value.then === 'function');
+    }
+    /**
+     * Clone a request context so renders never share mutable arrays/meta with the
+     * caller, a previous render, or a concurrent request using the same object.
+     */
+    function cloneSSRContext(context = {}) {
         return {
-            html,
-            context: ctx
+            head: context.head ? [...context.head] : undefined,
+            body: context.body ? [...context.body] : undefined,
+            styles: context.styles ? [...context.styles] : undefined,
+            scripts: context.scripts ? [...context.scripts] : undefined,
+            meta: context.meta ? { ...context.meta } : undefined,
         };
     }
-    // Render HTML document structure
-    function renderHtmlTag(node, context) {
-        const { children } = node;
+    function createRenderState(context = {}) {
+        return { context: cloneSSRContext(context), headInjected: false, bodyInjected: false };
+    }
+    function contextHeadHtml(state) {
+        if (state.headInjected)
+            return '';
+        state.headInjected = true;
+        const { context } = state;
+        let content = '';
+        if (context.head?.length)
+            content += context.head.join('\n');
+        if (context.meta) {
+            for (const [name, value] of Object.entries(context.meta)) {
+                content += `<meta name="${escapeHtml$1(name)}" content="${escapeHtml$1(value)}">\n`;
+            }
+        }
+        if (context.styles?.length) {
+            content += context.styles.map(css => `<style>${escapeRawText(css, 'style')}</style>`).join('\n');
+        }
+        return content;
+    }
+    function contextBodyHtml(state) {
+        if (state.bodyInjected)
+            return '';
+        state.bodyInjected = true;
+        const { context } = state;
+        let content = '';
+        if (context.body?.length)
+            content += context.body.join('\n');
+        if (context.scripts?.length)
+            content += context.scripts.join('\n');
+        return content;
+    }
+    function contextNeedsHead(state) {
+        const { context } = state;
+        return Boolean(context.head?.length || context.styles?.length
+            || (context.meta && Object.keys(context.meta).length > 0));
+    }
+    function contextNeedsBody(state) {
+        const { context } = state;
+        return Boolean(context.body?.length || context.scripts?.length);
+    }
+    // Server-side rendering function
+    function renderToString(vnode, context = {}) {
+        const state = createRenderState(context);
+        const html = renderVNode(vnode, state);
+        return { html, context: state.context };
+    }
+    function renderChildren(node, state) {
+        if (isSelfClosingTag(String(node.tag)))
+            return '';
+        const rawTextTag = node.tag === 'script' || node.tag === 'style' ? node.tag : null;
+        return (node.children ?? []).map(child => {
+            if (rawTextTag && typeof child === 'string')
+                return escapeRawText(child, rawTextTag);
+            return renderVNode(child, state);
+        }).join('');
+    }
+    // Render HTML document structure. Duplicate head/body children are merged
+    // (children in source order) instead of overwriting each other, loose
+    // children land in the body, and head/body are synthesized when context
+    // content needs a home.
+    function renderHtmlTag(node, state) {
         const attrs = renderAttributes(node.props);
-        let headContent = '';
-        let bodyContent = '';
-        children.forEach(child => {
-            if (typeof child === 'string') {
-                bodyContent += escapeHtml$1(child);
+        const headChildren = [];
+        const bodyChildren = [];
+        let headProps = {};
+        let bodyProps = {};
+        let sawHead = false;
+        let sawBody = false;
+        for (const child of node.children ?? []) {
+            if (typeof child !== 'string' && child.tag === 'head') {
+                if (!sawHead) {
+                    headProps = child.props;
+                    sawHead = true;
+                }
+                headChildren.push(...(child.children ?? []));
             }
-            else if (child.tag === 'head') {
-                headContent = renderHeadTag(child, context);
-            }
-            else if (child.tag === 'body') {
-                bodyContent = renderBodyTag(child, context);
+            else if (typeof child !== 'string' && child.tag === 'body') {
+                if (!sawBody) {
+                    bodyProps = child.props;
+                    sawBody = true;
+                }
+                bodyChildren.push(...(child.children ?? []));
             }
             else {
-                bodyContent += renderVNode(child, context);
+                bodyChildren.push(child);
             }
-        });
-        return `<!DOCTYPE html>
-<html${attrs}>
-${headContent}
-${bodyContent}
-</html>`;
+        }
+        const headContent = sawHead || contextNeedsHead(state)
+            ? renderHeadTag({ props: headProps, children: headChildren }, state)
+            : '';
+        const bodyContent = sawBody || bodyChildren.length > 0 || contextNeedsBody(state)
+            ? renderBodyTag({ props: bodyProps, children: bodyChildren }, state)
+            : '';
+        return `<!DOCTYPE html>\n<html${attrs}>\n${headContent}\n${bodyContent}\n</html>`;
     }
-    function renderVNode(node, context = createSSRContext()) {
-        if (typeof node === 'string') {
+    function renderVNode(node, state) {
+        if (typeof node === 'string')
             return escapeHtml$1(node);
+        if (node == null || typeof node === 'boolean')
+            return '';
+        if (typeof node === 'number')
+            return escapeHtml$1(String(node));
+        if (Array.isArray(node))
+            return node.map(child => renderVNode(child, state)).join('');
+        if (isThenable(node)) {
+            throw new Error('[OneKit SSR] Async components cannot be rendered with renderToString; use StreamingRenderer.renderToStream() instead');
         }
-        const { tag, props, children } = node;
-        // Handle special tags
-        if (tag === 'html') {
-            return renderHtmlTag(node, context);
-        }
-        if (tag === 'head') {
-            return renderHeadTag(node, context);
-        }
-        if (tag === 'body') {
-            return renderBodyTag(node, context);
-        }
-        if (tag === 'fragment') {
-            return children.map(child => renderVNode(child, context)).join('');
-        }
+        const { tag, props } = node;
+        if (tag === 'html')
+            return renderHtmlTag(node, state);
+        if (tag === 'head')
+            return renderHeadTag(node, state);
+        if (tag === 'body')
+            return renderBodyTag(node, state);
+        if (tag === 'fragment')
+            return renderChildren(node, state);
         if (typeof tag === 'function') {
             const stateful = tag;
             if (stateful.__onekitStateful && stateful.__onekitName) {
                 const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
                 if (!rendered)
                     throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
-                return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode, context);
+                return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode, state);
             }
             const componentResult = tag(props);
+            if (isThenable(componentResult)) {
+                throw new Error('[OneKit SSR] Async components cannot be rendered with renderToString; use StreamingRenderer.renderToStream() instead');
+            }
             if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
                 throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
             }
-            return renderVNode(componentResult, context);
+            return renderVNode(componentResult, state);
         }
         if (!isSafeTagName(tag))
-            return children.map(child => renderVNode(child, context)).join('');
-        // Regular HTML element
+            return renderChildren(node, state);
         const attrs = renderAttributes(props);
-        const childrenHtml = children.map(child => renderVNode(child, context)).join('');
-        if (isSelfClosingTag(tag)) {
+        if (isSelfClosingTag(tag))
             return `<${tag}${attrs}>`;
-        }
-        return `<${tag}${attrs}>${childrenHtml}</${tag}>`;
+        return `<${tag}${attrs}>${renderChildren(node, state)}</${tag}>`;
     }
-    function renderHeadTag(node, context) {
-        const { children } = node;
+    function renderHeadTag(node, state) {
         const attrs = renderAttributes(node.props);
-        let content = '';
-        children.forEach(child => {
-            if (typeof child === 'string') {
-                content += escapeHtml$1(child);
-            }
-            else {
-                content += renderVNode(child, context);
-            }
-        });
-        // Add context head content
-        if (context.head) {
-            content += context.head.join('\n');
-        }
-        // Add meta tags from context
-        if (context.meta) {
-            Object.entries(context.meta).forEach(([name, value]) => {
-                content += `<meta name="${escapeHtml$1(name)}" content="${escapeHtml$1(value)}">\n`;
-            });
-        }
+        const content = (node.children ?? []).map(child => renderVNode(child, state)).join('')
+            + contextHeadHtml(state);
         return `<head${attrs}>${content}</head>`;
     }
-    function renderBodyTag(node, context) {
-        const { children } = node;
+    function renderBodyTag(node, state) {
         const attrs = renderAttributes(node.props);
-        let content = '';
-        children.forEach(child => {
-            if (typeof child === 'string') {
-                content += escapeHtml$1(child);
-            }
-            else {
-                content += renderVNode(child, context);
-            }
-        });
-        // Add context body content
-        if (context.body) {
-            content += context.body.join('\n');
-        }
+        const content = (node.children ?? []).map(child => renderVNode(child, state)).join('')
+            + contextBodyHtml(state);
         return `<body${attrs}>${content}</body>`;
     }
     const SAFE_ATTR_NAME = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
     function isSafeTagName(tag) {
         return typeof tag === 'string' && /^[A-Za-z][A-Za-z0-9-]*$/.test(tag);
     }
-    function hyphenateStyleKey(key) {
-        if (key.startsWith('--'))
+    const booleanAttributes = new Set([
+        'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls',
+        'default', 'defer', 'disabled', 'formnovalidate', 'hidden', 'inert',
+        'ismap', 'itemscope', 'loop', 'multiple', 'muted', 'nomodule',
+        'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed',
+        'selected',
+    ]);
+    const urlAttributes = new Set(['href', 'src', 'action', 'formaction', 'poster']);
+    /** React-style prop names whose HTML attribute name differs beyond lowercasing. */
+    const attributeNameMap = {
+        className: 'class',
+        htmlFor: 'for',
+        tabIndex: 'tabindex',
+        readOnly: 'readonly',
+        maxLength: 'maxlength',
+        minLength: 'minlength',
+        colSpan: 'colspan',
+        rowSpan: 'rowspan',
+        crossOrigin: 'crossorigin',
+        dateTime: 'datetime',
+        formAction: 'formaction',
+        encType: 'enctype',
+        hrefLang: 'hreflang',
+        srcSet: 'srcset',
+        useMap: 'usemap',
+        accessKey: 'accesskey',
+        autoComplete: 'autocomplete',
+        autoFocus: 'autofocus',
+        autoPlay: 'autoplay',
+        playsInline: 'playsinline',
+        noValidate: 'novalidate',
+        formNoValidate: 'formnovalidate',
+        acceptCharset: 'accept-charset',
+        httpEquiv: 'http-equiv',
+    };
+    /** SVG attributes whose canonical spelling is camelCase and must not be lowercased. */
+    const svgAttributeNames = new Set([
+        'attributeName', 'attributeType', 'baseFrequency', 'baseProfile', 'calcMode',
+        'clipPathUnits', 'diffuseConstant', 'externalResourcesRequired', 'filterUnits',
+        'glyphRef', 'gradientTransform', 'gradientUnits', 'kernelMatrix',
+        'kernelUnitLength', 'keyPoints', 'keySplines', 'keyTimes', 'lengthAdjust',
+        'limitingConeAngle', 'markerHeight', 'markerUnits', 'markerWidth',
+        'maskContentUnits', 'maskUnits', 'numOctaves', 'pathLength',
+        'patternContentUnits', 'patternTransform', 'patternUnits',
+        'pointsAtX', 'pointsAtY', 'pointsAtZ', 'preserveAlpha', 'preserveAspectRatio',
+        'primitiveUnits', 'refX', 'refY', 'repeatCount', 'repeatDur',
+        'requiredExtensions', 'requiredFeatures', 'specularConstant',
+        'specularExponent', 'spreadMethod', 'startOffset', 'stdDeviation',
+        'stitchTiles', 'surfaceScale', 'systemLanguage', 'tableValues',
+        'targetX', 'targetY', 'textLength', 'viewBox', 'viewTarget',
+        'xChannelSelector', 'yChannelSelector', 'zoomAndPan',
+    ]);
+    function attributeNameFor(key) {
+        if (attributeNameMap[key])
+            return attributeNameMap[key];
+        if (svgAttributeNames.has(key))
             return key;
-        return key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+        return key.toLowerCase();
     }
     function renderAttributes(props) {
         const attrs = [];
         for (const [key, value] of Object.entries(props ?? {})) {
             if (key === 'key' || key === 'children' || key === 'ref')
                 continue;
-            if (value === null || value === undefined)
+            if (value === null || value === undefined || value === false)
                 continue;
-            const attrName = key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key;
+            if (/^on/i.test(key))
+                continue;
+            const attrName = attributeNameFor(key);
             if (!SAFE_ATTR_NAME.test(attrName))
                 continue;
-            if (key === 'style' && typeof value === 'object') {
-                const styleStr = Object.entries(value)
-                    .map(([k, v]) => {
-                    const safeValue = sanitizeStyleValue(String(v));
-                    return safeValue ? `${hyphenateStyleKey(k)}:${safeValue}` : '';
-                })
-                    .filter(Boolean)
-                    .join(';');
-                if (styleStr)
-                    attrs.push(`style="${escapeHtml$1(styleStr)}"`);
+            if (key === 'style') {
+                const declarations = styleDeclarations(value);
+                if (declarations.length > 0) {
+                    attrs.push(`style="${escapeHtml$1(declarations.map(([name, item]) => `${name}:${item}`).join(';'))}"`);
+                }
             }
-            else if (/^on/i.test(key)) {
+            else if (urlAttributes.has(attrName) && !isSafeURL(String(value))) {
                 continue;
             }
-            else if (['href', 'src', 'action', 'formaction', 'poster'].includes(key.toLowerCase()) && !isSafeURL(String(value))) {
-                continue;
-            }
-            else if (typeof value === 'boolean') {
-                if (value)
-                    attrs.push(attrName);
+            else if (value === true) {
+                // Boolean attributes serialize bare; other true props need "true" so
+                // the parsed DOM matches client rendering and hydration expectations.
+                attrs.push(booleanAttributes.has(attrName) ? attrName : `${attrName}="true"`);
             }
             else if (typeof value !== 'function' && typeof value !== 'object') {
                 attrs.push(`${attrName}="${escapeHtml$1(String(value))}"`);
@@ -6950,7 +7135,7 @@ ${bodyContent}
             'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
             'link', 'meta', 'param', 'source', 'track', 'wbr'
         ]);
-        return selfClosingTags.has(tag);
+        return selfClosingTags.has(tag.toLowerCase());
     }
     function escapeHtml$1(text) {
         const htmlEscapes = {
@@ -6962,6 +7147,15 @@ ${bodyContent}
         };
         return text.replace(/[&<>"']/g, char => htmlEscapes[char]);
     }
+    /**
+     * Raw-text elements (script/style) do not decode entities, so escaping would
+     * corrupt their content (e.g. a CSS `>` selector). Only the closing-tag
+     * sequence that would break out of the element is neutralized. Content of
+     * these elements is code and must be developer-authored, never untrusted data.
+     */
+    function escapeRawText(text, tag) {
+        return text.replace(new RegExp(`</(${tag})`, 'gi'), '<\\/$1');
+    }
     class HydrationMismatchError extends Error {
         mismatches;
         constructor(mismatches) {
@@ -6970,178 +7164,350 @@ ${bodyContent}
             this.mismatches = mismatches;
         }
     }
-    const hydrationBooleanProps = new Set([
-        'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls',
-        'default', 'defer', 'disabled', 'formnovalidate', 'hidden', 'inert',
-        'ismap', 'itemscope', 'loop', 'multiple', 'muted', 'nomodule',
-        'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed',
-        'selected',
-    ]);
-    function hydrationAttributeName(key) {
-        if (key === 'className')
-            return 'class';
-        if (key === 'htmlFor')
-            return 'for';
-        return key.toLowerCase();
+    function reportMismatch(state, mismatch) {
+        const max = state.options.maxMismatches;
+        if (max !== undefined && state.mismatches.length >= max) {
+            state.truncated = true;
+            return;
+        }
+        state.mismatches.push(mismatch);
     }
-    function hydrationStyleValue(value) {
-        if (!value || typeof value !== 'object')
-            return String(value ?? '');
-        return Object.entries(value)
-            .map(([name, styleValue]) => `${name}:${String(styleValue)}`)
-            .join(';');
+    function runCleanups(state) {
+        while (state.cleanups.length > 0)
+            state.cleanups.pop()?.();
     }
+    /**
+     * Expected attribute value mirroring SSR serialization: `null` means the
+     * attribute must be absent (false/null, unsafe URL, object/function props),
+     * `''` means a bare boolean attribute (any present value is equivalent).
+     */
     function hydrationExpectedAttribute(key, value) {
         if (value == null || value === false)
             return null;
-        if (value === true && hydrationBooleanProps.has(hydrationAttributeName(key)))
-            return '';
-        if (key === 'style' && typeof value === 'object')
-            return hydrationStyleValue(value);
+        const attributeName = attributeNameFor(key);
+        if (key === 'style') {
+            const declarations = styleDeclarations(value);
+            return declarations.length > 0
+                ? declarations.map(([name, item]) => `${name}:${item}`).join(';')
+                : null;
+        }
+        if (typeof value === 'function' || typeof value === 'object')
+            return null;
+        if (urlAttributes.has(attributeName) && !isSafeURL(String(value)))
+            return null;
+        if (value === true)
+            return booleanAttributes.has(attributeName) ? '' : 'true';
         return String(value);
     }
-    // Hydration attaches client behavior without rewriting server-rendered DOM.
-    // It reports parity problems so applications can fail loudly in development.
-    function hydrate(rootElement, vnode, options = {}) {
-        const mismatches = [];
-        const cleanups = [];
-        walkAndHydrate(rootElement, vnode, 'root', mismatches, cleanups);
-        for (const mismatch of mismatches)
-            options.onMismatch?.(mismatch);
-        if (options.throwOnMismatch && mismatches.length > 0) {
-            while (cleanups.length > 0)
-                cleanups.pop()?.();
-            throw new HydrationMismatchError(mismatches);
+    function styleDeclarationsEqual(expected, actual) {
+        if (actual === null)
+            return false;
+        const toMap = (style) => new Map(styleDeclarations(style).map(([name, item]) => [name, item.replace(/\s+/g, ' ')]));
+        const expectedMap = toMap(expected);
+        const actualMap = toMap(actual);
+        if (expectedMap.size !== actualMap.size)
+            return false;
+        for (const [name, item] of expectedMap) {
+            if (actualMap.get(name) !== item)
+                return false;
         }
-        return {
-            mismatches,
-            hasMismatch: mismatches.length > 0,
-            firstMismatch: mismatches[0],
-            dispose: () => {
-                while (cleanups.length > 0)
-                    cleanups.pop()?.();
-            },
-        };
+        return true;
     }
-    function walkAndHydrate(element, vnode, path, mismatches, cleanups) {
-        if (typeof vnode.tag === 'function') {
-            const statefulFactory = vnode.tag;
-            if (statefulFactory.__onekitStateful === true && statefulFactory.__onekitName) {
-                const instance = create(statefulFactory.__onekitName, vnode.props);
-                if (instance) {
-                    bindHydratedComponent(instance, element);
-                    const metadata = element;
-                    metadata._componentVNode = vnode;
-                    metadata._componentInstance = instance;
-                    metadata._vnode = vnode;
-                    cleanups.push(() => {
-                        delete metadata._componentVNode;
-                        delete metadata._componentInstance;
-                        delete metadata._vnode;
-                        unbindHydratedComponent(instance);
-                    });
-                }
-                // The instance owns the component root. Its rendered children are already
-                // represented by the server DOM, so continue walking the declared VNode
-                // only when the factory could not be resolved.
-                if (instance)
-                    return;
-            }
-            const resolved = vnode.tag(vnode.props);
-            walkAndHydrate(element, resolved, path, mismatches, cleanups);
-            return;
+    // Reference-counted hydrated listeners: hydrating the same handler twice
+    // must not let the first dispose() detach the second hydration's listener.
+    const hydratedListeners = new WeakMap();
+    function attachHydratedListener(element, event, listener, state) {
+        let byEvent = hydratedListeners.get(element);
+        if (!byEvent) {
+            byEvent = new Map();
+            hydratedListeners.set(element, byEvent);
         }
-        if (vnode.tag !== 'fragment' && element.tagName.toLowerCase() !== vnode.tag.toLowerCase()) {
-            mismatches.push({
-                path,
-                kind: 'tag',
-                expected: vnode.tag,
-                actual: element.tagName.toLowerCase(),
+        let byListener = byEvent.get(event);
+        if (!byListener) {
+            byListener = new Map();
+            byEvent.set(event, byListener);
+        }
+        const count = byListener.get(listener) ?? 0;
+        byListener.set(listener, count + 1);
+        if (count === 0)
+            element.addEventListener(event, listener);
+        // Let renderer patch cleanup see (and remove) hydrated listeners too.
+        trackEventListener(element, event, listener);
+        state.cleanups.push(() => {
+            const remaining = (byListener.get(listener) ?? 1) - 1;
+            if (remaining <= 0) {
+                byListener.delete(listener);
+                element.removeEventListener(event, listener);
+                untrackEventListener(element, event, listener);
+            }
+            else {
+                byListener.set(listener, remaining);
+            }
+        });
+    }
+    function applyRef(element, ref, state) {
+        if (typeof ref === 'function') {
+            ref(element);
+            state.cleanups.push(() => ref(null));
+        }
+        else if (ref && typeof ref === 'object') {
+            ref.current = element;
+            state.cleanups.push(() => { ref.current = null; });
+        }
+    }
+    function isStatefulVNode(vnode) {
+        const tag = vnode.tag;
+        return typeof vnode.tag === 'function' && tag.__onekitStateful === true && Boolean(tag.__onekitName);
+    }
+    /**
+     * Flatten fragments, arrays, and function components into the leaf sequence
+     * the server DOM actually contains. Adjacent text merges into one DOM text
+     * node and empty text produces no node, matching HTML parsing.
+     */
+    function flattenChildren(children, inheritedKey, inheritedRefs = []) {
+        const flat = [];
+        const pushText = (text, key) => {
+            if (text === '')
+                return;
+            const previous = flat[flat.length - 1];
+            if (previous?.kind === 'text')
+                previous.text += text;
+            else
+                flat.push({ kind: 'text', text, key });
+        };
+        for (const child of children) {
+            if (typeof child === 'string') {
+                pushText(child, inheritedKey);
+                continue;
+            }
+            if (child == null || typeof child === 'boolean')
+                continue;
+            if (typeof child === 'number') {
+                pushText(String(child), inheritedKey);
+                continue;
+            }
+            if (Array.isArray(child)) {
+                flat.push(...flattenChildren(child, inheritedKey, inheritedRefs));
+                continue;
+            }
+            const key = child.key ?? inheritedKey;
+            if (child.tag === 'fragment') {
+                flat.push(...flattenChildren(child.children ?? [], key, inheritedRefs));
+                continue;
+            }
+            if (isStatefulVNode(child)) {
+                flat.push({ kind: 'stateful', vnode: child, key, refs: [...inheritedRefs, child.props.ref] });
+                continue;
+            }
+            if (typeof child.tag === 'function') {
+                const resolved = child.tag(child.props);
+                flat.push(...flattenChildren([resolved], key, [...inheritedRefs, child.props.ref]));
+                continue;
+            }
+            flat.push({ kind: 'element', vnode: child, key, refs: inheritedRefs });
+        }
+        // Re-merge text that became adjacent through fragment/component flattening.
+        const merged = [];
+        for (const item of flat) {
+            const previous = merged[merged.length - 1];
+            if (item.kind === 'text' && previous?.kind === 'text')
+                previous.text += item.text;
+            else
+                merged.push(item);
+        }
+        return merged;
+    }
+    function bindStateful(element, vnode, refs, state) {
+        const factory = vnode.tag;
+        const instance = factory.__onekitName ? create(factory.__onekitName, vnode.props) : null;
+        if (!instance)
+            return false;
+        bindHydratedComponent(instance, element);
+        const metadata = element;
+        metadata._componentVNode = vnode;
+        metadata._componentInstance = instance;
+        metadata._vnode = vnode;
+        state.cleanups.push(() => {
+            delete metadata._componentVNode;
+            delete metadata._componentInstance;
+            delete metadata._vnode;
+            unbindHydratedComponent(instance);
+        });
+        for (const ref of refs)
+            applyRef(element, ref, state);
+        return true;
+    }
+    function walkElement(element, vnode, path, key, refs, state) {
+        if (element.tagName.toLowerCase() !== String(vnode.tag).toLowerCase()) {
+            reportMismatch(state, {
+                path, kind: 'tag', expected: String(vnode.tag),
+                actual: element.tagName.toLowerCase(), key,
             });
         }
-        for (const [key, value] of Object.entries(vnode.props)) {
-            if (key === 'key' || key === 'children' || key === 'ref' || /^on/i.test(key))
+        const declaredAttributes = new Set();
+        for (const [prop, value] of Object.entries(vnode.props ?? {})) {
+            if (prop === 'key' || prop === 'children' || prop === 'ref' || /^on/i.test(prop))
                 continue;
-            const attributeName = hydrationAttributeName(key);
-            const expected = hydrationExpectedAttribute(key, value);
+            const attributeName = attributeNameFor(prop);
+            declaredAttributes.add(attributeName);
+            const expected = hydrationExpectedAttribute(prop, value);
             const actual = element.getAttribute(attributeName);
-            if (expected !== actual) {
-                mismatches.push({
-                    path: `${path}[${attributeName}]`,
-                    kind: 'attribute',
-                    expected: expected ?? 'missing',
-                    actual: actual ?? 'missing',
+            const matches = prop === 'style' && expected !== null
+                ? styleDeclarationsEqual(expected, actual)
+                : expected === ''
+                    ? actual !== null
+                    : expected === actual;
+            if (!matches) {
+                reportMismatch(state, {
+                    path: `${path}[${attributeName}]`, kind: 'attribute',
+                    expected: expected ?? 'missing', actual: actual ?? 'missing', key,
                 });
             }
         }
-        const hydrationRef = vnode.props.ref;
-        if (typeof hydrationRef === 'function') {
-            hydrationRef(element);
-            cleanups.push(() => hydrationRef(null));
-        }
-        else if (hydrationRef && typeof hydrationRef === 'object') {
-            hydrationRef.current = element;
-            cleanups.push(() => { hydrationRef.current = null; });
-        }
-        for (const [key, value] of Object.entries(vnode.props)) {
-            if (key.startsWith('on') && typeof value === 'function') {
-                const eventName = key.slice(2).toLowerCase();
-                const listener = value;
-                element.addEventListener(eventName, listener);
-                cleanups.push(() => element.removeEventListener(eventName, listener));
+        if (state.options.reportUnexpectedAttributes) {
+            for (const attribute of Array.from(element.attributes)) {
+                if (!declaredAttributes.has(attribute.name)) {
+                    reportMismatch(state, {
+                        path: `${path}[${attribute.name}]`, kind: 'attribute',
+                        expected: 'missing', actual: attribute.value, key,
+                    });
+                }
             }
         }
-        const vnodeMetadata = element;
-        vnodeMetadata._vnode = vnode;
-        cleanups.push(() => {
-            if (vnodeMetadata._vnode === vnode)
-                delete vnodeMetadata._vnode;
+        applyRef(element, vnode.props?.ref, state);
+        for (const ref of refs)
+            applyRef(element, ref, state);
+        for (const [prop, value] of Object.entries(vnode.props ?? {})) {
+            if (/^on/i.test(prop) && typeof value === 'function') {
+                const eventName = prop.slice(2).toLowerCase();
+                if (eventName)
+                    attachHydratedListener(element, eventName, value, state);
+            }
+        }
+        const metadata = element;
+        metadata._vnode = vnode;
+        state.cleanups.push(() => {
+            if (metadata._vnode === vnode)
+                delete metadata._vnode;
         });
-        const childNodes = Array.from(element.childNodes);
-        vnode.children.forEach((child, index) => {
-            const domChild = childNodes[index];
+        // Void elements have no server children to hydrate.
+        if (isSelfClosingTag(String(vnode.tag)))
+            return;
+        walkChildren(element, vnode.children ?? [], path, state, String(vnode.tag), undefined, key);
+    }
+    function walkChildren(parent, children, path, state, parentTag, preFlattened, inheritedKey) {
+        const flat = preFlattened ?? flattenChildren(children, inheritedKey);
+        const domChildren = Array.from(parent.childNodes);
+        flat.forEach((child, index) => {
             const childPath = `${path}.${index}`;
+            const domChild = domChildren[index];
             if (!domChild) {
-                mismatches.push({
-                    path: childPath,
-                    kind: 'missing',
-                    expected: typeof child === 'string' ? child : String(child.tag),
-                    actual: 'missing',
+                reportMismatch(state, {
+                    path: childPath, kind: 'missing',
+                    expected: child.kind === 'text' ? child.text : String(child.vnode.tag),
+                    actual: 'missing', key: child.key,
                 });
                 return;
             }
-            if (typeof child === 'string') {
-                if (domChild.nodeType !== Node.TEXT_NODE || domChild.textContent !== child) {
-                    mismatches.push({
-                        path: childPath,
-                        kind: 'text',
-                        expected: child,
-                        actual: domChild.textContent || '',
+            if (child.kind === 'text') {
+                const expected = parentTag === 'script' || parentTag === 'style'
+                    ? escapeRawText(child.text, parentTag)
+                    : child.text;
+                if (domChild.nodeType !== Node.TEXT_NODE || domChild.textContent !== expected) {
+                    reportMismatch(state, {
+                        path: childPath, kind: 'text', expected,
+                        actual: domChild.nodeType === Node.TEXT_NODE
+                            ? (domChild.textContent ?? '')
+                            : domChild.nodeName.toLowerCase(),
+                        key: child.key,
                     });
                 }
                 return;
             }
             if (domChild.nodeType !== Node.ELEMENT_NODE) {
-                mismatches.push({
-                    path: childPath,
-                    kind: 'tag',
-                    expected: String(child.tag),
-                    actual: '#text',
+                reportMismatch(state, {
+                    path: childPath, kind: 'tag', expected: String(child.vnode.tag),
+                    actual: '#text', key: child.key,
                 });
                 return;
             }
-            walkAndHydrate(domChild, child, childPath, mismatches, cleanups);
-        });
-        if (childNodes.length > vnode.children.length) {
-            for (let index = vnode.children.length; index < childNodes.length; index += 1) {
-                mismatches.push({
-                    path: `${path}.${index}`,
-                    kind: 'unexpected',
-                    expected: 'none',
-                    actual: childNodes[index].textContent || childNodes[index].nodeName.toLowerCase(),
-                });
+            if (child.kind === 'stateful') {
+                if (!bindStateful(domChild, child.vnode, child.refs, state)) {
+                    // Unregistered stateful factory: resolve it like a plain component.
+                    const resolved = child.vnode.tag(child.vnode.props);
+                    walkElement(domChild, resolved, childPath, child.key, child.refs, state);
+                }
+                return;
             }
+            walkElement(domChild, child.vnode, childPath, child.key, child.refs, state);
+        });
+        for (let index = flat.length; index < domChildren.length; index += 1) {
+            reportMismatch(state, {
+                path: `${path}.${index}`, kind: 'unexpected', expected: 'none',
+                actual: domChildren[index].textContent || domChildren[index].nodeName.toLowerCase(),
+            });
         }
+    }
+    // Hydration attaches client behavior without rewriting server-rendered DOM.
+    // It reports parity problems so applications can fail loudly in development.
+    // A fragment (or component resolving to one) hydrates the root element's
+    // children; any other root VNode hydrates the root element itself.
+    function hydrate(rootElement, vnode, options = {}) {
+        if (options.maxMismatches !== undefined
+            && (!Number.isInteger(options.maxMismatches) || options.maxMismatches < 0)) {
+            throw new RangeError('maxMismatches must be a non-negative integer');
+        }
+        const state = { mismatches: [], cleanups: [], options, truncated: false };
+        try {
+            if (vnode.tag === 'fragment') {
+                walkChildren(rootElement, vnode.children ?? [], 'root', state);
+            }
+            else if (isStatefulVNode(vnode)) {
+                if (!bindStateful(rootElement, vnode, [vnode.props?.ref], state)) {
+                    const resolved = vnode.tag(vnode.props);
+                    walkElement(rootElement, resolved, 'root', vnode.key, [], state);
+                }
+            }
+            else if (typeof vnode.tag === 'function') {
+                const flat = flattenChildren([vnode]);
+                if (flat.length === 1 && flat[0].kind === 'element') {
+                    walkElement(rootElement, flat[0].vnode, 'root', flat[0].key, flat[0].refs, state);
+                }
+                else if (flat.length === 1 && flat[0].kind === 'stateful') {
+                    if (!bindStateful(rootElement, flat[0].vnode, flat[0].refs, state)) {
+                        const resolved = flat[0].vnode.tag(flat[0].vnode.props);
+                        walkElement(rootElement, resolved, 'root', flat[0].key, flat[0].refs, state);
+                    }
+                }
+                else {
+                    // Component resolved to a fragment/text/multiple roots: the root
+                    // element is the container those nodes were rendered into.
+                    walkChildren(rootElement, [vnode], 'root', state, undefined, flat);
+                }
+            }
+            else {
+                walkElement(rootElement, vnode, 'root', vnode.key, [], state);
+            }
+            for (const mismatch of state.mismatches)
+                options.onMismatch?.(mismatch);
+        }
+        catch (error) {
+            // A failed walk (component/ref/callback threw) must not leak the
+            // listeners and refs attached before the failure.
+            runCleanups(state);
+            throw error;
+        }
+        if (options.throwOnMismatch && (state.mismatches.length > 0 || state.truncated)) {
+            runCleanups(state);
+            throw new HydrationMismatchError(state.mismatches);
+        }
+        return {
+            mismatches: state.mismatches,
+            hasMismatch: state.mismatches.length > 0 || state.truncated,
+            firstMismatch: state.mismatches[0],
+            truncated: state.truncated,
+            dispose: () => runCleanups(state),
+        };
     }
     // Streaming SSR utilities
     function escapeStreamingScriptData(value) {
@@ -7190,12 +7556,16 @@ ${bodyContent}
     class StreamingRenderer {
         context;
         constructor(context = {}) {
-            this.context = context;
+            // Clone so later caller mutation cannot leak into in-flight requests.
+            this.context = cloneSSRContext(context);
         }
         async renderToStream(vnode, options = {}) {
             const { readable, writable } = new TransformStream();
             const writer = writable.getWriter();
             const scheduleBoundary = createBoundedBoundaryScheduler(options.scheduleBoundary, options.maxConcurrentBoundaries);
+            // Fresh cloned state per render: concurrent streams on one renderer and
+            // sequential requests never share head/body injection or context arrays.
+            const state = createRenderState(this.context);
             let terminated = false;
             let errorReported = false;
             const reportError = (error) => {
@@ -7222,7 +7592,7 @@ ${bodyContent}
                 else
                     options.signal.addEventListener('abort', onAbort, { once: true });
             }
-            this.renderAsync(vnode, writer, options.signal, abortStream, () => { terminated = true; }, reportError, scheduleBoundary, options)
+            this.renderAsync(vnode, writer, options.signal, abortStream, () => { terminated = true; }, reportError, scheduleBoundary, options, state)
                 .catch(error => {
                 reportError(error);
                 if (!(error instanceof Error && error.name === 'AbortError'))
@@ -7232,18 +7602,22 @@ ${bodyContent}
                 .finally(() => options.signal?.removeEventListener('abort', onAbort));
             return readable;
         }
-        async renderAsync(vnode, writer, signal, abortStream, markComplete, reportError, scheduleBoundary, payloadOptions = {}) {
+        async renderAsync(vnode, writer, signal, abortStream, markComplete, reportError, scheduleBoundary, payloadOptions, state) {
             try {
                 if (signal?.aborted)
                     throw createSSRAbortError();
-                await writer.write('<!DOCTYPE html>\n');
-                if (typeof vnode === 'string') {
-                    await writer.write(escapeHtml$1(vnode));
+                // A doctype belongs to a full document only; fragments/elements are
+                // streamed as embeddable markup without one.
+                const root = isThenable(vnode) ? await vnode : vnode;
+                if (root && typeof root === 'object' && !isStreamingBoundary(root) && root.tag === 'html') {
+                    await writer.write('<!DOCTYPE html>\n');
                 }
-                else {
-                    const pendingBoundaries = [];
-                    await this.renderVNodeAsync(vnode, writer, signal, pendingBoundaries, scheduleBoundary);
-                    await Promise.all(pendingBoundaries);
+                const pendingBoundaries = [];
+                await this.renderVNodeAsync(root, writer, signal, pendingBoundaries, scheduleBoundary, state);
+                // Boundary content may itself contain boundaries that queue more work
+                // while draining; keep draining until no new tasks appear.
+                while (pendingBoundaries.length > 0) {
+                    await Promise.all(pendingBoundaries.splice(0, pendingBoundaries.length));
                 }
                 if (payloadOptions.routeDataPayload !== undefined) {
                     await writer.write(createStreamingPayloadChunk('application/json', payloadOptions.routeDataId ?? 'onekit-route-data', payloadOptions.routeDataPayload));
@@ -7260,18 +7634,28 @@ ${bodyContent}
                 throw error;
             }
         }
-        async renderVNodeAsync(vnode, writer, signal, pendingBoundaries = [], scheduleBoundary = (task) => task()) {
+        async collectAsync(vnode, writer, signal, pendingBoundaries, scheduleBoundary, state) {
+            let buffer = '';
+            const collectingWriter = {
+                write: async (chunk) => { buffer += chunk; },
+            };
+            await this.renderVNodeAsync(vnode, collectingWriter, signal, pendingBoundaries, scheduleBoundary, state, writer);
+            return buffer;
+        }
+        async renderVNodeAsync(vnode, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter = writer) {
             if (signal?.aborted)
                 throw createSSRAbortError();
             if (isStreamingBoundary(vnode)) {
-                await writer.write(`<div data-okjs-boundary="${escapeHtml$1(vnode.id)}">${await this.renderVNodeToStringAsync(vnode.fallback, signal)}</div>`);
+                const fallback = await this.collectAsync(vnode.fallback, streamWriter, signal, pendingBoundaries, scheduleBoundary, state);
+                await writer.write(`<div data-okjs-boundary="${escapeHtml$1(vnode.id)}">${fallback}</div>`);
                 const task = async () => {
                     if (signal?.aborted)
                         throw createSSRAbortError();
-                    const content = await this.renderVNodeToStringAsync(vnode.content, signal);
-                    await writer.write(`<template data-okjs-boundary-content="${escapeHtml$1(vnode.id)}">${content}</template>`);
+                    const content = await this.collectAsync(vnode.content, streamWriter, signal, pendingBoundaries, scheduleBoundary, state);
+                    await streamWriter.write(`<template data-okjs-boundary-content="${escapeHtml$1(vnode.id)}">${content}</template>`);
                 };
-                pendingBoundaries.push(Promise.resolve(scheduleBoundary(task, vnode)));
+                const schedule = scheduleBoundary ?? ((boundaryTask) => boundaryTask());
+                pendingBoundaries.push(Promise.resolve(schedule(task, vnode)));
                 return;
             }
             const resolved = await vnode;
@@ -7279,61 +7663,116 @@ ${bodyContent}
                 await writer.write(escapeHtml$1(resolved));
                 return;
             }
-            const { tag, props, children } = resolved;
-            if (tag === 'fragment' || (typeof tag !== 'function' && !isSafeTagName(tag))) {
-                for (const child of children) {
-                    if (typeof child === 'string')
-                        await writer.write(escapeHtml$1(child));
-                    else
-                        await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary);
+            if (resolved == null || typeof resolved === 'boolean')
+                return;
+            if (Array.isArray(resolved)) {
+                for (const child of resolved) {
+                    await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter);
                 }
                 return;
             }
-            // Handle async components
+            const { tag, props, children } = resolved;
+            if (tag === 'html') {
+                await this.renderHtmlAsync(resolved, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter);
+                return;
+            }
+            if (tag === 'head' || tag === 'body') {
+                await writer.write(`<${tag}${renderAttributes(props)}>`);
+                for (const child of children ?? []) {
+                    await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter);
+                }
+                await writer.write(tag === 'head' ? contextHeadHtml(state) : contextBodyHtml(state));
+                await writer.write(`</${tag}>`);
+                return;
+            }
+            if (tag === 'fragment' || (typeof tag !== 'function' && !isSafeTagName(tag))) {
+                for (const child of children ?? []) {
+                    await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter);
+                }
+                return;
+            }
             if (typeof tag === 'function') {
+                const stateful = tag;
+                if (stateful.__onekitStateful && stateful.__onekitName) {
+                    const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
+                    if (!rendered)
+                        throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
+                    if (rendered.kind === 'html')
+                        await writer.write(rendered.html);
+                    else
+                        await this.renderVNodeAsync(rendered.vnode, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter);
+                    return;
+                }
                 const componentResult = await tag(props);
-                return this.renderVNodeAsync(componentResult, writer, signal, pendingBoundaries, scheduleBoundary);
+                if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
+                    throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
+                }
+                await this.renderVNodeAsync(componentResult, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter);
+                return;
             }
             const attrs = renderAttributes(props);
-            const tagHtml = `<${tag}${attrs}>`;
-            await writer.write(tagHtml);
-            // Render children
-            for (const child of children) {
-                if (typeof child === 'string') {
-                    await writer.write(escapeHtml$1(child));
+            await writer.write(`<${tag}${attrs}>`);
+            if (isSelfClosingTag(tag))
+                return;
+            const rawTextTag = tag === 'script' || tag === 'style' ? tag : null;
+            for (const child of children ?? []) {
+                if (rawTextTag && typeof child === 'string') {
+                    await writer.write(escapeRawText(child, rawTextTag));
                 }
                 else {
-                    await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary);
+                    await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter);
                 }
             }
-            if (!isSelfClosingTag(tag)) {
-                await writer.write(`</${tag}>`);
-            }
+            await writer.write(`</${tag}>`);
         }
-        async renderVNodeToStringAsync(vnode, signal) {
-            if (signal?.aborted)
-                throw createSSRAbortError();
-            if (isStreamingBoundary(vnode)) {
-                return this.renderVNodeToStringAsync(vnode.fallback, signal);
+        /** Stream a full document: merged head, then progressively streamed body. */
+        async renderHtmlAsync(node, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter) {
+            const headChildren = [];
+            const bodyChildren = [];
+            let headProps = {};
+            let bodyProps = {};
+            let sawHead = false;
+            let sawBody = false;
+            for (const child of node.children ?? []) {
+                if (typeof child !== 'string' && child.tag === 'head') {
+                    if (!sawHead) {
+                        headProps = child.props;
+                        sawHead = true;
+                    }
+                    headChildren.push(...(child.children ?? []));
+                }
+                else if (typeof child !== 'string' && child.tag === 'body') {
+                    if (!sawBody) {
+                        bodyProps = child.props;
+                        sawBody = true;
+                    }
+                    bodyChildren.push(...(child.children ?? []));
+                }
+                else {
+                    bodyChildren.push(child);
+                }
             }
-            const resolved = await vnode;
-            if (typeof resolved === 'string')
-                return escapeHtml$1(resolved);
-            const { tag, props, children } = resolved;
-            if (tag === 'fragment' || (typeof tag !== 'function' && !isSafeTagName(tag))) {
-                return (await Promise.all(children.map(child => this.renderVNodeToStringAsync(child, signal)))).join('');
+            await writer.write(`<html${renderAttributes(node.props)}>`);
+            if (sawHead || contextNeedsHead(state)) {
+                await writer.write(`<head${renderAttributes(headProps)}>`);
+                for (const child of headChildren) {
+                    await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter);
+                }
+                await writer.write(contextHeadHtml(state));
+                await writer.write('</head>');
             }
-            if (typeof tag === 'function') {
-                return this.renderVNodeToStringAsync(await tag(props), signal);
+            if (sawBody || bodyChildren.length > 0 || contextNeedsBody(state)) {
+                await writer.write(`<body${renderAttributes(bodyProps)}>`);
+                for (const child of bodyChildren) {
+                    await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary, state, streamWriter);
+                }
+                await writer.write(contextBodyHtml(state));
+                await writer.write('</body>');
             }
-            const attrs = renderAttributes(props);
-            const childrenHtml = (await Promise.all(children.map(child => this.renderVNodeToStringAsync(child, signal)))).join('');
-            if (isSelfClosingTag(tag))
-                return `<${tag}${attrs}>`;
-            return `<${tag}${attrs}>${childrenHtml}</${tag}>`;
+            await writer.write('</html>');
         }
         getContext() {
-            return { ...this.context };
+            return cloneSSRContext(this.context);
         }
     }
     // SSR utilities and helpers
@@ -7382,16 +7821,19 @@ ${bodyContent}
             meta: {}
         };
     }
+    /** Append trusted, developer-authored markup to the document head. */
     function addToHead(context, content) {
         if (!context.head)
             context.head = [];
         context.head.push(content);
     }
+    /** Append trusted, developer-authored markup to the end of the document body. */
     function addToBody(context, content) {
         if (!context.body)
             context.body = [];
         context.body.push(content);
     }
+    /** Add CSS rendered in a head `<style>` element; closing-tag breakouts are neutralized. */
     function addStyle(context, css) {
         if (!context.styles)
             context.styles = [];
@@ -7401,10 +7843,12 @@ ${bodyContent}
         if (!context.scripts)
             context.scripts = [];
         if (src) {
+            if (!isSafeURL(src))
+                return;
             context.scripts.push(`<script src="${escapeHtml$1(src)}"></script>`);
         }
         else if (content) {
-            context.scripts.push(`<script>${content}</script>`);
+            context.scripts.push(`<script>${escapeRawText(content, 'script')}</script>`);
         }
     }
     function setMeta(context, name, content) {
@@ -7412,24 +7856,29 @@ ${bodyContent}
             context.meta = {};
         context.meta[name] = content;
     }
-    // Preload utilities for performance
+    // Preload utilities for performance. Unsafe URLs produce no markup.
     function preloadModule(href) {
-        return `<link rel="modulepreload" href="${escapeHtml$1(href)}">`;
+        return isSafeURL(href) ? `<link rel="modulepreload" href="${escapeHtml$1(href)}">` : '';
     }
     function preloadStyle(href) {
-        return `<link rel="preload" href="${escapeHtml$1(href)}" as="style">`;
+        return isSafeURL(href) ? `<link rel="preload" href="${escapeHtml$1(href)}" as="style">` : '';
     }
     function preloadScript(href) {
-        return `<link rel="preload" href="${escapeHtml$1(href)}" as="script">`;
+        return isSafeURL(href) ? `<link rel="preload" href="${escapeHtml$1(href)}" as="script">` : '';
     }
     // SEO utilities
     function renderTitle(title) {
         return `<title>${escapeHtml$1(title)}</title>`;
     }
+    const SAFE_META_NAME = /^[A-Za-z][A-Za-z0-9:_-]*$/;
     function renderMeta$1(name, content) {
+        if (!SAFE_META_NAME.test(name))
+            return '';
         return `<meta name="${escapeHtml$1(name)}" content="${escapeHtml$1(content)}">`;
     }
     function renderOpenGraph(property, content) {
+        if (!SAFE_META_NAME.test(property))
+            return '';
         return `<meta property="og:${escapeHtml$1(property)}" content="${escapeHtml$1(content)}">`;
     }
     // Development helpers
@@ -7439,18 +7888,31 @@ ${bodyContent}
     function isClient() {
         return typeof window !== 'undefined';
     }
-    // Cache for rendered components
+    // Cache for rendered components. Bounded so a long-lived server process
+    // cannot grow it without limit; keys must still be application-scoped
+    // (never share a key across users/requests with different output).
     const ssrCache = new Map();
+    const SSR_CACHE_MAX_ENTRIES = 500;
     function withCache(key, renderFn, ttl = 300000 // 5 minutes
     ) {
         const cached = ssrCache.get(key);
         if (cached && Date.now() - cached._timestamp < ttl) {
+            // Refresh recency for eviction order.
+            ssrCache.delete(key);
+            ssrCache.set(key, cached);
             return cached.html;
         }
         const result = renderFn();
         const renderResult = renderToString(result);
         renderResult._timestamp = Date.now();
+        ssrCache.delete(key);
         ssrCache.set(key, renderResult);
+        while (ssrCache.size > SSR_CACHE_MAX_ENTRIES) {
+            const oldest = ssrCache.keys().next().value;
+            if (oldest === undefined)
+                break;
+            ssrCache.delete(oldest);
+        }
         return result;
     }
 
@@ -9269,7 +9731,7 @@ return { count, ttl }
             tags.push(renderMeta('name', 'keywords', keywords));
         if (metadata.robots)
             tags.push(renderMeta('name', 'robots', metadata.robots));
-        if (metadata.canonical)
+        if (metadata.canonical && isSafeURL(metadata.canonical))
             tags.push(renderLink('canonical', metadata.canonical));
         Object.entries(metadata.openGraph ?? {}).forEach(([key, value]) => tags.push(renderMeta('property', `og:${key}`, value)));
         Object.entries(metadata.twitter ?? {}).forEach(([key, value]) => tags.push(renderMeta('name', `twitter:${key}`, value)));

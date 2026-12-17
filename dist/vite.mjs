@@ -193,6 +193,17 @@ let securityConfig = { ...DEFAULT_SECURITY_CONFIG };
 function sanitizeHTML(html) {
     if (!securityConfig.enableSanitization)
         return html;
+    if (typeof document === 'undefined') {
+        // DOM-free SSR (Node/edge): no parser is available, so strip the
+        // executable constructs a string pass can identify reliably. Template
+        // interpolations are escaped by callers; treat remaining markup as
+        // developer-authored and prefer VNode rendering for untrusted content.
+        return html
+            .replace(/<\s*(script|iframe|object|embed|base|link|meta|form)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+            .replace(/<\s*(script|iframe|object|embed|base|link|meta)\b[^>]*\/?>/gi, '')
+            .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+            .replace(/\s(href|src|action|formaction|poster)\s*=\s*(?:"\s*(?:javascript|vbscript|data)\s*:[^"]*"|'\s*(?:javascript|vbscript|data)\s*:[^']*'|(?:javascript|vbscript|data):[^\s>]*)/gi, '');
+    }
     const div = document.createElement('div');
     div.innerHTML = html;
     const sanitizeNode = (node) => {
@@ -323,6 +334,495 @@ function validateStorageKey(key) {
         'isPrototypeOf'
     ];
     return !dangerousKeys.includes(key) && typeof key === 'string' && key.length > 0;
+}
+
+/* OneKit style: a tiny host registry breaks the component <-> vdom import cycle.
+   The vdom renderer only needs to activate, update, and destroy component
+   instances it encounters; the component module registers those operations
+   when it loads. A component instance can only exist after the component
+   module has loaded, so the host is always registered before first use. */
+let host = null;
+function registerComponentHost(next) {
+    host = next;
+}
+function getComponentHost() {
+    if (!host) {
+        throw new Error('OneKit component host is not registered; import the component module before rendering component vnodes.');
+    }
+    return host;
+}
+
+/* OneKit style: predictable DOM ownership, keyed updates, explicit prop diffing, and small renderer primitives. */
+const eventListeners = new WeakMap();
+const booleanAttributes$1 = new Set([
+    'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls',
+    'default', 'defer', 'disabled', 'formnovalidate', 'hidden', 'inert',
+    'ismap', 'itemscope', 'loop', 'multiple', 'muted', 'nomodule',
+    'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed',
+    'selected',
+]);
+const voidTags = new Set([
+    'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+    'link', 'meta', 'param', 'source', 'track', 'wbr',
+]);
+function hyphenateStyleKey(key) {
+    if (key.startsWith('--'))
+        return key;
+    return key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+}
+/** Parse a style string into sanitized [property, value] declarations. */
+function parseStyleDeclarations(style) {
+    const declarations = [];
+    let current = '';
+    let depth = 0;
+    let quote = '';
+    const parts = [];
+    for (const char of style) {
+        if (quote) {
+            current += char;
+            if (char === quote)
+                quote = '';
+        }
+        else if (char === '"' || char === "'") {
+            quote = char;
+            current += char;
+        }
+        else if (char === '(') {
+            depth += 1;
+            current += char;
+        }
+        else if (char === ')') {
+            depth = Math.max(0, depth - 1);
+            current += char;
+        }
+        else if (char === ';' && depth === 0) {
+            parts.push(current);
+            current = '';
+        }
+        else {
+            current += char;
+        }
+    }
+    if (current)
+        parts.push(current);
+    for (const part of parts) {
+        const colon = part.indexOf(':');
+        if (colon <= 0)
+            continue;
+        const property = part.slice(0, colon).trim();
+        const value = part.slice(colon + 1).trim();
+        if (!/^(--)?[A-Za-z][A-Za-z0-9-]*$/.test(property) || !value)
+            continue;
+        const safeValue = sanitizeStyleValue(value);
+        if (safeValue)
+            declarations.push([property.startsWith('--') ? property : property.toLowerCase(), safeValue]);
+    }
+    return declarations;
+}
+/** Normalize an object or string style prop into sanitized declarations (SSR/client shared shape). */
+function styleDeclarations(value) {
+    if (typeof value === 'string')
+        return parseStyleDeclarations(value);
+    if (!value || typeof value !== 'object')
+        return [];
+    const declarations = [];
+    for (const [key, item] of Object.entries(value)) {
+        if (item == null || item === false || item === '')
+            continue;
+        const safeValue = sanitizeStyleValue(String(item));
+        if (safeValue)
+            declarations.push([hyphenateStyleKey(key), safeValue]);
+    }
+    return declarations;
+}
+function isFragment(vnode) { return vnode.tag === 'fragment'; }
+function setProp(element, prop, value, oldValue) {
+    if (prop === 'key' || prop === 'children')
+        return;
+    if (prop === 'ref') {
+        if (oldValue && oldValue !== value) {
+            if (typeof oldValue === 'function')
+                oldValue(null);
+            else if (typeof oldValue === 'object')
+                oldValue.current = null;
+        }
+        if (typeof value === 'function')
+            value(element);
+        else if (value && typeof value === 'object')
+            value.current = element;
+        return;
+    }
+    if (/^on/i.test(prop)) {
+        const event = prop.slice(2).toLowerCase();
+        if (!event)
+            return;
+        const registered = eventListeners.get(element);
+        const previousListener = registered?.get(event);
+        if (previousListener && previousListener !== value) {
+            element.removeEventListener(event, previousListener);
+            registered?.delete(event);
+        }
+        else if (oldValue && typeof oldValue === 'function' && oldValue !== value) {
+            element.removeEventListener(event, oldValue);
+        }
+        if (typeof value === 'function' && value !== oldValue) {
+            element.addEventListener(event, value);
+            const listeners = registered ?? new Map();
+            listeners.set(event, value);
+            eventListeners.set(element, listeners);
+        }
+        return;
+    }
+    if (prop === 'className' || prop === 'htmlFor') {
+        const attribute = prop === 'className' ? 'class' : 'for';
+        if (value == null || value === false)
+            element.removeAttribute(attribute);
+        else
+            element.setAttribute(attribute, String(value));
+        return;
+    }
+    if (prop === 'style' && value != null && value !== false) {
+        const style = element.style;
+        if (!style)
+            return;
+        const next = new Map(styleDeclarations(value));
+        styleDeclarations(oldValue).forEach(([key]) => {
+            if (!next.has(key))
+                style.removeProperty(key);
+        });
+        next.forEach((item, key) => style.setProperty(key, item));
+        if (next.size === 0)
+            element.removeAttribute('style');
+        return;
+    }
+    if (prop === 'style') {
+        element.removeAttribute('style');
+        return;
+    }
+    const propertyNames = new Set(['value', 'checked', 'selected', 'selectedIndex', 'disabled', 'readOnly', 'required', 'multiple', 'muted', 'hidden']);
+    if (propertyNames.has(prop) && prop in element) {
+        try {
+            element[prop] = value == null ? (typeof value === 'boolean' ? false : '') : value;
+        }
+        catch { /* fall through to attribute */ }
+    }
+    if (value == null || value === false) {
+        element.removeAttribute(prop);
+        const booleanProps = new Set(['checked', 'disabled', 'hidden', 'multiple', 'muted', 'required', 'readOnly', 'selected']);
+        if (booleanProps.has(prop) && prop in element) {
+            try {
+                element[prop] = false;
+            }
+            catch { /* read-only DOM property */ }
+        }
+        return;
+    }
+    if (value === true) {
+        // Boolean attributes serialize bare; enumerated/other attributes need "true"
+        // so client DOM matches SSR output and hydration expectations.
+        element.setAttribute(prop, booleanAttributes$1.has(prop.toLowerCase()) ? '' : 'true');
+        return;
+    }
+    if (['href', 'src', 'action', 'formaction', 'poster'].includes(prop.toLowerCase()) && !isSafeURL(String(value))) {
+        element.removeAttribute(prop);
+        return;
+    }
+    if (prop in element && typeof value !== 'string') {
+        try {
+            element[prop] = value;
+            return;
+        }
+        catch { /* fall through to attribute */ }
+    }
+    element.setAttribute(prop, String(value));
+}
+function updateProps(element, next, previous) {
+    const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+    keys.forEach(prop => setProp(element, prop, next[prop], previous[prop]));
+}
+function isStatefulComponent(tag) {
+    return tag.__onekitStateful === true;
+}
+function renderComponent(vnode) {
+    const result = vnode.tag(vnode.props);
+    if (result && typeof result === 'object' && 'element' in result && 'update' in result) {
+        const instance = result;
+        const node = instance.element ?? document.createElement('div');
+        if (node.nodeType === Node.ELEMENT_NODE) {
+            node._componentVNode = vnode;
+            node._componentInstance = instance;
+            setProp(node, 'ref', vnode.props.ref);
+        }
+        return node;
+    }
+    const rendered = result;
+    const node = render(rendered);
+    if (node.nodeType === Node.ELEMENT_NODE) {
+        node._componentVNode = rendered;
+        setProp(node, 'ref', vnode.props.ref);
+    }
+    return node;
+}
+function render(vnode) {
+    if (typeof vnode === 'string')
+        return document.createTextNode(vnode);
+    if (Array.isArray(vnode)) {
+        const fragment = document.createDocumentFragment();
+        vnode.forEach(child => fragment.appendChild(render(child)));
+        return fragment;
+    }
+    if (vnode == null || typeof vnode === 'boolean')
+        return document.createTextNode('');
+    if (isFragment(vnode)) {
+        const fragment = document.createDocumentFragment();
+        vnode.children.forEach(child => fragment.appendChild(render(child)));
+        return fragment;
+    }
+    if (typeof vnode.tag === 'function')
+        return renderComponent(vnode);
+    const element = document.createElement(vnode.tag);
+    updateProps(element, vnode.props, {});
+    // Void elements cannot have children in HTML; SSR drops them, so client does too.
+    if (voidTags.has(vnode.tag.toLowerCase())) {
+        element._vnode = vnode;
+        return element;
+    }
+    vnode.children.forEach(child => {
+        const childNode = render(child);
+        element.appendChild(childNode);
+        if (childNode.nodeType === Node.ELEMENT_NODE && childNode._componentInstance) {
+            getComponentHost().activate(childNode._componentInstance);
+        }
+    });
+    element._vnode = vnode;
+    return element;
+}
+function patchNode(parent, domNode, next, previous) {
+    if (previous === undefined || domNode === null) {
+        const created = render(next);
+        parent.appendChild(created);
+        if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
+            getComponentHost().activate(created._componentInstance);
+        return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.lastChild : created;
+    }
+    if (typeof next === 'string' && typeof previous === 'string') {
+        if (next !== previous && domNode.nodeValue !== next)
+            domNode.nodeValue = next;
+        return domNode;
+    }
+    const nextIsComponent = typeof next !== 'string' && typeof next.tag === 'function';
+    const previousIsComponent = typeof previous !== 'string' && typeof previous.tag === 'function';
+    if (nextIsComponent || previousIsComponent) {
+        if (nextIsComponent && previousIsComponent && next.tag === previous.tag && next.key === previous.key && domNode.nodeType === Node.ELEMENT_NODE) {
+            const element = domNode;
+            if (isStatefulComponent(next.tag) && element._componentInstance) {
+                const instance = element._componentInstance;
+                const current = getComponentHost().updateComponentProps(instance, next.props);
+                const currentElement = current?.nodeType === Node.ELEMENT_NODE ? current : element;
+                setProp(currentElement, 'ref', next.props.ref, previous.props.ref);
+                if (current) {
+                    current._componentVNode = next;
+                    current._componentInstance = instance;
+                    return current;
+                }
+                return domNode;
+            }
+            const previousRendered = element._componentVNode;
+            if (previousRendered !== undefined) {
+                const nextRendered = next.tag(next.props);
+                const updated = patchNode(parent, domNode, nextRendered, previousRendered);
+                if (updated?.nodeType === Node.ELEMENT_NODE) {
+                    updated._componentVNode = nextRendered;
+                }
+                return updated;
+            }
+        }
+        const nextSibling = domNode.nextSibling;
+        if (typeof previous !== 'string') {
+            const previousElement = domNode;
+            if (previousIsComponent && previousElement._componentInstance) {
+                setProp(previousElement, 'ref', undefined, previous.props.ref);
+                getComponentHost().destroy(previousElement._componentInstance);
+            }
+            else {
+                const renderedPrevious = previousIsComponent ? previousElement._componentVNode : undefined;
+                cleanupVNode(renderedPrevious ?? previous, domNode);
+            }
+        }
+        const created = nextIsComponent ? renderComponent(next) : render(next);
+        if (domNode.parentNode === parent)
+            parent.replaceChild(created, domNode);
+        else
+            parent.insertBefore(created, nextSibling);
+        if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
+            getComponentHost().activate(created._componentInstance);
+        return created;
+    }
+    if (typeof next === 'string' || typeof previous === 'string') {
+        if (typeof previous !== 'string')
+            cleanupVNode(previous, domNode);
+        const created = render(next);
+        parent.replaceChild(created, domNode);
+        return created;
+    }
+    if (isFragment(next) || isFragment(previous)) {
+        const oldCount = countTopLevelNodes(previous);
+        const childNodes = Array.from(parent.childNodes);
+        const domIndex = childNodes.findIndex(node => node === domNode);
+        const anchor = childNodes[domIndex + oldCount] ?? null;
+        let current = domNode;
+        for (let index = 0; index < oldCount && current; index += 1) {
+            const following = current.nextSibling;
+            parent.removeChild(current);
+            current = following;
+        }
+        const created = render(next);
+        parent.insertBefore(created, anchor);
+        return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.childNodes[Math.max(0, Array.from(parent.childNodes).indexOf(anchor) - 1)] ?? null : created;
+    }
+    if (next.tag !== previous.tag || next.key !== previous.key) {
+        cleanupVNode(previous, domNode);
+        const created = render(next);
+        parent.replaceChild(created, domNode);
+        return created;
+    }
+    const element = domNode;
+    updateProps(element, next.props, previous.props);
+    patchChildren(element, next.children, previous.children);
+    element._vnode = next;
+    return element;
+}
+function countTopLevelNodes(vnode) {
+    if (typeof vnode === 'string' || !isFragment(vnode))
+        return 1;
+    return vnode.children.reduce((count, child) => count + countTopLevelNodes(child), 0);
+}
+function patchChildren(parent, nextChildren, previousChildren) {
+    // Fragments can occupy more than one DOM node, so retain the fragment-specific
+    // path until the renderer has explicit range ownership. The keyed path below
+    // deliberately handles one-node element/text children only.
+    if (nextChildren.some(child => typeof child !== 'string' && isFragment(child)) ||
+        previousChildren.some(child => typeof child !== 'string' && isFragment(child))) {
+        patchChildrenLegacy(parent, nextChildren, previousChildren);
+        return;
+    }
+    const domChildren = Array.from(parent.childNodes);
+    const entries = previousChildren.map((vnode, index) => ({
+        vnode,
+        node: domChildren[index],
+        used: false,
+    })).filter(entry => Boolean(entry.node));
+    const keyed = new Map();
+    const unkeyed = entries.filter(entry => typeof entry.vnode === 'string' || entry.vnode.key === undefined);
+    entries.forEach(entry => {
+        if (typeof entry.vnode !== 'string' && entry.vnode.key !== undefined) {
+            const bucket = keyed.get(entry.vnode.key) ?? [];
+            bucket.push(entry);
+            keyed.set(entry.vnode.key, bucket);
+        }
+    });
+    let unkeyedIndex = 0;
+    let anchor = parent.firstChild;
+    nextChildren.forEach(nextChild => {
+        const nextKey = typeof nextChild === 'string' ? undefined : nextChild.key;
+        let entry;
+        if (nextKey !== undefined) {
+            entry = keyed.get(nextKey)?.find(candidate => !candidate.used);
+        }
+        else {
+            while (unkeyedIndex < unkeyed.length && unkeyed[unkeyedIndex].used)
+                unkeyedIndex += 1;
+            entry = unkeyed[unkeyedIndex++];
+        }
+        if (entry) {
+            entry.used = true;
+            const updated = patchNode(parent, entry.node, nextChild, entry.vnode);
+            if (updated) {
+                if (anchor && anchor.parentNode !== parent)
+                    anchor = null;
+                if (updated !== anchor)
+                    parent.insertBefore(updated, anchor);
+                anchor = updated.nextSibling;
+            }
+            return;
+        }
+        const created = render(nextChild);
+        if (anchor && anchor.parentNode !== parent)
+            anchor = null;
+        parent.insertBefore(created, anchor);
+        if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
+            getComponentHost().activate(created._componentInstance);
+        anchor = created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.firstChild : created.nextSibling;
+    });
+    entries.forEach(entry => {
+        if (!entry.used && entry.node.parentNode === parent) {
+            const element = entry.node.nodeType === Node.ELEMENT_NODE ? entry.node : null;
+            if (element?._componentInstance) {
+                const previousRef = typeof entry.vnode === 'string' ? undefined : entry.vnode.props.ref;
+                setProp(element, 'ref', undefined, previousRef);
+                getComponentHost().destroy(element._componentInstance);
+            }
+            else
+                cleanupVNode(entry.vnode, entry.node);
+            if (entry.node.parentNode === parent)
+                parent.removeChild(entry.node);
+        }
+    });
+}
+function patchChildrenLegacy(parent, nextChildren, previousChildren) {
+    const used = new Set();
+    nextChildren.forEach((nextChild, index) => {
+        const currentNode = parent.childNodes[index] ?? null;
+        const previousChild = previousChildren[index];
+        if (currentNode && previousChild !== undefined) {
+            const updated = patchNode(parent, currentNode, nextChild, previousChild);
+            if (updated)
+                used.add(updated);
+        }
+        else {
+            const created = render(nextChild);
+            parent.insertBefore(created, parent.childNodes[index] || null);
+            if (created.nodeType !== Node.DOCUMENT_FRAGMENT_NODE)
+                used.add(created);
+        }
+    });
+    Array.from(parent.childNodes).forEach(node => {
+        if (!used.has(node)) {
+            const oldVNode = node._vnode;
+            if (oldVNode)
+                cleanupVNode(oldVNode, node);
+            parent.removeChild(node);
+        }
+    });
+}
+function cleanupVNode(vnode, domNode) {
+    if (typeof vnode === 'string')
+        return;
+    const element = domNode.nodeType === Node.ELEMENT_NODE ? domNode : null;
+    if (element) {
+        const listeners = eventListeners.get(element);
+        listeners?.forEach((listener, event) => element.removeEventListener(event, listener));
+        eventListeners.delete(element);
+    }
+    if (vnode.props.ref)
+        setProp(domNode, 'ref', undefined, vnode.props.ref);
+    vnode.children.forEach((child, index) => {
+        const childNode = domNode.childNodes[index];
+        if (childNode)
+            cleanupVNode(child, childNode);
+    });
+}
+/**
+ * Patch an existing root element in place (component update / hydration).
+ * Returns the resulting element, which differs from the input only when the
+ * tag or component identity changed.
+ */
+function patchElement(element, next, previous) {
+    const parent = element.parentNode ?? document.createDocumentFragment();
+    if (!element.parentNode)
+        parent.appendChild(element);
+    const result = patchNode(parent, element, next, previous);
+    return result && result.nodeType === Node.ELEMENT_NODE ? result : null;
 }
 
 // OneKit DevTools foundation: opt-in, browser/SSR-safe event inspection.
@@ -1606,393 +2106,6 @@ function createErrorBoundary(options) {
     return { state, run, runAsync, render, renderAsync, reset };
 }
 
-/* OneKit style: a tiny host registry breaks the component <-> vdom import cycle.
-   The vdom renderer only needs to activate, update, and destroy component
-   instances it encounters; the component module registers those operations
-   when it loads. A component instance can only exist after the component
-   module has loaded, so the host is always registered before first use. */
-let host = null;
-function registerComponentHost(next) {
-    host = next;
-}
-function getComponentHost() {
-    if (!host) {
-        throw new Error('OneKit component host is not registered; import the component module before rendering component vnodes.');
-    }
-    return host;
-}
-
-/* OneKit style: predictable DOM ownership, keyed updates, explicit prop diffing, and small renderer primitives. */
-const eventListeners = new WeakMap();
-function isFragment(vnode) { return vnode.tag === 'fragment'; }
-function setProp(element, prop, value, oldValue) {
-    if (prop === 'key' || prop === 'children')
-        return;
-    if (prop === 'ref') {
-        if (oldValue && oldValue !== value) {
-            if (typeof oldValue === 'function')
-                oldValue(null);
-            else if (typeof oldValue === 'object')
-                oldValue.current = null;
-        }
-        if (typeof value === 'function')
-            value(element);
-        else if (value && typeof value === 'object')
-            value.current = element;
-        return;
-    }
-    if (/^on/i.test(prop)) {
-        const event = prop.slice(2).toLowerCase();
-        const registered = eventListeners.get(element);
-        const previousListener = registered?.get(event);
-        if (previousListener && previousListener !== value) {
-            element.removeEventListener(event, previousListener);
-            registered?.delete(event);
-        }
-        else if (oldValue && typeof oldValue === 'function' && oldValue !== value) {
-            element.removeEventListener(event, oldValue);
-        }
-        if (typeof value === 'function' && value !== oldValue) {
-            element.addEventListener(event, value);
-            const listeners = registered ?? new Map();
-            listeners.set(event, value);
-            eventListeners.set(element, listeners);
-        }
-        return;
-    }
-    if (prop === 'className') {
-        if (value == null || value === false)
-            element.removeAttribute('class');
-        else
-            element.setAttribute('class', String(value));
-        return;
-    }
-    if (prop === 'style' && value && typeof value === 'object') {
-        const style = element.style;
-        const previous = (oldValue && typeof oldValue === 'object') ? oldValue : {};
-        Object.keys(previous).forEach(key => { if (!(key in value))
-            style.removeProperty(key); });
-        Object.entries(value).forEach(([key, item]) => {
-            const safeValue = sanitizeStyleValue(String(item));
-            if (safeValue)
-                style.setProperty(key, safeValue);
-            else
-                style.removeProperty(key);
-        });
-        return;
-    }
-    const propertyNames = new Set(['value', 'checked', 'selected', 'selectedIndex', 'disabled', 'readOnly', 'required', 'multiple', 'muted', 'hidden']);
-    if (propertyNames.has(prop) && prop in element) {
-        try {
-            element[prop] = value == null ? (typeof value === 'boolean' ? false : '') : value;
-        }
-        catch { /* fall through to attribute */ }
-    }
-    if (value == null || value === false) {
-        element.removeAttribute(prop);
-        const booleanProps = new Set(['checked', 'disabled', 'hidden', 'multiple', 'muted', 'required', 'readOnly', 'selected']);
-        if (booleanProps.has(prop) && prop in element) {
-            try {
-                element[prop] = false;
-            }
-            catch { /* read-only DOM property */ }
-        }
-        return;
-    }
-    if (value === true) {
-        element.setAttribute(prop, '');
-        return;
-    }
-    if (['href', 'src', 'action', 'formaction', 'poster'].includes(prop.toLowerCase()) && !isSafeURL(String(value))) {
-        element.removeAttribute(prop);
-        return;
-    }
-    if (prop in element && typeof value !== 'string') {
-        try {
-            element[prop] = value;
-            return;
-        }
-        catch { /* fall through to attribute */ }
-    }
-    element.setAttribute(prop, String(value));
-}
-function updateProps(element, next, previous) {
-    const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
-    keys.forEach(prop => setProp(element, prop, next[prop], previous[prop]));
-}
-function isStatefulComponent(tag) {
-    return tag.__onekitStateful === true;
-}
-function renderComponent(vnode) {
-    const result = vnode.tag(vnode.props);
-    if (result && typeof result === 'object' && 'element' in result && 'update' in result) {
-        const instance = result;
-        const node = instance.element ?? document.createElement('div');
-        if (node.nodeType === Node.ELEMENT_NODE) {
-            node._componentVNode = vnode;
-            node._componentInstance = instance;
-            setProp(node, 'ref', vnode.props.ref);
-        }
-        return node;
-    }
-    const rendered = result;
-    const node = render(rendered);
-    if (node.nodeType === Node.ELEMENT_NODE) {
-        node._componentVNode = rendered;
-        setProp(node, 'ref', vnode.props.ref);
-    }
-    return node;
-}
-function render(vnode) {
-    if (typeof vnode === 'string')
-        return document.createTextNode(vnode);
-    if (isFragment(vnode)) {
-        const fragment = document.createDocumentFragment();
-        vnode.children.forEach(child => fragment.appendChild(render(child)));
-        return fragment;
-    }
-    if (typeof vnode.tag === 'function')
-        return renderComponent(vnode);
-    const element = document.createElement(vnode.tag);
-    updateProps(element, vnode.props, {});
-    vnode.children.forEach(child => {
-        const childNode = render(child);
-        element.appendChild(childNode);
-        if (childNode.nodeType === Node.ELEMENT_NODE && childNode._componentInstance) {
-            getComponentHost().activate(childNode._componentInstance);
-        }
-    });
-    element._vnode = vnode;
-    return element;
-}
-function patchNode(parent, domNode, next, previous) {
-    if (previous === undefined || domNode === null) {
-        const created = render(next);
-        parent.appendChild(created);
-        if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
-            getComponentHost().activate(created._componentInstance);
-        return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.lastChild : created;
-    }
-    if (typeof next === 'string' && typeof previous === 'string') {
-        if (next !== previous && domNode.nodeValue !== next)
-            domNode.nodeValue = next;
-        return domNode;
-    }
-    const nextIsComponent = typeof next !== 'string' && typeof next.tag === 'function';
-    const previousIsComponent = typeof previous !== 'string' && typeof previous.tag === 'function';
-    if (nextIsComponent || previousIsComponent) {
-        if (nextIsComponent && previousIsComponent && next.tag === previous.tag && next.key === previous.key && domNode.nodeType === Node.ELEMENT_NODE) {
-            const element = domNode;
-            if (isStatefulComponent(next.tag) && element._componentInstance) {
-                const instance = element._componentInstance;
-                const current = getComponentHost().updateComponentProps(instance, next.props);
-                const currentElement = current?.nodeType === Node.ELEMENT_NODE ? current : element;
-                setProp(currentElement, 'ref', next.props.ref, previous.props.ref);
-                if (current) {
-                    current._componentVNode = next;
-                    current._componentInstance = instance;
-                    return current;
-                }
-                return domNode;
-            }
-            const previousRendered = element._componentVNode;
-            if (previousRendered !== undefined) {
-                const nextRendered = next.tag(next.props);
-                const updated = patchNode(parent, domNode, nextRendered, previousRendered);
-                if (updated?.nodeType === Node.ELEMENT_NODE) {
-                    updated._componentVNode = nextRendered;
-                }
-                return updated;
-            }
-        }
-        const nextSibling = domNode.nextSibling;
-        if (typeof previous !== 'string') {
-            const previousElement = domNode;
-            if (previousIsComponent && previousElement._componentInstance) {
-                setProp(previousElement, 'ref', undefined, previous.props.ref);
-                getComponentHost().destroy(previousElement._componentInstance);
-            }
-            else {
-                const renderedPrevious = previousIsComponent ? previousElement._componentVNode : undefined;
-                cleanupVNode(renderedPrevious ?? previous, domNode);
-            }
-        }
-        const created = nextIsComponent ? renderComponent(next) : render(next);
-        if (domNode.parentNode === parent)
-            parent.replaceChild(created, domNode);
-        else
-            parent.insertBefore(created, nextSibling);
-        if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
-            getComponentHost().activate(created._componentInstance);
-        return created;
-    }
-    if (typeof next === 'string' || typeof previous === 'string') {
-        if (typeof previous !== 'string')
-            cleanupVNode(previous, domNode);
-        const created = render(next);
-        parent.replaceChild(created, domNode);
-        return created;
-    }
-    if (isFragment(next) || isFragment(previous)) {
-        const oldCount = countTopLevelNodes(previous);
-        const childNodes = Array.from(parent.childNodes);
-        const domIndex = childNodes.findIndex(node => node === domNode);
-        const anchor = childNodes[domIndex + oldCount] ?? null;
-        let current = domNode;
-        for (let index = 0; index < oldCount && current; index += 1) {
-            const following = current.nextSibling;
-            parent.removeChild(current);
-            current = following;
-        }
-        const created = render(next);
-        parent.insertBefore(created, anchor);
-        return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.childNodes[Math.max(0, Array.from(parent.childNodes).indexOf(anchor) - 1)] ?? null : created;
-    }
-    if (next.tag !== previous.tag || next.key !== previous.key) {
-        cleanupVNode(previous, domNode);
-        const created = render(next);
-        parent.replaceChild(created, domNode);
-        return created;
-    }
-    const element = domNode;
-    updateProps(element, next.props, previous.props);
-    patchChildren(element, next.children, previous.children);
-    element._vnode = next;
-    return element;
-}
-function countTopLevelNodes(vnode) {
-    if (typeof vnode === 'string' || !isFragment(vnode))
-        return 1;
-    return vnode.children.reduce((count, child) => count + countTopLevelNodes(child), 0);
-}
-function patchChildren(parent, nextChildren, previousChildren) {
-    // Fragments can occupy more than one DOM node, so retain the fragment-specific
-    // path until the renderer has explicit range ownership. The keyed path below
-    // deliberately handles one-node element/text children only.
-    if (nextChildren.some(child => typeof child !== 'string' && isFragment(child)) ||
-        previousChildren.some(child => typeof child !== 'string' && isFragment(child))) {
-        patchChildrenLegacy(parent, nextChildren, previousChildren);
-        return;
-    }
-    const domChildren = Array.from(parent.childNodes);
-    const entries = previousChildren.map((vnode, index) => ({
-        vnode,
-        node: domChildren[index],
-        used: false,
-    })).filter(entry => Boolean(entry.node));
-    const keyed = new Map();
-    const unkeyed = entries.filter(entry => typeof entry.vnode === 'string' || entry.vnode.key === undefined);
-    entries.forEach(entry => {
-        if (typeof entry.vnode !== 'string' && entry.vnode.key !== undefined) {
-            const bucket = keyed.get(entry.vnode.key) ?? [];
-            bucket.push(entry);
-            keyed.set(entry.vnode.key, bucket);
-        }
-    });
-    let unkeyedIndex = 0;
-    let anchor = parent.firstChild;
-    nextChildren.forEach(nextChild => {
-        const nextKey = typeof nextChild === 'string' ? undefined : nextChild.key;
-        let entry;
-        if (nextKey !== undefined) {
-            entry = keyed.get(nextKey)?.find(candidate => !candidate.used);
-        }
-        else {
-            while (unkeyedIndex < unkeyed.length && unkeyed[unkeyedIndex].used)
-                unkeyedIndex += 1;
-            entry = unkeyed[unkeyedIndex++];
-        }
-        if (entry) {
-            entry.used = true;
-            const updated = patchNode(parent, entry.node, nextChild, entry.vnode);
-            if (updated) {
-                if (anchor && anchor.parentNode !== parent)
-                    anchor = null;
-                if (updated !== anchor)
-                    parent.insertBefore(updated, anchor);
-                anchor = updated.nextSibling;
-            }
-            return;
-        }
-        const created = render(nextChild);
-        if (anchor && anchor.parentNode !== parent)
-            anchor = null;
-        parent.insertBefore(created, anchor);
-        if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
-            getComponentHost().activate(created._componentInstance);
-        anchor = created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.firstChild : created.nextSibling;
-    });
-    entries.forEach(entry => {
-        if (!entry.used && entry.node.parentNode === parent) {
-            const element = entry.node.nodeType === Node.ELEMENT_NODE ? entry.node : null;
-            if (element?._componentInstance) {
-                const previousRef = typeof entry.vnode === 'string' ? undefined : entry.vnode.props.ref;
-                setProp(element, 'ref', undefined, previousRef);
-                getComponentHost().destroy(element._componentInstance);
-            }
-            else
-                cleanupVNode(entry.vnode, entry.node);
-            if (entry.node.parentNode === parent)
-                parent.removeChild(entry.node);
-        }
-    });
-}
-function patchChildrenLegacy(parent, nextChildren, previousChildren) {
-    const used = new Set();
-    nextChildren.forEach((nextChild, index) => {
-        const currentNode = parent.childNodes[index] ?? null;
-        const previousChild = previousChildren[index];
-        if (currentNode && previousChild !== undefined) {
-            const updated = patchNode(parent, currentNode, nextChild, previousChild);
-            if (updated)
-                used.add(updated);
-        }
-        else {
-            const created = render(nextChild);
-            parent.insertBefore(created, parent.childNodes[index] || null);
-            if (created.nodeType !== Node.DOCUMENT_FRAGMENT_NODE)
-                used.add(created);
-        }
-    });
-    Array.from(parent.childNodes).forEach(node => {
-        if (!used.has(node)) {
-            const oldVNode = node._vnode;
-            if (oldVNode)
-                cleanupVNode(oldVNode, node);
-            parent.removeChild(node);
-        }
-    });
-}
-function cleanupVNode(vnode, domNode) {
-    if (typeof vnode === 'string')
-        return;
-    const element = domNode.nodeType === Node.ELEMENT_NODE ? domNode : null;
-    if (element) {
-        const listeners = eventListeners.get(element);
-        listeners?.forEach((listener, event) => element.removeEventListener(event, listener));
-        eventListeners.delete(element);
-    }
-    if (vnode.props.ref)
-        setProp(domNode, 'ref', undefined, vnode.props.ref);
-    vnode.children.forEach((child, index) => {
-        const childNode = domNode.childNodes[index];
-        if (childNode)
-            cleanupVNode(child, childNode);
-    });
-}
-/**
- * Patch an existing root element in place (component update / hydration).
- * Returns the resulting element, which differs from the input only when the
- * tag or component identity changed.
- */
-function patchElement(element, next, previous) {
-    const parent = element.parentNode ?? document.createDocumentFragment();
-    if (!element.parentNode)
-        parent.appendChild(element);
-    const result = patchNode(parent, element, next, previous);
-    return result && result.nodeType === Node.ELEMENT_NODE ? result : null;
-}
-
 // Component System Module
 const components = {};
 const componentInstances = new Map();
@@ -2506,206 +2619,266 @@ function setupComponent(instance, setupFn) {
 // Register with the vdom renderer host (breaks the component <-> vdom cycle).
 registerComponentHost({ activate, destroy, updateComponentProps });
 
-// Server-side rendering function
-function renderToString(vnode, context = {}) {
-    const ctx = { ...context };
-    function renderVNode(node) {
-        if (typeof node === 'string') {
-            return escapeHtml(node);
-        }
-        const { tag, props, children } = node;
-        // Handle special tags
-        if (tag === 'html') {
-            return renderHtmlTag(node, ctx);
-        }
-        if (tag === 'head') {
-            return renderHeadTag(node, ctx);
-        }
-        if (tag === 'body') {
-            return renderBodyTag(node, ctx);
-        }
-        if (tag === 'fragment') {
-            return children.map(renderVNode).join('');
-        }
-        if (typeof tag === 'function') {
-            const stateful = tag;
-            if (stateful.__onekitStateful && stateful.__onekitName) {
-                const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
-                if (!rendered)
-                    throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
-                return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode);
-            }
-            const componentResult = tag(props);
-            if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
-                throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
-            }
-            return renderVNode(componentResult);
-        }
-        if (!isSafeTagName(tag))
-            return children.map(renderVNode).join('');
-        // Regular HTML element
-        const attrs = renderAttributes(props);
-        const childrenHtml = children.map(renderVNode).join('');
-        if (isSelfClosingTag(tag)) {
-            return `<${tag}${attrs}>`;
-        }
-        return `<${tag}${attrs}>${childrenHtml}</${tag}>`;
-    }
-    const html = renderVNode(vnode);
+// Server-Side Rendering (SSR) Support Module
+function isThenable(value) {
+    return Boolean(value && (typeof value === 'object' || typeof value === 'function')
+        && typeof value.then === 'function');
+}
+/**
+ * Clone a request context so renders never share mutable arrays/meta with the
+ * caller, a previous render, or a concurrent request using the same object.
+ */
+function cloneSSRContext(context = {}) {
     return {
-        html,
-        context: ctx
+        head: context.head ? [...context.head] : undefined,
+        body: context.body ? [...context.body] : undefined,
+        styles: context.styles ? [...context.styles] : undefined,
+        scripts: context.scripts ? [...context.scripts] : undefined,
+        meta: context.meta ? { ...context.meta } : undefined,
     };
 }
-// Render HTML document structure
-function renderHtmlTag(node, context) {
-    const { children } = node;
+function createRenderState(context = {}) {
+    return { context: cloneSSRContext(context), headInjected: false, bodyInjected: false };
+}
+function contextHeadHtml(state) {
+    if (state.headInjected)
+        return '';
+    state.headInjected = true;
+    const { context } = state;
+    let content = '';
+    if (context.head?.length)
+        content += context.head.join('\n');
+    if (context.meta) {
+        for (const [name, value] of Object.entries(context.meta)) {
+            content += `<meta name="${escapeHtml(name)}" content="${escapeHtml(value)}">\n`;
+        }
+    }
+    if (context.styles?.length) {
+        content += context.styles.map(css => `<style>${escapeRawText(css, 'style')}</style>`).join('\n');
+    }
+    return content;
+}
+function contextBodyHtml(state) {
+    if (state.bodyInjected)
+        return '';
+    state.bodyInjected = true;
+    const { context } = state;
+    let content = '';
+    if (context.body?.length)
+        content += context.body.join('\n');
+    if (context.scripts?.length)
+        content += context.scripts.join('\n');
+    return content;
+}
+function contextNeedsHead(state) {
+    const { context } = state;
+    return Boolean(context.head?.length || context.styles?.length
+        || (context.meta && Object.keys(context.meta).length > 0));
+}
+function contextNeedsBody(state) {
+    const { context } = state;
+    return Boolean(context.body?.length || context.scripts?.length);
+}
+// Server-side rendering function
+function renderToString(vnode, context = {}) {
+    const state = createRenderState(context);
+    const html = renderVNode(vnode, state);
+    return { html, context: state.context };
+}
+function renderChildren(node, state) {
+    if (isSelfClosingTag(String(node.tag)))
+        return '';
+    const rawTextTag = node.tag === 'script' || node.tag === 'style' ? node.tag : null;
+    return (node.children ?? []).map(child => {
+        if (rawTextTag && typeof child === 'string')
+            return escapeRawText(child, rawTextTag);
+        return renderVNode(child, state);
+    }).join('');
+}
+// Render HTML document structure. Duplicate head/body children are merged
+// (children in source order) instead of overwriting each other, loose
+// children land in the body, and head/body are synthesized when context
+// content needs a home.
+function renderHtmlTag(node, state) {
     const attrs = renderAttributes(node.props);
-    let headContent = '';
-    let bodyContent = '';
-    children.forEach(child => {
-        if (typeof child === 'string') {
-            bodyContent += escapeHtml(child);
+    const headChildren = [];
+    const bodyChildren = [];
+    let headProps = {};
+    let bodyProps = {};
+    let sawHead = false;
+    let sawBody = false;
+    for (const child of node.children ?? []) {
+        if (typeof child !== 'string' && child.tag === 'head') {
+            if (!sawHead) {
+                headProps = child.props;
+                sawHead = true;
+            }
+            headChildren.push(...(child.children ?? []));
         }
-        else if (child.tag === 'head') {
-            headContent = renderHeadTag(child, context);
-        }
-        else if (child.tag === 'body') {
-            bodyContent = renderBodyTag(child, context);
+        else if (typeof child !== 'string' && child.tag === 'body') {
+            if (!sawBody) {
+                bodyProps = child.props;
+                sawBody = true;
+            }
+            bodyChildren.push(...(child.children ?? []));
         }
         else {
-            bodyContent += renderVNode(child, context);
+            bodyChildren.push(child);
         }
-    });
-    return `<!DOCTYPE html>
-<html${attrs}>
-${headContent}
-${bodyContent}
-</html>`;
+    }
+    const headContent = sawHead || contextNeedsHead(state)
+        ? renderHeadTag({ props: headProps, children: headChildren }, state)
+        : '';
+    const bodyContent = sawBody || bodyChildren.length > 0 || contextNeedsBody(state)
+        ? renderBodyTag({ props: bodyProps, children: bodyChildren }, state)
+        : '';
+    return `<!DOCTYPE html>\n<html${attrs}>\n${headContent}\n${bodyContent}\n</html>`;
 }
-function renderVNode(node, context = createSSRContext()) {
-    if (typeof node === 'string') {
+function renderVNode(node, state) {
+    if (typeof node === 'string')
         return escapeHtml(node);
+    if (node == null || typeof node === 'boolean')
+        return '';
+    if (typeof node === 'number')
+        return escapeHtml(String(node));
+    if (Array.isArray(node))
+        return node.map(child => renderVNode(child, state)).join('');
+    if (isThenable(node)) {
+        throw new Error('[OneKit SSR] Async components cannot be rendered with renderToString; use StreamingRenderer.renderToStream() instead');
     }
-    const { tag, props, children } = node;
-    // Handle special tags
-    if (tag === 'html') {
-        return renderHtmlTag(node, context);
-    }
-    if (tag === 'head') {
-        return renderHeadTag(node, context);
-    }
-    if (tag === 'body') {
-        return renderBodyTag(node, context);
-    }
-    if (tag === 'fragment') {
-        return children.map(child => renderVNode(child, context)).join('');
-    }
+    const { tag, props } = node;
+    if (tag === 'html')
+        return renderHtmlTag(node, state);
+    if (tag === 'head')
+        return renderHeadTag(node, state);
+    if (tag === 'body')
+        return renderBodyTag(node, state);
+    if (tag === 'fragment')
+        return renderChildren(node, state);
     if (typeof tag === 'function') {
         const stateful = tag;
         if (stateful.__onekitStateful && stateful.__onekitName) {
             const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
             if (!rendered)
                 throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
-            return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode, context);
+            return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode, state);
         }
         const componentResult = tag(props);
+        if (isThenable(componentResult)) {
+            throw new Error('[OneKit SSR] Async components cannot be rendered with renderToString; use StreamingRenderer.renderToStream() instead');
+        }
         if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
             throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
         }
-        return renderVNode(componentResult, context);
+        return renderVNode(componentResult, state);
     }
     if (!isSafeTagName(tag))
-        return children.map(child => renderVNode(child, context)).join('');
-    // Regular HTML element
+        return renderChildren(node, state);
     const attrs = renderAttributes(props);
-    const childrenHtml = children.map(child => renderVNode(child, context)).join('');
-    if (isSelfClosingTag(tag)) {
+    if (isSelfClosingTag(tag))
         return `<${tag}${attrs}>`;
-    }
-    return `<${tag}${attrs}>${childrenHtml}</${tag}>`;
+    return `<${tag}${attrs}>${renderChildren(node, state)}</${tag}>`;
 }
-function renderHeadTag(node, context) {
-    const { children } = node;
+function renderHeadTag(node, state) {
     const attrs = renderAttributes(node.props);
-    let content = '';
-    children.forEach(child => {
-        if (typeof child === 'string') {
-            content += escapeHtml(child);
-        }
-        else {
-            content += renderVNode(child, context);
-        }
-    });
-    // Add context head content
-    if (context.head) {
-        content += context.head.join('\n');
-    }
-    // Add meta tags from context
-    if (context.meta) {
-        Object.entries(context.meta).forEach(([name, value]) => {
-            content += `<meta name="${escapeHtml(name)}" content="${escapeHtml(value)}">\n`;
-        });
-    }
+    const content = (node.children ?? []).map(child => renderVNode(child, state)).join('')
+        + contextHeadHtml(state);
     return `<head${attrs}>${content}</head>`;
 }
-function renderBodyTag(node, context) {
-    const { children } = node;
+function renderBodyTag(node, state) {
     const attrs = renderAttributes(node.props);
-    let content = '';
-    children.forEach(child => {
-        if (typeof child === 'string') {
-            content += escapeHtml(child);
-        }
-        else {
-            content += renderVNode(child, context);
-        }
-    });
-    // Add context body content
-    if (context.body) {
-        content += context.body.join('\n');
-    }
+    const content = (node.children ?? []).map(child => renderVNode(child, state)).join('')
+        + contextBodyHtml(state);
     return `<body${attrs}>${content}</body>`;
 }
 const SAFE_ATTR_NAME = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
 function isSafeTagName(tag) {
     return typeof tag === 'string' && /^[A-Za-z][A-Za-z0-9-]*$/.test(tag);
 }
-function hyphenateStyleKey(key) {
-    if (key.startsWith('--'))
+const booleanAttributes = new Set([
+    'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls',
+    'default', 'defer', 'disabled', 'formnovalidate', 'hidden', 'inert',
+    'ismap', 'itemscope', 'loop', 'multiple', 'muted', 'nomodule',
+    'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed',
+    'selected',
+]);
+const urlAttributes = new Set(['href', 'src', 'action', 'formaction', 'poster']);
+/** React-style prop names whose HTML attribute name differs beyond lowercasing. */
+const attributeNameMap = {
+    className: 'class',
+    htmlFor: 'for',
+    tabIndex: 'tabindex',
+    readOnly: 'readonly',
+    maxLength: 'maxlength',
+    minLength: 'minlength',
+    colSpan: 'colspan',
+    rowSpan: 'rowspan',
+    crossOrigin: 'crossorigin',
+    dateTime: 'datetime',
+    formAction: 'formaction',
+    encType: 'enctype',
+    hrefLang: 'hreflang',
+    srcSet: 'srcset',
+    useMap: 'usemap',
+    accessKey: 'accesskey',
+    autoComplete: 'autocomplete',
+    autoFocus: 'autofocus',
+    autoPlay: 'autoplay',
+    playsInline: 'playsinline',
+    noValidate: 'novalidate',
+    formNoValidate: 'formnovalidate',
+    acceptCharset: 'accept-charset',
+    httpEquiv: 'http-equiv',
+};
+/** SVG attributes whose canonical spelling is camelCase and must not be lowercased. */
+const svgAttributeNames = new Set([
+    'attributeName', 'attributeType', 'baseFrequency', 'baseProfile', 'calcMode',
+    'clipPathUnits', 'diffuseConstant', 'externalResourcesRequired', 'filterUnits',
+    'glyphRef', 'gradientTransform', 'gradientUnits', 'kernelMatrix',
+    'kernelUnitLength', 'keyPoints', 'keySplines', 'keyTimes', 'lengthAdjust',
+    'limitingConeAngle', 'markerHeight', 'markerUnits', 'markerWidth',
+    'maskContentUnits', 'maskUnits', 'numOctaves', 'pathLength',
+    'patternContentUnits', 'patternTransform', 'patternUnits',
+    'pointsAtX', 'pointsAtY', 'pointsAtZ', 'preserveAlpha', 'preserveAspectRatio',
+    'primitiveUnits', 'refX', 'refY', 'repeatCount', 'repeatDur',
+    'requiredExtensions', 'requiredFeatures', 'specularConstant',
+    'specularExponent', 'spreadMethod', 'startOffset', 'stdDeviation',
+    'stitchTiles', 'surfaceScale', 'systemLanguage', 'tableValues',
+    'targetX', 'targetY', 'textLength', 'viewBox', 'viewTarget',
+    'xChannelSelector', 'yChannelSelector', 'zoomAndPan',
+]);
+function attributeNameFor(key) {
+    if (attributeNameMap[key])
+        return attributeNameMap[key];
+    if (svgAttributeNames.has(key))
         return key;
-    return key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+    return key.toLowerCase();
 }
 function renderAttributes(props) {
     const attrs = [];
     for (const [key, value] of Object.entries(props ?? {})) {
         if (key === 'key' || key === 'children' || key === 'ref')
             continue;
-        if (value === null || value === undefined)
+        if (value === null || value === undefined || value === false)
             continue;
-        const attrName = key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key;
+        if (/^on/i.test(key))
+            continue;
+        const attrName = attributeNameFor(key);
         if (!SAFE_ATTR_NAME.test(attrName))
             continue;
-        if (key === 'style' && typeof value === 'object') {
-            const styleStr = Object.entries(value)
-                .map(([k, v]) => {
-                const safeValue = sanitizeStyleValue(String(v));
-                return safeValue ? `${hyphenateStyleKey(k)}:${safeValue}` : '';
-            })
-                .filter(Boolean)
-                .join(';');
-            if (styleStr)
-                attrs.push(`style="${escapeHtml(styleStr)}"`);
+        if (key === 'style') {
+            const declarations = styleDeclarations(value);
+            if (declarations.length > 0) {
+                attrs.push(`style="${escapeHtml(declarations.map(([name, item]) => `${name}:${item}`).join(';'))}"`);
+            }
         }
-        else if (/^on/i.test(key)) {
+        else if (urlAttributes.has(attrName) && !isSafeURL(String(value))) {
             continue;
         }
-        else if (['href', 'src', 'action', 'formaction', 'poster'].includes(key.toLowerCase()) && !isSafeURL(String(value))) {
-            continue;
-        }
-        else if (typeof value === 'boolean') {
-            if (value)
-                attrs.push(attrName);
+        else if (value === true) {
+            // Boolean attributes serialize bare; other true props need "true" so
+            // the parsed DOM matches client rendering and hydration expectations.
+            attrs.push(booleanAttributes.has(attrName) ? attrName : `${attrName}="true"`);
         }
         else if (typeof value !== 'function' && typeof value !== 'object') {
             attrs.push(`${attrName}="${escapeHtml(String(value))}"`);
@@ -2718,7 +2891,7 @@ function isSelfClosingTag(tag) {
         'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
         'link', 'meta', 'param', 'source', 'track', 'wbr'
     ]);
-    return selfClosingTags.has(tag);
+    return selfClosingTags.has(tag.toLowerCase());
 }
 function escapeHtml(text) {
     const htmlEscapes = {
@@ -2730,14 +2903,14 @@ function escapeHtml(text) {
     };
     return text.replace(/[&<>"']/g, char => htmlEscapes[char]);
 }
-function createSSRContext() {
-    return {
-        head: [],
-        body: [],
-        styles: [],
-        scripts: [],
-        meta: {}
-    };
+/**
+ * Raw-text elements (script/style) do not decode entities, so escaping would
+ * corrupt their content (e.g. a CSS `>` selector). Only the closing-tag
+ * sequence that would break out of the element is neutralized. Content of
+ * these elements is code and must be developer-authored, never untrusted data.
+ */
+function escapeRawText(text, tag) {
+    return text.replace(new RegExp(`</(${tag})`, 'gi'), '<\\/$1');
 }
 
 function abortError(signal) {
