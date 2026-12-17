@@ -61,44 +61,52 @@ by the owner, and no RFC-dependent Stable API was implemented in this batch.
   wrong app or crashing after creation.
 - Runner options after `--` are forwarded, not consumed by the CLI parser.
 
+## Fixed in the follow-up batch (regression tests: `tests/production-audit2-regressions.test.ts`, `tests/subpath-entries.test.ts`)
+
+- **Subpath type/runtime mismatches**: every subpath now has a generated
+  per-subpath runtime entry (`dist/entries/*`, built by
+  `scripts/build-package-entries.mjs`) re-exporting exactly its declared
+  surface from the shared root bundle, so `onekit-js/api` `patch` is the HTTP
+  patch and `onekit-js/jsx-runtime` `jsx`/`jsxDEV` are the automatic-runtime
+  functions with a default export. `verify:api-contract` proves
+  runtime==types (exact sets, ESM+CJS) for all 26 subpaths.
+- **NodeNext/Node16 types**: declarations carry explicit `.js` specifiers
+  with `.d.cts` siblings and nested import/require `types` conditions;
+  verified with real NodeNext (`.mts`+`.cts`) and bundler consumer compiles
+  in `verify:api-contract`, plus `verify:declarations` over all files.
+- **Component update/lifecycle**: render updates patch in place (root
+  handlers replaced, not stale), template updates adopt-compile onto the
+  existing root with fresh directive bindings and scope-disposed listeners,
+  nested instances removed by an update are destroyed, lifecycle order is
+  beforeCreate → created → render → beforeMount → mounted, composition
+  `onUpdated` fires, and destroy disposes scope with a null element and
+  guards double-destroy/update-after-destroy.
+- **Hydration/SSR stateful components**: hydration adopts the server DOM
+  (template bindings attach to server nodes, server text preserved until a
+  value changes) so state changes are reactive immediately;
+  `renderToString` renders stateful components without a DOM (render and
+  template, directive attributes stripped, interpolation escaped).
+- **Scheduler semantics**: plain effects/watchers defer until computed
+  invalidation settles (no diamond glitches), unchanged computed values do
+  not invalidate downstream, array mutators batch intermediate states,
+  self-triggering effects rerun (bounded at 100), and nested effects are
+  owned by their parent effect across reruns and disposal.
+
 ## Confirmed remaining gaps (not fixed here, in priority order)
 
-1. **Publish-blocking type/runtime mismatches**: `onekit-js/api`'s `patch`
-   is the VDOM patch at runtime but typed as HTTP patch; `onekit-js/jsx-runtime`
-   `jsx`/`jsxDEV` are the raw `h` (key becomes a child, children stay in
-   props) and `default` is missing. All subpaths share the root bundle, so
-   fixing this needs per-subpath runtime entries or a types change — an
-   API-surface decision for the owner before publishing 3.2.0.
-2. **NodeNext/Node16 TypeScript consumers** cannot resolve root types
-   (extensionless declaration re-exports, no `.d.cts`). Bundler resolution
-   (Vite) works. Fixing means `.js`-suffixed imports in source or a
-   declaration post-process.
-3. **Component `update()`** keeps stale root event handlers and leaks nested
-   component instances/listeners removed by an update; lifecycle order
-   (`beforeCreate`/`created` after first render, `beforeMount` and
-   composition `onUpdated` never fire); `destroy()` with a null element
-   skips scope disposal; double-destroy/update-after-destroy resurrect.
-4. **Hydrated stateful components** are not reactive against the server DOM
-   until a manual `update()`; SSR of stateful components crashes instead of
-   rendering or failing with a clear unsupported error.
-5. **Scheduler semantics**: computed diamond glitches (intermediate
-   inconsistent values), unchanged computed values still invalidate
-   downstream, array mutators (`sort`/`splice`) expose intermediate states,
-   self-triggering effects silently drop their own mutation, nested effects
-   created during a rerun leak out of scope ownership.
-6. **Node 18 support story**: root `engines >=18`, but the starter pins
+1. **Node 18 support story**: root `engines >=18`, but the starter pins
    Vite 7 (Node 20.19+/22.12+) and runtime deps declare `node >=20`.
    Either raise the documented floor or downgrade the starter toolchain —
    owner decision.
-7. **Windows delegated commands**: spawning `npm.cmd` with `shell:false`
+2. **Windows delegated commands**: spawning `npm.cmd` with `shell:false`
    likely throws `EINVAL` on current Windows Node (CVE-2024-27980 fix);
    needs a real Windows check before claiming.
-8. Router/query mediums: post-commit handler/listener failure semantics,
+3. Router/query mediums: post-commit handler/listener failure semantics,
    hash-mode `hashchange`, memory-mode back/forward stack, prefetch
    boundary side effects, loading-boundary flicker between nested loaders,
    query key collisions (`'["a"]'` vs `['a']`), `createApp` double-mount
    leak, dehydrated error queries breaking SSR payload creation.
-9. CLI mediums: library-mode build hijacking Vite apps with `src/index.ts`,
+4. CLI mediums: library-mode build hijacking Vite apps with `src/index.ts`,
    no emitted types, stale `dist/` artifacts surviving builds into the
    tarball, no `--version`/subcommand help, permissive package names,
    starter polish (`.gitignore`, `engines`, host checking).
