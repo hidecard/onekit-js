@@ -11,7 +11,7 @@ function record(root: string, env: Record<string, string>, durationMs: number) {
   const input = join(root, 'input');
   mkdirSync(input, { recursive: true });
   writeFileSync(join(input, 'slot-heavy-performance.json'), JSON.stringify({ durationMs }));
-  execFileSync(process.execPath, [script, '--input', input, '--history', join(root, 'history'), '--browser', 'firefox'], {
+  return execFileSync(process.execPath, [script, '--input', input, '--history', join(root, 'history'), '--browser', 'firefox'], {
     env: { ...process.env, ...env },
     encoding: 'utf8',
   });
@@ -45,6 +45,36 @@ describe('browser performance history recording', () => {
     });
     expect(comparison.previous.p95).toBe(120);
     expect(comparison.current.p95).toBe(200);
+  });
+
+  it('does not warn on sub-floor noise or a single-sample baseline, but warns on a real jump', () => {
+    // CI #282 shape: 12 -> 16ms is +33% yet only +4ms on a shared runner.
+    const noise = mkdtempSync(join(tmpdir(), 'onekit-history-'));
+    record(noise, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '1', GITHUB_SHA: 'a' }, 12);
+    record(noise, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '2', GITHUB_SHA: 'a' }, 13);
+    record(noise, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '3', GITHUB_SHA: 'a' }, 12);
+    const noiseOut = record(noise, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '4', GITHUB_SHA: 'b' }, 16);
+    expect(noiseOut).not.toContain('::warning title=OneKit browser trend regression');
+    const noiseComparison = readJson(noise, 'browser-history-comparison.json').comparisons[0];
+    expect(noiseComparison).toMatchObject({ baseline: 12, baselineCount: 3, absoluteDelta: 4, regressed: false });
+
+    // One previous sample is not a baseline, however large the jump.
+    const single = mkdtempSync(join(tmpdir(), 'onekit-history-'));
+    record(single, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '1', GITHUB_SHA: 'a' }, 10);
+    const singleOut = record(single, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '2', GITHUB_SHA: 'b' }, 100);
+    expect(singleOut).not.toContain('::warning title=OneKit browser trend regression');
+    expect(readJson(single, 'browser-history-comparison.json').comparisons[0])
+      .toMatchObject({ baselineCount: 1, regressed: false });
+
+    // A sustained-baseline jump past both ratio and absolute floor still warns.
+    const real = mkdtempSync(join(tmpdir(), 'onekit-history-'));
+    record(real, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '1', GITHUB_SHA: 'a' }, 40);
+    record(real, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '2', GITHUB_SHA: 'a' }, 42);
+    record(real, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '3', GITHUB_SHA: 'a' }, 41);
+    const realOut = record(real, { GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '4', GITHUB_SHA: 'b' }, 82);
+    expect(realOut).toContain('::warning title=OneKit browser trend regression');
+    expect(readJson(real, 'browser-history-comparison.json').comparisons[0])
+      .toMatchObject({ baseline: 41, baselineCount: 3, absoluteDelta: 41, regressed: true });
   });
 
   it('replaces records when the same CI run is recorded twice', () => {
