@@ -6,6 +6,11 @@ The V3 branch continues production hardening after `3.1.19` without changing the
 
 ### Added
 
+- Run CI and the browser heap-snapshot workflow on `main` as well as `V3`, preparing `main` to become the canonical branch (V3 is merged into main; V3 is kept until the default branch is switched).
+- Add npm `keywords` to `onekit-js` and `create-onekit` for registry discoverability, and point the creator homepage at `main`.
+- Give the subprocess-spawning CLI tests an explicit 60s Jest timeout; the default 5s timeout flaked on slow runners while every delegated command succeeded.
+- Remove the empty, unexported `src/modules/theme.ts` placeholder.
+
 - Add normalized runtime error reports through `createErrorReport(error, context)` and an opt-in `setErrorReporter()` hook for application-owned telemetry.
 - Add the DevTools `runtime:error` event with bounded, detached diagnostic snapshots when the opt-in bridge is enabled.
 - Dispose VDOM event listeners across replaced subtrees, including descendant nodes, alongside existing ref cleanup.

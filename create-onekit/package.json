@@ -25,5 +25,13 @@
     "url": "git+https://github.com/hidecard/onekit-js.git",
     "directory": "create-onekit"
   },
-  "homepage": "https://github.com/hidecard/onekit-js/tree/V3/create-onekit"
+  "homepage": "https://github.com/hidecard/onekit-js/tree/main/create-onekit",
+  "keywords": [
+    "onekit",
+    "create-app",
+    "starter",
+    "scaffold",
+    "cli",
+    "vite"
+  ]
 }

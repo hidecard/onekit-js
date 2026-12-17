@@ -2,7 +2,7 @@
 
 > **Current local release candidate:** `onekit-js@3.2.0` and `create-onekit@1.0.10`.
 >
-> **Branch:** `V3` — source, documentation, generated distribution artifacts, tests, and publish workflows are committed and pushed. The next release tags are `v3.2.0` and `create-onekit-v1.0.10`.
+> **Branch:** `V3` merged into `main` locally on 2026-12-17 (main was a direct ancestor of V3, so the merge is a fast-forward; push and the GitHub default-branch switch V3 → main await Smith's approval). Previously `V3` — source, documentation, generated distribution artifacts, tests, and publish workflows are committed and pushed. The next release tags are `v3.2.0` and `create-onekit-v1.0.10`.
 >
 > **Release status:** The previous `onekit-js@3.1.19` and `create-onekit@1.0.9` releases are published and verified. The `3.2.0`/`1.0.10` candidates are prepared locally and await final validation and npm publication.
 

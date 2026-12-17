@@ -6,6 +6,10 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
+// These tests spawn real node/npm subprocesses; the default 5s Jest timeout
+// flakes on slow runners even though every delegated command succeeds.
+jest.setTimeout(60_000);
+
 async function writePackage(directory: string, packageJson: Record<string, unknown>) {
   await writeFile(path.join(directory, 'package.json'), JSON.stringify(packageJson, null, 2));
 }
