@@ -19,6 +19,7 @@ export * from './modules/ssr.js';
 export * from './modules/ssr-data.js';
 export * from './modules/prerender.js';
 export * from './modules/isr.js';
+export * from './modules/deployment.js';
 export * from './modules/rsc.js';
 export * from './modules/server.js';
 export * from './modules/edge.js';
