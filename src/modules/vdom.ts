@@ -19,6 +19,90 @@ interface VElement extends Element { _vnode?: VNode; _componentVNode?: VNode | s
 
 const eventListeners = new WeakMap<Element, Map<string, EventListener>>();
 
+/** Record a listener attached outside the renderer (hydration) so patch cleanup can remove it. */
+export function trackEventListener(element: Element, event: string, listener: EventListener): void {
+  const listeners = eventListeners.get(element) ?? new Map<string, EventListener>();
+  listeners.set(event, listener);
+  eventListeners.set(element, listeners);
+}
+
+/** Drop a tracked listener record when it still points at the given listener. */
+export function untrackEventListener(element: Element, event: string, listener: EventListener): void {
+  const listeners = eventListeners.get(element);
+  if (listeners?.get(event) === listener) listeners.delete(event);
+}
+
+const booleanAttributes = new Set([
+  'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls',
+  'default', 'defer', 'disabled', 'formnovalidate', 'hidden', 'inert',
+  'ismap', 'itemscope', 'loop', 'multiple', 'muted', 'nomodule',
+  'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed',
+  'selected',
+]);
+
+const voidTags = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+  'link', 'meta', 'param', 'source', 'track', 'wbr',
+]);
+
+export function hyphenateStyleKey(key: string): string {
+  if (key.startsWith('--')) return key;
+  return key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+}
+
+/** Parse a style string into sanitized [property, value] declarations. */
+export function parseStyleDeclarations(style: string): Array<[string, string]> {
+  const declarations: Array<[string, string]> = [];
+  let current = '';
+  let depth = 0;
+  let quote = '';
+  const parts: string[] = [];
+  for (const char of style) {
+    if (quote) {
+      current += char;
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+    } else if (char === '(') {
+      depth += 1;
+      current += char;
+    } else if (char === ')') {
+      depth = Math.max(0, depth - 1);
+      current += char;
+    } else if (char === ';' && depth === 0) {
+      parts.push(current);
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  if (current) parts.push(current);
+  for (const part of parts) {
+    const colon = part.indexOf(':');
+    if (colon <= 0) continue;
+    const property = part.slice(0, colon).trim();
+    const value = part.slice(colon + 1).trim();
+    if (!/^(--)?[A-Za-z][A-Za-z0-9-]*$/.test(property) || !value) continue;
+    const safeValue = sanitizeStyleValue(value);
+    if (safeValue) declarations.push([property.startsWith('--') ? property : property.toLowerCase(), safeValue]);
+  }
+  return declarations;
+}
+
+/** Normalize an object or string style prop into sanitized declarations (SSR/client shared shape). */
+export function styleDeclarations(value: unknown): Array<[string, string]> {
+  if (typeof value === 'string') return parseStyleDeclarations(value);
+  if (!value || typeof value !== 'object') return [];
+  const declarations: Array<[string, string]> = [];
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (item == null || item === false || item === '') continue;
+    const safeValue = sanitizeStyleValue(String(item));
+    if (safeValue) declarations.push([hyphenateStyleKey(key), safeValue]);
+  }
+  return declarations;
+}
+
 type RenderNode = Element | Text | DocumentFragment;
 
 export function createElement(tag: string | Function, props: VNodeProps = {}, ...children: unknown[]): VNode {
@@ -46,6 +130,7 @@ function setProp(element: Element, prop: string, value: unknown, oldValue?: unkn
   }
   if (/^on/i.test(prop)) {
     const event = prop.slice(2).toLowerCase();
+    if (!event) return;
     const registered = eventListeners.get(element);
     const previousListener = registered?.get(event);
     if (previousListener && previousListener !== value) {
@@ -62,18 +147,24 @@ function setProp(element: Element, prop: string, value: unknown, oldValue?: unkn
     }
     return;
   }
-  if (prop === 'className') {
-    if (value == null || value === false) element.removeAttribute('class'); else element.setAttribute('class', String(value));
+  if (prop === 'className' || prop === 'htmlFor') {
+    const attribute = prop === 'className' ? 'class' : 'for';
+    if (value == null || value === false) element.removeAttribute(attribute); else element.setAttribute(attribute, String(value));
     return;
   }
-  if (prop === 'style' && value && typeof value === 'object') {
+  if (prop === 'style' && value != null && value !== false) {
     const style = (element as HTMLElement).style;
-    const previous = (oldValue && typeof oldValue === 'object') ? oldValue as Record<string, unknown> : {};
-    Object.keys(previous).forEach(key => { if (!(key in (value as object))) style.removeProperty(key); });
-    Object.entries(value as Record<string, unknown>).forEach(([key, item]) => {
-      const safeValue = sanitizeStyleValue(String(item));
-      if (safeValue) style.setProperty(key, safeValue); else style.removeProperty(key);
+    if (!style) return;
+    const next = new Map(styleDeclarations(value));
+    styleDeclarations(oldValue).forEach(([key]) => {
+      if (!next.has(key)) style.removeProperty(key);
     });
+    next.forEach((item, key) => style.setProperty(key, item));
+    if (next.size === 0) element.removeAttribute('style');
+    return;
+  }
+  if (prop === 'style') {
+    element.removeAttribute('style');
     return;
   }
   const propertyNames = new Set(['value', 'checked', 'selected', 'selectedIndex', 'disabled', 'readOnly', 'required', 'multiple', 'muted', 'hidden']);
@@ -88,7 +179,12 @@ function setProp(element: Element, prop: string, value: unknown, oldValue?: unkn
     }
     return;
   }
-  if (value === true) { element.setAttribute(prop, ''); return; }
+  if (value === true) {
+    // Boolean attributes serialize bare; enumerated/other attributes need "true"
+    // so client DOM matches SSR output and hydration expectations.
+    element.setAttribute(prop, booleanAttributes.has(prop.toLowerCase()) ? '' : 'true');
+    return;
+  }
   if (['href', 'src', 'action', 'formaction', 'poster'].includes(prop.toLowerCase()) && !isSafeURL(String(value))) {
     element.removeAttribute(prop);
     return;
@@ -131,6 +227,12 @@ function renderComponent(vnode: VNode): RenderNode {
 
 export function render(vnode: VNode | string): RenderNode {
   if (typeof vnode === 'string') return document.createTextNode(vnode);
+  if (Array.isArray(vnode)) {
+    const fragment = document.createDocumentFragment();
+    (vnode as Array<VNode | string>).forEach(child => fragment.appendChild(render(child)));
+    return fragment;
+  }
+  if (vnode == null || typeof vnode === 'boolean') return document.createTextNode('');
   if (isFragment(vnode)) {
     const fragment = document.createDocumentFragment();
     vnode.children.forEach(child => fragment.appendChild(render(child)));
@@ -139,6 +241,11 @@ export function render(vnode: VNode | string): RenderNode {
   if (typeof vnode.tag === 'function') return renderComponent(vnode);
   const element = document.createElement(vnode.tag);
   updateProps(element, vnode.props, {});
+  // Void elements cannot have children in HTML; SSR drops them, so client does too.
+  if (voidTags.has(vnode.tag.toLowerCase())) {
+    (element as VElement)._vnode = vnode;
+    return element;
+  }
   vnode.children.forEach(child => {
     const childNode = render(child);
     element.appendChild(childNode);

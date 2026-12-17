@@ -1,3 +1,5 @@
+import { isSafeURL } from '../core/security';
+
 export interface HeadMetadata {
   title?: string;
   description?: string;
@@ -50,7 +52,7 @@ export function renderHead(metadata: HeadMetadata): string {
   const keywords = normalizeKeywords(metadata.keywords);
   if (keywords) tags.push(renderMeta('name', 'keywords', keywords));
   if (metadata.robots) tags.push(renderMeta('name', 'robots', metadata.robots));
-  if (metadata.canonical) tags.push(renderLink('canonical', metadata.canonical));
+  if (metadata.canonical && isSafeURL(metadata.canonical)) tags.push(renderLink('canonical', metadata.canonical));
   Object.entries(metadata.openGraph ?? {}).forEach(([key, value]) => tags.push(renderMeta('property', `og:${key}`, value)));
   Object.entries(metadata.twitter ?? {}).forEach(([key, value]) => tags.push(renderMeta('name', `twitter:${key}`, value)));
   return tags.join('');
