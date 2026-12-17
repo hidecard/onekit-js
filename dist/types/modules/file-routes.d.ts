@@ -113,4 +113,18 @@ export declare function createFileRoutes(modules: Record<string, FileRouteModule
 /** Build a URL from a route pattern and named params. */
 export declare function routeHref<const Path extends string>(path: Path): string;
 export declare function routeHref<const Path extends string>(path: Path, params: RouteParamsFor<Path> & Record<string, string | number>): string;
+/** Application-owned request middleware: call next() to continue the chain. */
+export type RouteMiddleware<Context> = (context: Context, next: () => Promise<Response>) => Response | Promise<Response>;
+/**
+ * Compose middleware root-to-leaf (onion order) around a final handler.
+ * Additive and framework-agnostic: OneKit does not inject this into Router
+ * navigation; applications wire it into their server/edge handler. A
+ * middleware that returns without calling next() short-circuits; calling
+ * next() twice throws.
+ */
+export declare function composeRouteMiddleware<Context>(middleware: readonly RouteMiddleware<Context>[], handler: (context: Context) => Response | Promise<Response>): (context: Context) => Promise<Response>;
+/** A layout wraps rendered children; layouts compose root-to-leaf. */
+export type RouteLayout<Children> = (children: Children) => Children;
+/** Wrap a page in layouts root-to-leaf: layouts[0] is the outermost. */
+export declare function composeRouteLayouts<Children>(layouts: readonly RouteLayout<Children>[], page: Children): Children;
 export {};

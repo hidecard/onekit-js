@@ -30,3 +30,17 @@ export interface PrerenderOptions {
  * The utility is sequential by design so applications control request/cache isolation.
  */
 export declare function prerenderRoutes(options: PrerenderOptions): Promise<readonly PrerenderedPage[]>;
+/** Map a concrete route path to its conventional static HTML file path. */
+export declare function prerenderFilePath(path: string): string;
+/**
+ * Build an app-owned file map (relative file path -> HTML) from prerendered
+ * pages. OneKit never writes files; the application decides where the map
+ * goes (disk, object storage, deployment upload). Duplicate output files
+ * throw instead of silently overwriting.
+ */
+export declare function createPrerenderFileMap(pages: readonly PrerenderedPage[]): ReadonlyMap<string, string>;
+/** Convenience: prerenderRoutes + createPrerenderFileMap in one call. */
+export declare function prerenderRoutesToFiles(options: PrerenderOptions): Promise<{
+    pages: readonly PrerenderedPage[];
+    files: ReadonlyMap<string, string>;
+}>;
