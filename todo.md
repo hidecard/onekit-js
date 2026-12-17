@@ -162,7 +162,8 @@
 - [x] Exercise reactive edge cases including arrays, computed invalidation, conditional dependencies, watch disposal, and batching.
   - [x] Exercised arrays, computed invalidation, conditional dependencies, watch disposal, and batching in the M1 regression suite.
 - [x] Exercise router edge cases including query/hash parsing, dynamic params, redirects, guards, loaders, memory mode, and browser-safe SSR behavior.
-- [ ] Exercise renderer edge cases including keyed reordering, fragments, event replacement, props removal, refs, and empty children.
+- [x] Exercise renderer edge cases including keyed reordering, fragments, event replacement, props removal, refs, and empty children.
+  - [x] Covered by `tests/vdom-production.test.ts` and production-audit suites (keyed reorder/retention, root+nested fragments, event replacement/removal, props removal, refs, empty children).
 - [x] Exercise SSR, CLI, and representative examples for runtime or packaging failures.
   - [x] Verified streaming propagation of original async render errors and AbortSignal cancellation.
   - [x] Verified Promise root/child scheduling in source order without losing async values.
