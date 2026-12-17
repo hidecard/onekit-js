@@ -274,7 +274,7 @@ const view = h("main", { class: "shell" },
 document.querySelector("#app")?.appendChild(render(view));
 ```
 
-For TypeScript JSX projects, configure the JSX factory according to the project compiler setup and import the OneKit JSX runtime aliases from the package.
+For TypeScript JSX projects, use the automatic runtime with `"jsx": "react-jsx"` and `"jsxImportSource": "onekit-js"` (or import `jsx`/`jsxs`/`Fragment` from `onekit-js/jsx-runtime`). Intrinsic elements are typed: known HTML/SVG tags accept their attributes, typed event handlers, `children`, a `string | number` `key`, and callback or `{ current }` refs; unknown tags and wrong attribute types are compile errors. `h` has matching overloads for intrinsic tags and function components, and `createJSXElement` is exported for runtime-style calls.
 
 ## 7. Router
 
@@ -877,6 +877,8 @@ const asyncValue = await bridge.measure('load-dashboard', async () => loadDashbo
 ```
 
 For browser-only tooling, pass `installGlobal: true` and an optional `globalName`. OneKit installs the bridge on `window` only when a browser `window` exists; it does not create or mutate browser globals during SSR. The default history capacity is 100 events and can be lowered to limit diagnostic memory use.
+
+Snapshots and listener events are sanitized copies: cycles become `"[Circular]"`, secret-looking keys (password/token/authorization/cookie/apiKey and friends) are `"[Redacted]"`, and depth/breadth/string length are bounded (configurable via `enableDevTools({ snapshot: { maxDepth, maxBreadth, maxStringLength, redactKeys } })`), so history is JSON-safe and one listener cannot mutate another listener's event. `historySize` is clamped to a finite range. Subscriptions can filter by event type: `onDevToolsEvent(listener, { types: ['router:navigation'] })`. Measurements recorded while enabled aggregate into a profiler summary — `bridge.getProfilerSummary()` returns per-name count, total/min/max/average/last duration, and success/error counts; `bridge.clearProfiler()` resets it without clearing event history.
 
 `measureDevTools(name, task)` is also available as a standalone helper for code that does not retain a bridge. It returns the task result unchanged, supports synchronous and asynchronous tasks, emits a `performance:measure` event, and rethrows task errors after recording an `error` measurement.
 
