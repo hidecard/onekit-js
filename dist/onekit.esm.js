@@ -5875,6 +5875,32 @@ function routeHref(path, params = {}) {
     result = result.replace(/\*/g, encodeURIComponent(String(params.wildcard ?? '')));
     return result || '/';
 }
+/**
+ * Compose middleware root-to-leaf (onion order) around a final handler.
+ * Additive and framework-agnostic: OneKit does not inject this into Router
+ * navigation; applications wire it into their server/edge handler. A
+ * middleware that returns without calling next() short-circuits; calling
+ * next() twice throws.
+ */
+function composeRouteMiddleware(middleware, handler) {
+    return async (context) => {
+        let index = -1;
+        const dispatch = async (position) => {
+            if (position <= index)
+                throw new Error('[OneKit] Middleware next() called multiple times');
+            index = position;
+            const current = middleware[position];
+            if (!current)
+                return handler(context);
+            return current(context, () => dispatch(position + 1));
+        };
+        return dispatch(0);
+    };
+}
+/** Wrap a page in layouts root-to-leaf: layouts[0] is the outermost. */
+function composeRouteLayouts(layouts, page) {
+    return layouts.reduceRight((children, layout) => layout(children), page);
+}
 
 // Storage Utilities Module
 class Storage {
@@ -9465,6 +9491,37 @@ async function prerenderRoutes(options) {
         externalSignal?.removeEventListener('abort', abort);
     }
 }
+/** Map a concrete route path to its conventional static HTML file path. */
+function prerenderFilePath(path) {
+    const pathname = normalizePath$1(path).split(/[?#]/, 1)[0] || '/';
+    if (pathname === '/')
+        return 'index.html';
+    const trimmed = pathname.replace(/^\/+|\/+$/g, '');
+    if (!trimmed)
+        return 'index.html';
+    return trimmed.endsWith('.html') ? trimmed : `${trimmed}/index.html`;
+}
+/**
+ * Build an app-owned file map (relative file path -> HTML) from prerendered
+ * pages. OneKit never writes files; the application decides where the map
+ * goes (disk, object storage, deployment upload). Duplicate output files
+ * throw instead of silently overwriting.
+ */
+function createPrerenderFileMap(pages) {
+    const files = new Map();
+    for (const page of pages) {
+        const file = prerenderFilePath(page.path);
+        if (files.has(file))
+            throw new TypeError(`Duplicate prerender output file: ${file} (from ${page.path})`);
+        files.set(file, page.html);
+    }
+    return files;
+}
+/** Convenience: prerenderRoutes + createPrerenderFileMap in one call. */
+async function prerenderRoutesToFiles(options) {
+    const pages = await prerenderRoutes(options);
+    return { pages, files: createPrerenderFileMap(pages) };
+}
 
 class ISRLockUnavailableError extends Error {
     constructor(path) {
@@ -11868,5 +11925,5 @@ function jsxDEV(type, props, key, _isStaticChildren, _source, _self) {
 // Version info
 const VERSION = '3.2.1';
 
-export { API, DEVTOOLS_MAX_HISTORY_SIZE, DEVTOOLS_SNAPSHOT_DEFAULTS, DependencyInjector, EdgeRuntimeError, Fragment, HydrationMismatchError, ISRLockUnavailableError, ISRRenderer, ONEKIT_RSC_PROTOCOL_VERSION, OneKit, OneKitWebComponent, QueryClient, RouteDataTransportError, Router, ServerError, StreamingRenderer, VERSION, activate, addScript, addStorePlugin, addStyle, addToBody, addToHead, animations, announce, patch as apiPatch, applyHead, applyResponseHeaders, applyRouteDataPayload, assertClient, assertEdgeRuntime, assertServer, autorun, batch, bind, bindHydratedComponent, cache, cacheControlHeader, cleanup, clearDevToolsDependencies, clearDevToolsProfiler, clientOnly, compileOkjs, compileTemplate, component, composeFileRouteInfrastructure, computed, create, createApi, createApp, createEdgeHandler, createEdgeRequestContext, createElement, createErrorBoundary, createErrorReport, createFileRouteAssociations, createFileRouteManifest, createFileRoutes, createForm, createHeadManager, createHmacSha256Signer, createISRObservabilityCollector, createISRRenderer, createISRResponseHeaders, createIndexedDBQueryStorage, createJSXElement, createLandmarks, createLoadingBoundary, createMemoryISRCache, createMemoryRateLimitStore, createMemoryServerDataCache, createMongoDBAdapter, createMySQLAdapter, createNodeHandler, createPostgreSQLAdapter, createQueryBroadcastSync, createQueryClient, createRSCClientReference, createRSCFlightRecord, createRSCFlightStream, createRedisRateLimitStore, createRouteDataPayload, createRouteManifest, createRouter, createRouterView, createSQLiteAdapter, createSSRContext, createSerializedISRCache, createServerApp, createServerData, createServerError, createSkipLink, createStorage, createStore, createStoreRegistry, createStreamedRouteResponse, createStreamingBoundary, debounce, decodeRSCFlight, deepClone, deepCloneSafe, defineComponent, defineController, defineHandler, defineLayoutRoute, defineMiddleware, defineModule, defineRoute, defineStore, del, derive, destroy, detectEdgeRuntime, devToolsSnapshot, di, disableScopeLeakWarnings, disposeDevToolsResource, effect, effectScope, emitDevToolsEvent, enableDevTools, enableScopeLeakWarnings, encodeRSCFlight, errorHandler, filePathToRoutePath, findFileRouteConflicts, fireEvent, flush, generateCSPHeader, generateId, generateSitemapIndexXml, generateSitemapXml, get, getActiveScopeDiagnostics, getAllStores, getCurrentScope, getDependencyGraph, getDevToolsEffectId, getDevToolsProfilerSummary, getDevToolsScopeId, getDevToolsTargetId, getInstance, getResourceGraph, getRuntimeEnvironment, getSecurityConfig, h, hasDirective, hotUpdateComponent, hydrate, initTemplateEngine, isClient, isClientRuntime, isDevToolsEnabled, isSafeURL, isServer, isServerRuntime, jsonResponse, jsx$1 as jsx, jsxDEV$1 as jsxDEV, jsx as jsxRuntime, jsxDEV as jsxRuntimeDEV, jsxs, localStorage, makeFocusable, makeUnfocusable, manageTabOrder, measureDevTools, mount, nextTick, normalizeSlots, ok, okjs, onDestroyed, onDevToolsEvent, onMounted, onPropsChanged, onScopeDispose, onUpdated, parseOkjs, parseRouteDataPayload, patch$1 as patch, pluginManager, post, preloadModule, preloadScript, preloadStyle, prerenderRoutes, put, reactive, readStreamingPayloads, recordDevToolsDependency, recordDevToolsError, register, registerDevToolsInspector, registerDevToolsResource, registerDirective, registerDisposable, registerWebComponent, removeStore, render, renderHead, renderMeta$1 as renderMeta, renderOpenGraph, renderStatefulComponentToString, renderTest, renderTitle, renderToString, request, resolveRSCFlight, resolveSlot, resumeStreamingBoundary, resumeStreamingBoundaryChunk, rewriteAssetManifest, routeHref, router, safeMethod, sanitizeHTML, sanitizeInput, sanitizeStyleValue, sanitizeURL, securityMiddleware, serverErrorResponse, serverMiddleware, serverOnly, sessionStorage, setAriaAttributes, setErrorReporter, setMeta, setupComponent, signWebhookPayload, skipToContent, snapshot, state, stop, textResponse, throttle, trapFocus, unbindHydratedComponent, unmount, unregisterDirective, updateComponentProps, updateSecurityConfig, useStore, validateAccessibility, validateBody, validateJSON, validateSelector, validateStorageKey, patch$1 as vdomPatch, verifyWebhookSignature, waitFor, watch, watchEffect, withCache, withScope };
+export { API, DEVTOOLS_MAX_HISTORY_SIZE, DEVTOOLS_SNAPSHOT_DEFAULTS, DependencyInjector, EdgeRuntimeError, Fragment, HydrationMismatchError, ISRLockUnavailableError, ISRRenderer, ONEKIT_RSC_PROTOCOL_VERSION, OneKit, OneKitWebComponent, QueryClient, RouteDataTransportError, Router, ServerError, StreamingRenderer, VERSION, activate, addScript, addStorePlugin, addStyle, addToBody, addToHead, animations, announce, patch as apiPatch, applyHead, applyResponseHeaders, applyRouteDataPayload, assertClient, assertEdgeRuntime, assertServer, autorun, batch, bind, bindHydratedComponent, cache, cacheControlHeader, cleanup, clearDevToolsDependencies, clearDevToolsProfiler, clientOnly, compileOkjs, compileTemplate, component, composeFileRouteInfrastructure, composeRouteLayouts, composeRouteMiddleware, computed, create, createApi, createApp, createEdgeHandler, createEdgeRequestContext, createElement, createErrorBoundary, createErrorReport, createFileRouteAssociations, createFileRouteManifest, createFileRoutes, createForm, createHeadManager, createHmacSha256Signer, createISRObservabilityCollector, createISRRenderer, createISRResponseHeaders, createIndexedDBQueryStorage, createJSXElement, createLandmarks, createLoadingBoundary, createMemoryISRCache, createMemoryRateLimitStore, createMemoryServerDataCache, createMongoDBAdapter, createMySQLAdapter, createNodeHandler, createPostgreSQLAdapter, createPrerenderFileMap, createQueryBroadcastSync, createQueryClient, createRSCClientReference, createRSCFlightRecord, createRSCFlightStream, createRedisRateLimitStore, createRouteDataPayload, createRouteManifest, createRouter, createRouterView, createSQLiteAdapter, createSSRContext, createSerializedISRCache, createServerApp, createServerData, createServerError, createSkipLink, createStorage, createStore, createStoreRegistry, createStreamedRouteResponse, createStreamingBoundary, debounce, decodeRSCFlight, deepClone, deepCloneSafe, defineComponent, defineController, defineHandler, defineLayoutRoute, defineMiddleware, defineModule, defineRoute, defineStore, del, derive, destroy, detectEdgeRuntime, devToolsSnapshot, di, disableScopeLeakWarnings, disposeDevToolsResource, effect, effectScope, emitDevToolsEvent, enableDevTools, enableScopeLeakWarnings, encodeRSCFlight, errorHandler, filePathToRoutePath, findFileRouteConflicts, fireEvent, flush, generateCSPHeader, generateId, generateSitemapIndexXml, generateSitemapXml, get, getActiveScopeDiagnostics, getAllStores, getCurrentScope, getDependencyGraph, getDevToolsEffectId, getDevToolsProfilerSummary, getDevToolsScopeId, getDevToolsTargetId, getInstance, getResourceGraph, getRuntimeEnvironment, getSecurityConfig, h, hasDirective, hotUpdateComponent, hydrate, initTemplateEngine, isClient, isClientRuntime, isDevToolsEnabled, isSafeURL, isServer, isServerRuntime, jsonResponse, jsx$1 as jsx, jsxDEV$1 as jsxDEV, jsx as jsxRuntime, jsxDEV as jsxRuntimeDEV, jsxs, localStorage, makeFocusable, makeUnfocusable, manageTabOrder, measureDevTools, mount, nextTick, normalizeSlots, ok, okjs, onDestroyed, onDevToolsEvent, onMounted, onPropsChanged, onScopeDispose, onUpdated, parseOkjs, parseRouteDataPayload, patch$1 as patch, pluginManager, post, preloadModule, preloadScript, preloadStyle, prerenderFilePath, prerenderRoutes, prerenderRoutesToFiles, put, reactive, readStreamingPayloads, recordDevToolsDependency, recordDevToolsError, register, registerDevToolsInspector, registerDevToolsResource, registerDirective, registerDisposable, registerWebComponent, removeStore, render, renderHead, renderMeta$1 as renderMeta, renderOpenGraph, renderStatefulComponentToString, renderTest, renderTitle, renderToString, request, resolveRSCFlight, resolveSlot, resumeStreamingBoundary, resumeStreamingBoundaryChunk, rewriteAssetManifest, routeHref, router, safeMethod, sanitizeHTML, sanitizeInput, sanitizeStyleValue, sanitizeURL, securityMiddleware, serverErrorResponse, serverMiddleware, serverOnly, sessionStorage, setAriaAttributes, setErrorReporter, setMeta, setupComponent, signWebhookPayload, skipToContent, snapshot, state, stop, textResponse, throttle, trapFocus, unbindHydratedComponent, unmount, unregisterDirective, updateComponentProps, updateSecurityConfig, useStore, validateAccessibility, validateBody, validateJSON, validateSelector, validateStorageKey, patch$1 as vdomPatch, verifyWebhookSignature, waitFor, watch, watchEffect, withCache, withScope };
 //# sourceMappingURL=onekit.esm.js.map

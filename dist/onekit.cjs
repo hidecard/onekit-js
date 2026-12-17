@@ -5877,6 +5877,32 @@ function routeHref(path, params = {}) {
     result = result.replace(/\*/g, encodeURIComponent(String(params.wildcard ?? '')));
     return result || '/';
 }
+/**
+ * Compose middleware root-to-leaf (onion order) around a final handler.
+ * Additive and framework-agnostic: OneKit does not inject this into Router
+ * navigation; applications wire it into their server/edge handler. A
+ * middleware that returns without calling next() short-circuits; calling
+ * next() twice throws.
+ */
+function composeRouteMiddleware(middleware, handler) {
+    return async (context) => {
+        let index = -1;
+        const dispatch = async (position) => {
+            if (position <= index)
+                throw new Error('[OneKit] Middleware next() called multiple times');
+            index = position;
+            const current = middleware[position];
+            if (!current)
+                return handler(context);
+            return current(context, () => dispatch(position + 1));
+        };
+        return dispatch(0);
+    };
+}
+/** Wrap a page in layouts root-to-leaf: layouts[0] is the outermost. */
+function composeRouteLayouts(layouts, page) {
+    return layouts.reduceRight((children, layout) => layout(children), page);
+}
 
 // Storage Utilities Module
 class Storage {
@@ -9467,6 +9493,37 @@ async function prerenderRoutes(options) {
         externalSignal?.removeEventListener('abort', abort);
     }
 }
+/** Map a concrete route path to its conventional static HTML file path. */
+function prerenderFilePath(path) {
+    const pathname = normalizePath$1(path).split(/[?#]/, 1)[0] || '/';
+    if (pathname === '/')
+        return 'index.html';
+    const trimmed = pathname.replace(/^\/+|\/+$/g, '');
+    if (!trimmed)
+        return 'index.html';
+    return trimmed.endsWith('.html') ? trimmed : `${trimmed}/index.html`;
+}
+/**
+ * Build an app-owned file map (relative file path -> HTML) from prerendered
+ * pages. OneKit never writes files; the application decides where the map
+ * goes (disk, object storage, deployment upload). Duplicate output files
+ * throw instead of silently overwriting.
+ */
+function createPrerenderFileMap(pages) {
+    const files = new Map();
+    for (const page of pages) {
+        const file = prerenderFilePath(page.path);
+        if (files.has(file))
+            throw new TypeError(`Duplicate prerender output file: ${file} (from ${page.path})`);
+        files.set(file, page.html);
+    }
+    return files;
+}
+/** Convenience: prerenderRoutes + createPrerenderFileMap in one call. */
+async function prerenderRoutesToFiles(options) {
+    const pages = await prerenderRoutes(options);
+    return { pages, files: createPrerenderFileMap(pages) };
+}
 
 class ISRLockUnavailableError extends Error {
     constructor(path) {
@@ -11917,6 +11974,8 @@ exports.compileOkjs = compileOkjs;
 exports.compileTemplate = compileTemplate;
 exports.component = component;
 exports.composeFileRouteInfrastructure = composeFileRouteInfrastructure;
+exports.composeRouteLayouts = composeRouteLayouts;
+exports.composeRouteMiddleware = composeRouteMiddleware;
 exports.computed = computed;
 exports.create = create;
 exports.createApi = createApi;
@@ -11946,6 +12005,7 @@ exports.createMongoDBAdapter = createMongoDBAdapter;
 exports.createMySQLAdapter = createMySQLAdapter;
 exports.createNodeHandler = createNodeHandler;
 exports.createPostgreSQLAdapter = createPostgreSQLAdapter;
+exports.createPrerenderFileMap = createPrerenderFileMap;
 exports.createQueryBroadcastSync = createQueryBroadcastSync;
 exports.createQueryClient = createQueryClient;
 exports.createRSCClientReference = createRSCClientReference;
@@ -12057,7 +12117,9 @@ exports.post = post;
 exports.preloadModule = preloadModule;
 exports.preloadScript = preloadScript;
 exports.preloadStyle = preloadStyle;
+exports.prerenderFilePath = prerenderFilePath;
 exports.prerenderRoutes = prerenderRoutes;
+exports.prerenderRoutesToFiles = prerenderRoutesToFiles;
 exports.put = put;
 exports.reactive = reactive;
 exports.readStreamingPayloads = readStreamingPayloads;
