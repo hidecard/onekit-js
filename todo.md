@@ -627,6 +627,7 @@
 - [ ] Decide whether store persistence and SSR request isolation belong in the next public contract before implementation.
 - [ ] Continue SSR streamed-route integration, browser performance trend storage, cross-browser heap collection, and framework adapter/deployment examples.
   - [ ] 2026-12-17: adapter/deployment example done (production-adapters); streamed-route integration is RFC-dependent, durable trend storage + cross-browser heap remain design/blocked. ဆုံးဖြတ်ရန်: RFC A/B/C ရွေးပြီးမှ streamed-route ဆက်မယ်။
+  - [x] 2026-12-17: non-RFC parts done — `createStreamedRouteResponse` (StreamingRenderer -> HTML Response, data loading stays app-owned), durable trend storage (`record-browser-history.mjs --append-to` JSONL), deployment helpers + example wiring. Cross-browser heap still blocked (no portable API); RFC streamed-route data integration still deferred.
 
 ## Continuation increment — 2026-08-27
 
@@ -653,6 +654,7 @@
 - [x] Add generated `FileRouteModuleFor<Path>`, `FileRouteLoaderData<Path>`, and `FileRouteComponentProps<Path>` declarations mapped to discovered route modules.
 - [x] Add tests for prerender ordering, abort behavior, SSR context preservation, output files, traversal rejection, and generated type inference.
 - [ ] Add ISR/background regeneration, cache-aware invalidation, asset manifest rewriting, sitemap generation, and official deployment adapters as separate design work.
+  - [x] 2026-12-17: asset manifest rewriting (`rewriteAssetManifest`) + sitemap/index generation (`generateSitemapXml`) landed in `onekit-js/deployment` with tests; ISR/background regeneration + cache-aware invalidation already existed; official deployment adapters remain separate design work.
 - [ ] Extend generated types to infer route-specific loader context, component props validation, and schema-backed data beyond statically declared module exports.
 
 ## Continuation increment — 2026-08-27 (ISR and cache-aware revalidation)
@@ -663,6 +665,7 @@
 - [x] Add ISR tests for freshness, stale background refresh, concurrency, tag coordination, preloaded cache entries, failure behavior, and invalid configuration.
 - [x] Document the ISR contract, memory-cache limitations, application ownership, and non-RSC boundaries.
 - [ ] Add durable/distributed cache storage, locks, eviction, webhook authentication, ISR observability, response headers, and deployment-specific regeneration workers as separate adapter work.
+  - [x] 2026-12-17: webhook authentication (HMAC sign/verify + replay window), ISR observability counters, and Cache-Control/ISR response headers landed in `onekit-js/deployment`; durable/distributed storage, locks, eviction, and regeneration workers remain adapter-owned design work.
 
 ## Continuation increment — 2026-08-27 (streaming SSR and RSC-style transport)
 

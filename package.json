@@ -115,6 +115,16 @@
         "default": "./dist/entries/isr.cjs"
       }
     },
+    "./deployment": {
+      "import": {
+        "types": "./dist/types/modules/deployment.d.ts",
+        "default": "./dist/entries/deployment.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/deployment.d.cts",
+        "default": "./dist/entries/deployment.cjs"
+      }
+    },
     "./rsc": {
       "import": {
         "types": "./dist/types/modules/rsc.d.ts",
