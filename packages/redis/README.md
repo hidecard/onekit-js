@@ -29,7 +29,7 @@ const { cache, lock } = createRedisISRAdapters(redis, {
 const renderer = new ISRRenderer({
   cache,
   lock,
-  revalidate: 60,
+  revalidate: 60_000,
   render: async context => renderPage(context),
 });
 ```

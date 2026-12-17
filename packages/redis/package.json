@@ -13,8 +13,14 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
-  "engines": { "node": ">=18" },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "type-check": "tsc -p tsconfig.json --noEmit"
@@ -24,12 +30,17 @@
     "redis": ">=5.0.0"
   },
   "peerDependenciesMeta": {
-    "redis": { "optional": true }
+    "redis": {
+      "optional": true
+    }
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/hidecard/onekit-js.git",
+    "url": "git+https://github.com/hidecard/onekit-js.git",
     "directory": "packages/redis"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
