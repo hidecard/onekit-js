@@ -69,7 +69,7 @@ export interface OneKitVitePlugin {
   moduleParsed?: (module: OneKitModuleInfo) => void;
   buildEnd?: () => void;
   closeBundle?: () => void | Promise<void>;
-  handleHotUpdate?: (context: { file: string; modules: unknown[]; server: { ws: { send: (message: unknown) => void } } }) => unknown[];
+  handleHotUpdate?: <TModule>(context: { file: string; modules: TModule[]; server: { ws: { send: (message: unknown) => void } } }) => TModule[];
 }
 
 type ComponentBoundary = 'client' | 'server' | 'shared';
