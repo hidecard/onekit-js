@@ -2352,6 +2352,22 @@
         // Directives are already registered above
     }
 
+    /* OneKit style: a tiny host registry breaks the component <-> vdom import cycle.
+       The vdom renderer only needs to activate, update, and destroy component
+       instances it encounters; the component module registers those operations
+       when it loads. A component instance can only exist after the component
+       module has loaded, so the host is always registered before first use. */
+    let host = null;
+    function registerComponentHost(next) {
+        host = next;
+    }
+    function getComponentHost() {
+        if (!host) {
+            throw new Error('OneKit component host is not registered; import the component module before rendering component vnodes.');
+        }
+        return host;
+    }
+
     /* OneKit style: predictable DOM ownership, keyed updates, explicit prop diffing, and small renderer primitives. */
     const eventListeners = new WeakMap();
     function createElement(tag, props = {}, ...children) {
@@ -2498,7 +2514,7 @@
             const childNode = render(child);
             element.appendChild(childNode);
             if (childNode.nodeType === Node.ELEMENT_NODE && childNode._componentInstance) {
-                activate(childNode._componentInstance);
+                getComponentHost().activate(childNode._componentInstance);
             }
         });
         element._vnode = vnode;
@@ -2509,7 +2525,7 @@
             const created = render(next);
             parent.appendChild(created);
             if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
-                activate(created._componentInstance);
+                getComponentHost().activate(created._componentInstance);
             return created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.lastChild : created;
         }
         if (typeof next === 'string' && typeof previous === 'string') {
@@ -2524,7 +2540,7 @@
                 const element = domNode;
                 if (isStatefulComponent(next.tag) && element._componentInstance) {
                     const instance = element._componentInstance;
-                    const current = updateComponentProps(instance, next.props);
+                    const current = getComponentHost().updateComponentProps(instance, next.props);
                     const currentElement = current?.nodeType === Node.ELEMENT_NODE ? current : element;
                     setProp(currentElement, 'ref', next.props.ref, previous.props.ref);
                     if (current) {
@@ -2549,7 +2565,7 @@
                 const previousElement = domNode;
                 if (previousIsComponent && previousElement._componentInstance) {
                     setProp(previousElement, 'ref', undefined, previous.props.ref);
-                    destroy(previousElement._componentInstance);
+                    getComponentHost().destroy(previousElement._componentInstance);
                 }
                 else {
                     const renderedPrevious = previousIsComponent ? previousElement._componentVNode : undefined;
@@ -2562,7 +2578,7 @@
             else
                 parent.insertBefore(created, nextSibling);
             if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
-                activate(created._componentInstance);
+                getComponentHost().activate(created._componentInstance);
             return created;
         }
         if (typeof next === 'string' || typeof previous === 'string') {
@@ -2658,7 +2674,7 @@
                 anchor = null;
             parent.insertBefore(created, anchor);
             if (created.nodeType === Node.ELEMENT_NODE && created._componentInstance)
-                activate(created._componentInstance);
+                getComponentHost().activate(created._componentInstance);
             anchor = created.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? parent.firstChild : created.nextSibling;
         });
         entries.forEach(entry => {
@@ -2667,7 +2683,7 @@
                 if (element?._componentInstance) {
                     const previousRef = typeof entry.vnode === 'string' ? undefined : entry.vnode.props.ref;
                     setProp(element, 'ref', undefined, previousRef);
-                    destroy(element._componentInstance);
+                    getComponentHost().destroy(element._componentInstance);
                 }
                 else
                     cleanupVNode(entry.vnode, entry.node);
@@ -3257,6 +3273,8 @@
             currentInstance = prevInstance;
         }
     }
+    // Register with the vdom renderer host (breaks the component <-> vdom cycle).
+    registerComponentHost({ activate, destroy, updateComponentProps });
 
     // OneKit V3 ergonomic API: a small beginner-facing layer over the production reactive and component primitives.
     function state(initial) {
