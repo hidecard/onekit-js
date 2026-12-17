@@ -1,7 +1,7 @@
-export { errorHandler, safeMethod, createErrorBoundary, createLoadingBoundary, createErrorReport, setErrorReporter } from './error-handler';
-export * from './devtools';
-export * from './scope';
-export * from './security';
+export { errorHandler, safeMethod, createErrorBoundary, createLoadingBoundary, createErrorReport, setErrorReporter } from './error-handler.js';
+export * from './devtools.js';
+export * from './scope.js';
+export * from './security.js';
 export interface OneKitConfig {
     enableSanitization?: boolean;
     enableValidation?: boolean;
