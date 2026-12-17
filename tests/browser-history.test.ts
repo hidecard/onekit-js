@@ -86,4 +86,19 @@ describe('browser performance history recording', () => {
     expect(history.records[0].value).toBe(110);
     expect(history.records[0].release).toBeNull();
   });
+
+  it('appends durable JSONL trend records with --append-to', () => {
+    const root = mkdtempSync(join(tmpdir(), 'onekit-history-'));
+    const input = join(root, 'input');
+    mkdirSync(input, { recursive: true });
+    writeFileSync(join(input, 'slot-heavy-performance.json'), JSON.stringify({ durationMs: 55 }));
+    const appendTo = join(root, 'durable', 'trend.jsonl');
+    execFileSync(process.execPath, [script, '--input', input, '--history', join(root, 'history'), '--browser', 'firefox', '--append-to', appendTo], {
+      env: { ...process.env, GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '9', GITHUB_SHA: 'a' },
+      encoding: 'utf8',
+    });
+    const lines = readFileSync(appendTo, 'utf8').trim().split('\n');
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0])).toMatchObject({ browser: 'firefox', workload: 'slot-heavy', value: 55 });
+  });
 });
