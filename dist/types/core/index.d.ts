@@ -1,6 +1,7 @@
 export { errorHandler, safeMethod, createErrorBoundary, createLoadingBoundary, createErrorReport, setErrorReporter } from './error-handler';
 export * from './devtools';
 export * from './scope';
+export * from './security';
 export interface OneKitConfig {
     enableSanitization?: boolean;
     enableValidation?: boolean;
