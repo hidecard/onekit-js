@@ -11592,7 +11592,7 @@ return { count, ttl }
     // Main entry point with tree-shaking friendly exports
     // Core systems
     // Version info
-    const VERSION = '3.2.0';
+    const VERSION = '3.2.1';
 
     exports.API = API;
     exports.DEVTOOLS_MAX_HISTORY_SIZE = DEVTOOLS_MAX_HISTORY_SIZE;
