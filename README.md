@@ -21,7 +21,7 @@ OneKit is designed for developers who want a framework that is easy to learn but
 | [API stability](docs/API_STABILITY.md) | [Performance benchmarks](docs/PERFORMANCE_BENCHMARKS.md) |
 | [V3.2.0 roadmap](docs/V3.2.0_ROADMAP.md) | [V3.2.0 release notes](docs/V3.2.0_RELEASE_NOTES.md) |
 | [Migration guide](MIGRATION_GUIDE.md) | [Release notes](docs/V3_RELEASE_NOTES.md) |
-| [Contributing](#contributing-to-onekit) | [API reference](docs/API_STABILITY.md) |
+| [Contributing](#contributing-to-onekit) | [API reference](docs/API_REFERENCE.md) |
 
 ## Why developers choose OneKit
 
@@ -145,7 +145,7 @@ npm run dev
 You can also use the standalone package name:
 
 ```bash
-npx create-onekit@1.0.8 my-app
+npx create-onekit@1.0.9 my-app
 ```
 
 Create a JavaScript starter instead of TypeScript with either form:
@@ -1065,6 +1065,7 @@ Push the branch and open a pull request against `V3`. A useful pull request desc
 | Resource | Use it for |
 |---|---|
 | [V3 Usage Guide](docs/V3_USAGE.md) | Full API signatures and advanced examples. |
+| [API Reference](docs/API_REFERENCE.md) | Generated export tables for every public entrypoint. |
 | [Getting Started](docs/GETTING_STARTED.md) | A short first-project walkthrough. |
 | [Framework Guide](docs/FRAMEWORK_GUIDE.md) | Architecture and application conventions. |
 | [Migration Guide](MIGRATION_GUIDE.md) | Moving from older OneKit versions and comparing patterns. |
@@ -1078,7 +1079,7 @@ Push the branch and open a pull request against `V3`. A useful pull request desc
 
 ## Versioning and release notes
 
-The current framework release is **OneKit JS `3.1.19`**. The current starter CLI release documented here is **`create-onekit@1.0.8`**. The framework package and starter CLI may release independently; always check the command and package name when pinning versions. For upgrade steps and compatibility notes, read the [V3 Migration Guide](MIGRATION_GUIDE.md) and [V3.1.19 Release Notes](docs/V3_RELEASE_NOTES.md).
+The current framework release is **OneKit JS `3.1.19`**. The current starter CLI release documented here is **`create-onekit@1.0.9`**. The framework package and starter CLI may release independently; always check the command and package name when pinning versions. For upgrade steps and compatibility notes, read the [V3 Migration Guide](MIGRATION_GUIDE.md) and [V3.1.19 Release Notes](docs/V3_RELEASE_NOTES.md).
 
 OneKit follows semantic versioning. Additive APIs and fixes should remain compatible within a major version. Breaking changes require migration notes, updated examples, regression coverage, and an explicit changelog entry.
 

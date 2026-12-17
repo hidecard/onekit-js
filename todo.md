@@ -2,7 +2,7 @@
 
 > **Current local release candidate:** `onekit-js@3.2.0` and `create-onekit@1.0.10`.
 >
-> **Branch:** `V3` merged into `main` locally on 2026-12-17 (main was a direct ancestor of V3, so the merge is a fast-forward; push and the GitHub default-branch switch V3 → main await Smith's approval). Previously `V3` — source, documentation, generated distribution artifacts, tests, and publish workflows are committed and pushed. The next release tags are `v3.2.0` and `create-onekit-v1.0.10`.
+> **Branch:** `main` is canonical and the GitHub default branch since 2026-12-17 (V3 merged into main, workflow triggers cover `main` + `V3`, CI green on main; V3/V2 branches kept). The next release tags are `v3.2.0` and `create-onekit-v1.0.10`.
 >
 > **Release status:** The previous `onekit-js@3.1.19` and `create-onekit@1.0.9` releases are published and verified. The `3.2.0`/`1.0.10` candidates are prepared locally and await final validation and npm publication.
 
@@ -38,7 +38,8 @@
   - [x] Added V3 meta description, theme color, OneKit title suffix, responsive credit styling, and clearer generated README guidance.
 - [x] Add regression coverage and validate generated TypeScript and JavaScript starters.
   - [x] CLI tests passed (9/9); TypeScript and JavaScript generated-starter smoke checks passed; full suite passed (23 suites / 114 tests); build, declarations, package, HMR, and diff checks passed.
-- [ ] Commit and push the CLI starter improvement to `origin/V3`.
+- [x] Commit and push the CLI starter improvement to `origin/V3`.
+  - [x] Superseded by the V3 → main merge: the starter credit is on `main` (`lib/cli/create.js`, covered by `tests/cli.test.ts`) and pushed.
 
 ## README Complete User Guide and Contributor Onboarding
 
@@ -61,20 +62,29 @@
 - [x] Commit and push the documentation update to `origin/V3`.
   - [x] Pushed commit `91abd72` to `origin/V3`; local branch and remote are synchronized with a clean working tree.
 
-- [ ] Audit all public V3 exports and source module signatures.
-- [ ] Audit README, getting started, framework guide, migration guide, changelog, and examples for stale or missing usage.
-- [ ] Write a complete V3 usage guide covering installation, CLI, reactive state, effects, batching, nextTick, components, templates, JSX, router, stores, plugins, SSR, web components, utilities, and error handling.
-- [ ] Add API reference tables and runnable examples for every public module.
+- [x] Audit all public V3 exports and source module signatures.
+  - [x] 2026-12-17: generated `docs/API_REFERENCE.md` (`npm run docs:api`) covering 26 entrypoints / 757 declared exports; audit found the documented security helpers were not exported from any entrypoint — now exported from root and `onekit-js/core` with regression tests (`tests/public-api-docs.test.ts`).
+- [x] Audit README, getting started, framework guide, migration guide, changelog, and examples for stale or missing usage.
+  - [x] 2026-12-17: fixed stale creator version (1.0.8 → published 1.0.9), README API-reference link, V3-branch push instructions, the invented `applyStreamingContinuation` example (real API: `resumeStreamingBoundaryChunk`), and the docs example's hardcoded V3.1.17 (now reads `VERSION`).
+- [x] Write a complete V3 usage guide covering installation, CLI, reactive state, effects, batching, nextTick, components, templates, JSX, router, stores, plugins, SSR, web components, utilities, and error handling.
+  - [x] `docs/V3_USAGE.md` covers all listed areas; the missing error-handling section (boundaries, error reports, CLI diagnostics) was added 2026-12-17.
+- [x] Add API reference tables and runnable examples for every public module.
+  - [x] `docs/API_REFERENCE.md` has a generated export table and import example for all 26 public entrypoints; narrative runnable examples live in `docs/V3_USAGE.md` and are import-validated by `npm run verify:docs`.
 - [x] Synchronize README, docs, examples, package metadata, and website documentation with version 3.1.16.
-- [ ] Validate documentation code samples against the actual package API.
+- [x] Validate documentation code samples against the actual package API.
+  - [x] `npm run verify:docs` (wired into `prepublishOnly`) checks every `onekit-js` named import in Markdown samples against the built runtime/declarations plus relative links: 30 files, 196 samples, 319 imports, 83 links passing 2026-12-17.
 - [x] Run type-check, tests, build, package dry-run, and isolated package verification.
-- [ ] Commit documentation changes and prepare GitHub/website checkpoint delivery.
+- [x] Commit documentation changes and prepare GitHub/website checkpoint delivery.
+  - [x] Committed locally on `main` in the 2026-12-17 docs/API batch; push awaits Smith's တင်ပါ.
 
 ## OneKit-only documentation web page
 
-- [ ] Define the OneKit-only page entrypoint, API sections, and browser runtime loading contract.
-- [ ] Build sidebar navigation, search, install snippets, API cards, and a live reactive example with OneKit APIs only.
-- [ ] Add responsive styling and verify browser interaction, production build, and GitHub V3 delivery.
+- [x] Define the OneKit-only page entrypoint, API sections, and browser runtime loading contract.
+  - [x] `examples/docs/` (Vite entry, OneKit-only runtime from `src/index.ts`, API topic catalog) is the defined page; version now comes from the `VERSION` export.
+- [x] Build sidebar navigation, search, install snippets, API cards, and a live reactive example with OneKit APIs only.
+  - [x] All present in `examples/docs/main.ts`; headless Chromium check 2026-12-17: 12 API cards, search filters to the router card, live counter increments, zero page errors.
+- [x] Add responsive styling and verify browser interaction, production build, and GitHub V3 delivery.
+  - [x] Responsive CSS (≤1000px/≤700px breakpoints, reduced-motion) verified headless at 390px and 1280px with zero horizontal overflow; `npm run docs:build` passes. Delivery is via `main` now (V3 superseded).
 
 ## Browser performance and reliability hardening
 

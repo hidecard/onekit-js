@@ -182,7 +182,9 @@
     "verify:declarations": "node scripts/verify-declarations.mjs",
     "verify:hmr": "npm run build && node scripts/verify-hmr.mjs",
     "type-check": "tsc --noEmit",
-    "prepublishOnly": "npm run type-check && npm test -- --runInBand && npm run build && npm run verify:declarations && npm run verify:api-contract && npm run verify:package"
+    "prepublishOnly": "npm run type-check && npm test -- --runInBand && npm run build && npm run verify:declarations && npm run verify:docs && npm run verify:api-contract && npm run verify:package",
+    "docs:api": "node scripts/generate-api-reference.mjs",
+    "verify:docs": "node scripts/verify-docs.mjs"
   },
   "repository": {
     "type": "git",

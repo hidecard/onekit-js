@@ -10,6 +10,9 @@ The V3 branch continues production hardening after `3.1.19` without changing the
 - Add npm `keywords` to `onekit-js` and `create-onekit` for registry discoverability, and point the creator homepage at `main`.
 - Give the subprocess-spawning CLI tests an explicit 60s Jest timeout; the default 5s timeout flaked on slow runners while every delegated command succeeded.
 - Remove the empty, unexported `src/modules/theme.ts` placeholder.
+- Export the documented security helpers (`sanitizeHTML`, `sanitizeURL`, `generateCSPHeader`, `validateJSON`, and friends) from the package root and `onekit-js/core`; they were documented as public imports but were not reachable from any entrypoint.
+- Add generated `docs/API_REFERENCE.md` (`npm run docs:api`) with export tables for every public entrypoint, and `npm run verify:docs` to validate documentation code-sample imports and relative links against the built API (also wired into `prepublishOnly`).
+- Correct the V3 usage guide streaming-boundary example to the real `createStreamingBoundary(content, fallback, { id })` / `resumeStreamingBoundaryChunk(root, chunk)` contract, add an error-handling section, and refresh stale branch/version references (main is canonical; creator stable is `1.0.9`; docs example page now reads `VERSION` instead of a hardcoded release).
 
 - Add normalized runtime error reports through `createErrorReport(error, context)` and an opt-in `setErrorReporter()` hook for application-owned telemetry.
 - Add the DevTools `runtime:error` event with bounded, detached diagnostic snapshots when the opt-in bridge is enabled.
