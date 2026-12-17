@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
 
 const args = new Map();
@@ -11,6 +11,11 @@ const inputDir = resolve(String(args.get('input') ?? 'test-results'));
 const historyDir = resolve(String(args.get('history') ?? 'benchmark-results/browser-history'));
 const budgetPath = resolve(String(args.get('budgets') ?? 'scripts/browser-performance-budgets.json'));
 const browser = String(args.get('browser') ?? process.env.BROWSER ?? 'chromium');
+// Optional durable trend storage: append each new record as one JSON line to
+// an application-owned file (e.g. a checked-in or artifact-collected .jsonl),
+// so history survives CI cache eviction. Append-only; same-run re-records
+// append again and consumers dedupe by runId+workload+metric.
+const appendTo = args.get('append-to') ? resolve(String(args.get('append-to'))) : null;
 const configuredBudgets = JSON.parse(await readFile(budgetPath, 'utf8'));
 const maxRegressionRatio = Number(args.get('max-regression-ratio') ?? configuredBudgets.history?.maxRegressionRatio ?? 0.25);
 // Sub-100ms workloads on shared CI runners routinely swing tens of percent
@@ -201,6 +206,10 @@ for (const group of groupBy(releases, (r) => `${r.browser}\u0000${r.workload}\u0
 }
 await writeFile(historyPath, `${JSON.stringify({ schemaVersion: 1, records: nextRecords }, null, 2)}\n`);
 await writeFile(comparisonPath, `${JSON.stringify({ ...run, maxRegressionRatio, comparisons, releaseComparisons }, null, 2)}\n`);
+if (appendTo && records.length) {
+  await mkdir(join(appendTo, '..'), { recursive: true });
+  await appendFile(appendTo, records.map((record) => JSON.stringify(record)).join('\n') + '\n');
+}
 await writeFile(percentilesPath, `${JSON.stringify({ generatedAt: run.recordedAt, maxRegressionRatio, overall, releases, releaseComparisons }, null, 2)}\n`);
 
 for (const comparison of comparisons) {
