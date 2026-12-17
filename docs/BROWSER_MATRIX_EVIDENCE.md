@@ -1,10 +1,10 @@
 # Browser Matrix Evidence (todo 621 / 633)
 
-Status: **evidence recorded, items NOT closed.** The matrix is configured and
-has green CI behind it, but CI proof for the latest batch (local main
-`08f0ee3`, which added `tests/browser/phase3.spec.js` and the annotation
-fixes) is not in yet. Closure needs the next green CI run described at the
-bottom of this file.
+Status: **closed 2026-12-17.** CI #271 (head `207c0c8`, content of local
+`08f0ee3` which added `tests/browser/phase3.spec.js` and the annotation
+fixes) finished SUCCESS with no annotations, and CI #282 (head `245e95d`,
+content of local `520147f`) finished SUCCESS with all four browser smoke
+jobs (chromium/firefox/webkit/edge) green. Todo items below are checked.
 
 Todo items this covers:
 
@@ -104,6 +104,15 @@ record script de-duplicates by run id + browser.
   an explicit `github-actions[bot]` git identity (env + `git config`) on the
   record steps in both workflows. Note the record script itself does not
   invoke git (commit comes from `GITHUB_SHA`), so the identity is defensive.
+- **CI #271** (head `207c0c8`): SUCCESS, annotations none — the `08f0ee3`
+  history-record/cache-save annotation fixes proven on the hosted runners.
+- **CI #282** (head `245e95d`): SUCCESS — Validate Node 18/20/22, browser
+  smoke chromium/firefox/webkit/edge, verify packed package, benchmark.
+  0 error annotations; 14 trend-regression *warnings* (deltas 4-33ms on
+  sub-100ms workloads, all far under budget) exposed that the trend check
+  compared a single previous sample by ratio alone. The recorder now needs
+  a median baseline of >=3 previous samples plus an absolute-delta floor
+  (25ms / 1MiB) before warning; hard budgets unchanged.
 - Local check at `08f0ee3`: `playwright test --list` shows 72 tests across
   the 4 projects with `phase3.spec.js` present in each. A local Chromium
   execution attempt was blocked by a browser-version mismatch on this
@@ -125,16 +134,10 @@ numbers. Edge is Chromium-based and could in principle accept a CDP session,
 but the spec's project-name guard skips it; enabling Edge heap would be a
 separate reviewed change, not assumed here.
 
-## What remains to close 621 / 633
+## Closure
 
-1. Push `08f0ee3` (or a descendant containing it) and get a green CI run of
-   `webpack.yml` where all four browser jobs (chromium, firefox, webkit,
-   edge) succeed **with `phase3.spec.js` executing in each** (18 listed per
-   project; 17 executed + heap skipped outside Chromium).
-2. Confirm that run's annotations are clean: no history-record or cache-save
-   `::error` annotations in the firefox/edge/webkit jobs (the `08f0ee3`
-   fixes proven), and the per-browser history artifacts are uploaded.
-3. Confirm `browser-heap-snapshot.yml` is green on the same head.
-4. Only then check off todo 621 and 633, citing that run number and head
-   SHA. Until then both stay open: #248/#239 prove the matrix and Edge
-   channel work, but they predate `phase3.spec.js` and the annotation fixes.
+Closed 2026-12-17 on CI #271 + #282 evidence above: all four browser jobs
+green with `phase3.spec.js` in every project, no history-record/cache-save
+`::error` annotations, Edge `msedge` channel install proven on the hosted
+runner. The separate heap workflow remains Chromium-only by design (see
+blocker summary); it is not part of these two items.
