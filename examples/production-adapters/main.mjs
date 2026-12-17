@@ -12,10 +12,11 @@
 //   npm run build          # from the repo root, once
 //   node examples/production-adapters/main.mjs
 //
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createServerApp } from 'onekit-js';
 import { createEdgeHandler } from 'onekit-js/edge';
 import { createISRRenderer, createSerializedISRCache } from 'onekit-js/isr';
+import { createISRObservabilityCollector, createISRResponseHeaders, signWebhookPayload, verifyWebhookSignature } from 'onekit-js/deployment';
 
 /* ------------------------------------------------------------------ */
 /* App-owned fake Redis-style client (replace with a real client).     */
@@ -107,6 +108,7 @@ const exporter = {
 /* App-owned queue: webhook jobs -> renderer.revalidatePath().         */
 /* Swap for your queue vendor; job failures are recorded, not fatal.   */
 /* ------------------------------------------------------------------ */
+const collector = createISRObservabilityCollector(event => exporter.record(event));
 const queue = {
   jobs: [],
   failures: [],
@@ -126,32 +128,21 @@ const queue = {
 };
 
 /* ------------------------------------------------------------------ */
-/* App-owned CDN cache headers. OneKit emits no Cache-Control; the     */
+/* CDN cache headers via onekit-js/deployment helpers; the            */
 /* deployment decides how a CDN may reuse hit/stale/miss responses.    */
 /* ------------------------------------------------------------------ */
 function cacheControlFor(result) {
-  const freshSeconds = Math.max(0, Math.floor(result.revalidate / 1000));
-  if (result.status === 'hit') return `public, max-age=${freshSeconds}, stale-while-revalidate=60`;
-  if (result.status === 'stale') return 'public, max-age=0, stale-while-revalidate=60';
-  return 'public, max-age=0, must-revalidate';
+  return createISRResponseHeaders(result, { staleWhileRevalidate: 60 })['cache-control'];
 }
 
 /* ------------------------------------------------------------------ */
 /* App-owned authenticated revalidation webhook (HMAC-SHA256).         */
-/* OneKit has no webhook helper; verify before enqueueing work.        */
+/* Verify with onekit-js/deployment before enqueueing work.           */
 /* ------------------------------------------------------------------ */
 const WEBHOOK_SECRET = process.env.REVALIDATION_SECRET ?? 'demo-secret-change-me';
 
-function sign(body) {
-  return createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex');
-}
-
-function verifyWebhook(body, signature) {
-  if (typeof signature !== 'string') return false;
-  const expected = Buffer.from(sign(body), 'utf8');
-  const actual = Buffer.from(signature, 'utf8');
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
-}
+const sign = body => signWebhookPayload(WEBHOOK_SECRET, body);
+const verifyWebhook = (body, signature) => verifyWebhookSignature({ secret: WEBHOOK_SECRET, payload: body, signature });
 
 /* ------------------------------------------------------------------ */
 /* App-owned deployment manifest: what the platform needs to know.     */
@@ -221,7 +212,7 @@ const renderer = createISRRenderer({
   revalidate: 60_000, // milliseconds
   tags: ['pages'],
   render: ({ path }) => `<main>${path} render ${++renders}</main>`,
-  onEvent: event => exporter.record(event),
+  onEvent: collector.onEvent,
   scheduleRevalidation: promise => queue.enqueue({ type: 'background-refresh', promise }),
 });
 
@@ -234,7 +225,7 @@ const app = createServerApp({
   }),
 });
 app.get('/health', context => context.json({ ok: true }));
-app.get('/metrics', context => context.json({ counters: exporter.counters, renders }));
+app.get('/metrics', context => context.json({ counters: { miss: collector.snapshot().misses, hit: collector.snapshot().hits }, renders }));
 app.get('/page', async context => {
   const result = await renderer.renderISRPage('/page');
   return new Response(result.html, {
@@ -247,7 +238,7 @@ app.get('/page', async context => {
 });
 app.post('/revalidate', async context => {
   const body = await context.request.text();
-  if (!verifyWebhook(body, context.request.headers.get('x-signature'))) {
+  if (!(await verifyWebhook(body, context.request.headers.get('x-signature')))) {
     return context.json({ error: 'invalid signature' }, { status: 401 });
   }
   const { path } = JSON.parse(body);
@@ -297,7 +288,7 @@ const body = JSON.stringify({ path: '/page' });
 const webhook = await call('/revalidate', {
   method: 'POST',
   body,
-  headers: { 'x-signature': sign(body) },
+  headers: { 'x-signature': await sign(body) },
 });
 check('signed revalidation webhook is queued with 202', webhook.status === 202);
 await webhook.text();
