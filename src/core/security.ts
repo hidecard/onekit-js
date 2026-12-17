@@ -29,6 +29,18 @@ let securityConfig = { ...DEFAULT_SECURITY_CONFIG };
 export function sanitizeHTML(html: string): string {
   if (!securityConfig.enableSanitization) return html;
 
+  if (typeof document === 'undefined') {
+    // DOM-free SSR (Node/edge): no parser is available, so strip the
+    // executable constructs a string pass can identify reliably. Template
+    // interpolations are escaped by callers; treat remaining markup as
+    // developer-authored and prefer VNode rendering for untrusted content.
+    return html
+      .replace(/<\s*(script|iframe|object|embed|base|link|meta|form)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/<\s*(script|iframe|object|embed|base|link|meta)\b[^>]*\/?>/gi, '')
+      .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/\s(href|src|action|formaction|poster)\s*=\s*(?:"\s*(?:javascript|vbscript|data)\s*:[^"]*"|'\s*(?:javascript|vbscript|data)\s*:[^']*'|(?:javascript|vbscript|data):[^\s>]*)/gi, '');
+  }
+
   const div = document.createElement('div');
   div.innerHTML = html;
 
