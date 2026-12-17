@@ -4,7 +4,7 @@
  * These small DOM-first utilities provide a stable foundation for component
  * tests without coupling applications to the internal renderer bookkeeping.
  */
-import { type VNode } from './modules/vdom';
+import { type VNode } from './modules/vdom.js';
 export type TestNode = VNode | string;
 export interface TestingRenderResult {
     container: HTMLElement;

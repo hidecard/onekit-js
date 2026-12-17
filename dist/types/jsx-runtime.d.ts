@@ -1,5 +1,5 @@
-import { type VNode } from './modules/vdom';
-import { Fragment, h } from './modules/jsx';
+import { type VNode } from './modules/vdom.js';
+import { Fragment, h } from './modules/jsx.js';
 export { Fragment };
 export type JSXRuntimeProps = Record<string, unknown> & {
     children?: unknown;

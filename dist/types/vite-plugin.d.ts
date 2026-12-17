@@ -1,5 +1,5 @@
-import { createFileRouteManifest } from './modules/file-routes';
-import { type PrerenderPaths, type PrerenderRenderContext, type PrerenderValue, type PrerenderedPage } from './modules/prerender';
+import { createFileRouteManifest } from './modules/file-routes.js';
+import { type PrerenderPaths, type PrerenderRenderContext, type PrerenderValue, type PrerenderedPage } from './modules/prerender.js';
 export interface OneKitFileRoutePrerenderOptions {
     /** Concrete URL paths or an application-owned build-time path factory. */
     paths: PrerenderPaths;

@@ -1,5 +1,5 @@
-export type { OneKitComponentBoundaryOptions, OneKitFileRoutesOptions, OneKitVitePlugin, OneKitVitePluginOptions, } from './vite-plugin';
-export { oneKitVitePlugin } from './vite-plugin';
+export type { OneKitComponentBoundaryOptions, OneKitFileRoutesOptions, OneKitVitePlugin, OneKitVitePluginOptions, } from './vite-plugin.js';
+export { oneKitVitePlugin } from './vite-plugin.js';
 export interface OneKitHMRData {
     state?: Record<string, unknown>;
     updatedAt?: number;
