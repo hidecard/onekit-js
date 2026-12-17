@@ -3896,186 +3896,271 @@
         };
     }
 
+    const animationRecords = new WeakMap();
+    function snapshotStyles(element) {
+        return {
+            transform: element.style.transform,
+            opacity: element.style.opacity,
+            transition: element.style.transition,
+            animation: element.style.animation,
+            boxShadow: element.style.boxShadow,
+        };
+    }
+    function beginAnimation(element, touched) {
+        const existing = animationRecords.get(element);
+        let saved;
+        if (existing?.active) {
+            // Superseding a running animation: keep the pre-animation baseline,
+            // not the intermediate styles the old animation applied.
+            saved = existing.saved;
+        }
+        else if (existing?.appliedEnd) {
+            // Previous animation finished and left an end state inline. If those
+            // values are still in place, they are ours, not the author's, so the
+            // baseline for those properties carries over; everything else is
+            // re-snapshotted in case author code changed it in between.
+            saved = snapshotStyles(element);
+            Object.keys(existing.appliedEnd).forEach(prop => {
+                if (element.style[prop] === existing.appliedEnd[prop]) {
+                    saved[prop] = existing.saved[prop];
+                }
+            });
+        }
+        else {
+            saved = snapshotStyles(element);
+        }
+        existing?.timers.forEach(timer => clearTimeout(timer));
+        if (existing?.active) {
+            // The superseded animation will never finish, so restore the styles
+            // it touched now instead of leaving e.g. a glow box-shadow behind.
+            // The new animation applies its own start values synchronously.
+            existing.touched.forEach(prop => {
+                element.style[prop] = existing.saved[prop];
+            });
+        }
+        const record = { saved, touched, appliedEnd: null, active: true, timers: [] };
+        animationRecords.set(element, record);
+        return record;
+    }
+    function isCurrent(element, record) {
+        return record.active && animationRecords.get(element) === record;
+    }
+    /**
+     * Finish an animation: restore the saved inline styles for every touched
+     * property, except explicit end-state overrides ("out" animations).
+     * No-ops if a newer animation has superseded this one.
+     */
+    function finishAnimation(element, record, endOverrides = {}) {
+        if (!isCurrent(element, record))
+            return;
+        const appliedEnd = {};
+        record.touched.forEach(prop => {
+            const value = endOverrides[prop] ?? record.saved[prop];
+            element.style[prop] = value;
+            appliedEnd[prop] = value;
+        });
+        record.appliedEnd = appliedEnd;
+        record.active = false;
+        record.timers = [];
+    }
+    function schedule(element, record, delay, fn) {
+        const timer = setTimeout(() => {
+            if (isCurrent(element, record))
+                fn();
+        }, Math.max(0, delay));
+        record.timers.push(timer);
+    }
+    function prefersReducedMotion() {
+        try {
+            return typeof matchMedia === 'function' &&
+                matchMedia('(prefers-reduced-motion: reduce)').matches;
+        }
+        catch {
+            return false;
+        }
+    }
+    function runTransition(element, spec) {
+        const touched = Array.from(new Set([
+            'transition',
+            ...Object.keys(spec.start),
+            ...Object.keys(spec.during),
+            ...Object.keys(spec.end ?? {}),
+        ]));
+        const record = beginAnimation(element, touched);
+        if (prefersReducedMotion()) {
+            // Jump straight to the end state: no transition, no timers.
+            finishAnimation(element, record, spec.end);
+            return;
+        }
+        Object.keys(spec.start).forEach(prop => {
+            element.style[prop] = spec.start[prop];
+        });
+        element.style.transition = spec.transition;
+        // Force reflow so the start values take effect before transitioning.
+        void element.offsetHeight;
+        Object.keys(spec.during).forEach(prop => {
+            element.style[prop] = spec.during[prop];
+        });
+        schedule(element, record, spec.duration, () => {
+            finishAnimation(element, record, spec.end);
+        });
+    }
+    function runKeyframes(element, animation, totalDuration) {
+        const record = beginAnimation(element, ['animation']);
+        if (prefersReducedMotion()) {
+            finishAnimation(element, record);
+            return;
+        }
+        // Restart the keyframes even when re-calling with the same animation
+        // value: assigning the identical string is a no-op in browsers, so
+        // clear it and force a reflow first.
+        element.style.animation = 'none';
+        void element.offsetHeight;
+        element.style.animation = animation;
+        schedule(element, record, totalDuration, () => {
+            finishAnimation(element, record);
+        });
+    }
     // Animation methods
     const animations = {
         scaleIn(duration = 300) {
             return this.each(function () {
-                const element = this;
-                element.style.transform = 'scale(0)';
-                element.style.opacity = '0';
-                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
-                element.offsetHeight;
-                element.style.transform = 'scale(1)';
-                element.style.opacity = '1';
-                setTimeout(() => {
-                    element.style.transition = '';
-                }, duration);
+                runTransition(this, {
+                    duration,
+                    transition: `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`,
+                    start: { transform: 'scale(0)', opacity: '0' },
+                    during: { transform: 'scale(1)', opacity: '1' },
+                });
             });
         },
         scaleOut(duration = 300) {
             return this.each(function () {
-                const element = this;
-                element.style.transform = 'scale(1)';
-                element.style.opacity = '1';
-                element.style.transition = `transform ${duration}ms ease-in, opacity ${duration}ms ease-in`;
-                element.offsetHeight;
-                element.style.transform = 'scale(0)';
-                element.style.opacity = '0';
-                setTimeout(() => {
-                    element.style.transition = '';
-                }, duration);
+                runTransition(this, {
+                    duration,
+                    transition: `transform ${duration}ms ease-in, opacity ${duration}ms ease-in`,
+                    start: { transform: 'scale(1)', opacity: '1' },
+                    during: { transform: 'scale(0)', opacity: '0' },
+                    end: { transform: 'scale(0)', opacity: '0' },
+                });
             });
         },
         rotateIn(duration = 500) {
             return this.each(function () {
-                const element = this;
-                element.style.transform = 'rotate(-180deg) scale(0)';
-                element.style.opacity = '0';
-                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
-                element.offsetHeight;
-                element.style.transform = 'rotate(0) scale(1)';
-                element.style.opacity = '1';
-                setTimeout(() => {
-                    element.style.transition = '';
-                }, duration);
+                runTransition(this, {
+                    duration,
+                    transition: `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`,
+                    start: { transform: 'rotate(-180deg) scale(0)', opacity: '0' },
+                    during: { transform: 'rotate(0) scale(1)', opacity: '1' },
+                });
             });
         },
         rotateOut(duration = 500) {
             return this.each(function () {
-                const element = this;
-                element.style.transform = 'rotate(0) scale(1)';
-                element.style.opacity = '1';
-                element.style.transition = `transform ${duration}ms ease-in, opacity ${duration}ms ease-in`;
-                element.offsetHeight;
-                element.style.transform = 'rotate(180deg) scale(0)';
-                element.style.opacity = '0';
-                setTimeout(() => {
-                    element.style.transition = '';
-                }, duration);
+                runTransition(this, {
+                    duration,
+                    transition: `transform ${duration}ms ease-in, opacity ${duration}ms ease-in`,
+                    start: { transform: 'rotate(0) scale(1)', opacity: '1' },
+                    during: { transform: 'rotate(180deg) scale(0)', opacity: '0' },
+                    end: { transform: 'rotate(180deg) scale(0)', opacity: '0' },
+                });
             });
         },
         bounce(duration = 1000) {
             return this.each(function () {
-                const element = this;
-                element.style.animation = `bounce ${duration}ms ease-in-out`;
-                setTimeout(() => {
-                    element.style.animation = '';
-                }, duration);
+                runKeyframes(this, `bounce ${duration}ms ease-in-out`, duration);
             });
         },
         shake(duration = 500) {
             return this.each(function () {
-                const element = this;
-                element.style.animation = `shake ${duration}ms ease-in-out`;
-                setTimeout(() => {
-                    element.style.animation = '';
-                }, duration);
+                runKeyframes(this, `shake ${duration}ms ease-in-out`, duration);
             });
         },
         slideInLeft(duration = 400) {
             return this.each(function () {
-                const element = this;
-                element.style.transform = 'translateX(-100%)';
-                element.style.opacity = '0';
-                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
-                element.offsetHeight;
-                element.style.transform = 'translateX(0)';
-                element.style.opacity = '1';
-                setTimeout(() => {
-                    element.style.transition = '';
-                }, duration);
+                runTransition(this, {
+                    duration,
+                    transition: `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`,
+                    start: { transform: 'translateX(-100%)', opacity: '0' },
+                    during: { transform: 'translateX(0)', opacity: '1' },
+                });
             });
         },
         slideInRight(duration = 400) {
             return this.each(function () {
-                const element = this;
-                element.style.transform = 'translateX(100%)';
-                element.style.opacity = '0';
-                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
-                element.offsetHeight;
-                element.style.transform = 'translateX(0)';
-                element.style.opacity = '1';
-                setTimeout(() => {
-                    element.style.transition = '';
-                }, duration);
+                runTransition(this, {
+                    duration,
+                    transition: `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`,
+                    start: { transform: 'translateX(100%)', opacity: '0' },
+                    during: { transform: 'translateX(0)', opacity: '1' },
+                });
             });
         },
         slideInUp(duration = 400) {
             return this.each(function () {
-                const element = this;
-                element.style.transform = 'translateY(100%)';
-                element.style.opacity = '0';
-                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
-                element.offsetHeight;
-                element.style.transform = 'translateY(0)';
-                element.style.opacity = '1';
-                setTimeout(() => {
-                    element.style.transition = '';
-                }, duration);
+                runTransition(this, {
+                    duration,
+                    transition: `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`,
+                    start: { transform: 'translateY(100%)', opacity: '0' },
+                    during: { transform: 'translateY(0)', opacity: '1' },
+                });
             });
         },
         slideInDown(duration = 400) {
             return this.each(function () {
-                const element = this;
-                element.style.transform = 'translateY(-100%)';
-                element.style.opacity = '0';
-                element.style.transition = `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`;
-                element.offsetHeight;
-                element.style.transform = 'translateY(0)';
-                element.style.opacity = '1';
-                setTimeout(() => {
-                    element.style.transition = '';
-                }, duration);
+                runTransition(this, {
+                    duration,
+                    transition: `transform ${duration}ms ease-out, opacity ${duration}ms ease-out`,
+                    start: { transform: 'translateY(-100%)', opacity: '0' },
+                    during: { transform: 'translateY(0)', opacity: '1' },
+                });
             });
         },
         flip(duration = 600) {
             return this.each(function () {
-                const element = this;
-                element.style.transform = 'rotateY(0)';
-                element.style.transition = `transform ${duration}ms ease-in-out`;
-                element.offsetHeight;
-                element.style.transform = 'rotateY(360deg)';
-                setTimeout(() => {
-                    element.style.transition = '';
-                    element.style.transform = '';
-                }, duration);
+                runTransition(this, {
+                    duration,
+                    transition: `transform ${duration}ms ease-in-out`,
+                    start: { transform: 'rotateY(0)' },
+                    during: { transform: 'rotateY(360deg)' },
+                });
             });
         },
         pulse(duration = 1000, iterations = 1) {
             return this.each(function () {
-                const element = this;
-                element.style.animation = `pulse ${duration}ms ease-in-out ${iterations}`;
-                setTimeout(() => {
-                    element.style.animation = '';
-                }, duration * iterations);
+                runKeyframes(this, `pulse ${duration}ms ease-in-out ${iterations}`, duration * iterations);
             });
         },
         glow(duration = 1000, color = '#ffff00') {
             return this.each(function () {
                 const element = this;
+                const record = beginAnimation(element, ['boxShadow', 'transition']);
+                if (prefersReducedMotion()) {
+                    finishAnimation(element, record);
+                    return;
+                }
                 element.style.boxShadow = `0 0 5px ${color}`;
                 element.style.transition = `box-shadow ${duration}ms ease-in-out`;
-                element.offsetHeight;
+                void element.offsetHeight;
                 element.style.boxShadow = `0 0 20px ${color}, 0 0 30px ${color}`;
-                setTimeout(() => {
+                schedule(element, record, duration, () => {
                     element.style.boxShadow = `0 0 5px ${color}`;
-                    setTimeout(() => {
-                        element.style.transition = '';
-                        element.style.boxShadow = '';
-                    }, duration);
-                }, duration);
+                    schedule(element, record, duration, () => {
+                        finishAnimation(element, record);
+                    });
+                });
             });
         }
     };
     // Add CSS animations only when a document is available.
-    if (typeof document !== 'undefined') {
+    if (typeof document !== 'undefined' && !document.getElementById('onekit-animation-keyframes')) {
         const style = document.createElement('style');
+        style.id = 'onekit-animation-keyframes';
         style.textContent = `
     @keyframes bounce { 0%, 20%, 53%, 80%, 100% { transform: translate3d(0, 0, 0); } 40%, 43% { transform: translate3d(0, -30px, 0); } 70% { transform: translate3d(0, -15px, 0); } 90% { transform: translate3d(0, -4px, 0); } }
     @keyframes shake { 0%, 100% { transform: translate3d(0, 0, 0); } 10%, 30%, 50%, 70%, 90% { transform: translate3d(-10px, 0, 0); } 20%, 40%, 60%, 80% { transform: translate3d(10px, 0, 0); } }
     @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
   `;
-        document.head.appendChild(style);
+        (document.head ?? document.documentElement)?.appendChild(style);
     }
     // Add animations to OneKit prototype
     Object.keys(animations).forEach(name => {
@@ -4087,6 +4172,84 @@
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest'
     };
+    const IDEMPOTENT_METHODS = new Set(['GET', 'PUT', 'DELETE', 'HEAD', 'OPTIONS']);
+    /** Upper bound for a server-provided Retry-After delay. */
+    const MAX_RETRY_AFTER_MS = 60_000;
+    /**
+     * Drop explicitly-undefined options so `{ timeout: undefined }` (common when
+     * forwarding optional config) does not override the defaults below it.
+     */
+    function stripUndefined(options) {
+        const result = {};
+        for (const [key, value] of Object.entries(options)) {
+            if (value !== undefined)
+                result[key] = value;
+        }
+        return result;
+    }
+    function abortError$2(signal) {
+        const reason = signal?.reason;
+        if (reason instanceof Error && reason.name === 'AbortError')
+            return reason;
+        if (typeof DOMException !== 'undefined') {
+            return new DOMException('The operation was aborted', 'AbortError');
+        }
+        const error = new Error('The operation was aborted');
+        error.name = 'AbortError';
+        return error;
+    }
+    /** Bodies XHR can send natively; they must pass through untouched. */
+    function isPassThroughBody(body) {
+        if (body === null || body === undefined)
+            return true;
+        if (typeof body !== 'object')
+            return true; // string/number/boolean: send as-is
+        if (typeof ArrayBuffer !== 'undefined' && (body instanceof ArrayBuffer || ArrayBuffer.isView(body)))
+            return true;
+        const tag = Object.prototype.toString.call(body);
+        return tag === '[object FormData]'
+            || tag === '[object Blob]'
+            || tag === '[object URLSearchParams]'
+            || tag === '[object Document]';
+    }
+    function isJsonBody(body) {
+        return body !== null && typeof body === 'object' && !isPassThroughBody(body);
+    }
+    /**
+     * Merge caller headers over the defaults (case-insensitively, caller wins)
+     * instead of replacing them, so adding one custom header no longer drops
+     * Content-Type. The default JSON Content-Type is only applied when the body
+     * is actually JSON (or absent, preserving the historical default); for
+     * FormData/Blob/etc. the browser must set its own Content-Type (multipart
+     * boundary), unless the caller set one explicitly.
+     */
+    function mergeHeaders(userHeaders, bodyIsJsonOrAbsent) {
+        const merged = new Map();
+        for (const [name, value] of Object.entries(defaultHeaders)) {
+            if (name.toLowerCase() === 'content-type' && !bodyIsJsonOrAbsent)
+                continue;
+            merged.set(name.toLowerCase(), [name, value]);
+        }
+        for (const [name, value] of Object.entries(userHeaders ?? {})) {
+            if (value === undefined)
+                continue;
+            merged.set(name.toLowerCase(), [name, value]);
+        }
+        return Object.fromEntries(merged.values());
+    }
+    /** Parse a Retry-After header (delta-seconds or HTTP-date) into milliseconds. */
+    function retryAfterMs(headers) {
+        const raw = headers['retry-after'];
+        if (!raw)
+            return undefined;
+        const seconds = Number(raw);
+        if (Number.isFinite(seconds))
+            return Math.min(Math.max(seconds, 0) * 1000, MAX_RETRY_AFTER_MS);
+        const date = Date.parse(raw);
+        if (!Number.isNaN(date))
+            return Math.min(Math.max(date - Date.now(), 0), MAX_RETRY_AFTER_MS);
+        return undefined;
+    }
     function request(url, options = {}) {
         return new Promise((resolve, reject) => {
             // Sanitize URL to prevent XSS
@@ -4097,94 +4260,198 @@
             }
             const config = {
                 method: 'GET',
-                headers: { ...defaultHeaders },
                 timeout: 30000,
                 retries: 0,
                 retryDelay: 1000,
-                ...options
+                ...stripUndefined(options),
             };
-            const makeRequest = (attempt = 0) => {
-                const xhr = new XMLHttpRequest();
-                let completed = false;
-                let timeoutId;
-                const fail = (error) => {
-                    if (completed)
-                        return;
-                    completed = true;
+            if (config.signal?.aborted) {
+                reject(abortError$2(config.signal));
+                return;
+            }
+            // Serialize a JSON body once, up front: a stringify failure (circular
+            // structure, BigInt) rejects immediately instead of being retried, and
+            // pass-through bodies (FormData, Blob, URLSearchParams, ArrayBuffer,
+            // typed arrays, strings) reach XHR untouched rather than as "{}".
+            const jsonBody = isJsonBody(config.body);
+            let preparedBody;
+            try {
+                preparedBody = jsonBody ? JSON.stringify(config.body) : config.body;
+            }
+            catch (error) {
+                reject(error instanceof Error ? error : new Error(String(error)));
+                return;
+            }
+            const headers = mergeHeaders(config.headers, jsonBody || config.body === null || config.body === undefined);
+            const method = (config.method ?? 'GET').toUpperCase();
+            const methodRetryable = IDEMPOTENT_METHODS.has(method) || config.retryNonIdempotent === true;
+            let settled = false;
+            let activeXhr;
+            let timeoutId;
+            let retryId;
+            const cleanup = () => {
+                if (timeoutId !== undefined)
                     clearTimeout(timeoutId);
-                    if (attempt < (config.retries || 0)) {
-                        setTimeout(() => makeRequest(attempt + 1), config.retryDelay);
-                    }
-                    else {
-                        reject(error);
-                    }
-                };
-                // Set up timeout. Timeouts participate in the same retry policy as
-                // network and HTTP failures, while the completed guard prevents an
-                // abort-triggered error event from settling the promise twice.
-                timeoutId = setTimeout(() => {
-                    xhr.abort();
-                    fail(new Error('Request timeout'));
-                }, config.timeout);
-                xhr.open(config.method, sanitizedUrl);
-                // Set headers
-                for (const header in config.headers) {
-                    xhr.setRequestHeader(header, config.headers[header]);
+                if (retryId !== undefined)
+                    clearTimeout(retryId);
+                timeoutId = undefined;
+                retryId = undefined;
+                config.signal?.removeEventListener('abort', onAbort);
+            };
+            const settleResolve = (response) => {
+                if (settled)
+                    return;
+                settled = true;
+                cleanup();
+                resolve(response);
+            };
+            const settleReject = (error) => {
+                if (settled)
+                    return;
+                settled = true;
+                cleanup();
+                reject(error);
+            };
+            const onAbort = () => {
+                if (settled)
+                    return;
+                const xhr = activeXhr;
+                // Settle first so abort-triggered XHR events cannot race the rejection,
+                // and so no retry is scheduled after an abort.
+                settleReject(abortError$2(config.signal));
+                try {
+                    xhr?.abort();
                 }
-                // Progress tracking
-                if (config.onProgress) {
-                    xhr.addEventListener('progress', (e) => {
-                        if (e.lengthComputable) {
-                            config.onProgress(e.loaded / e.total);
-                        }
-                    });
+                catch { /* already finished */ }
+            };
+            config.signal?.addEventListener('abort', onAbort, { once: true });
+            const scheduleRetryOrReject = (error, attempt, retryable, serverDelayMs) => {
+                if (settled)
+                    return;
+                if (config.signal?.aborted) {
+                    settleReject(abortError$2(config.signal));
+                    return;
                 }
-                xhr.onload = function () {
-                    if (completed)
-                        return;
-                    completed = true;
-                    clearTimeout(timeoutId);
-                    const response = {
-                        status: xhr.status,
-                        statusText: xhr.statusText,
-                        headers: parseHeaders(xhr.getAllResponseHeaders()),
-                        data: null,
-                        url: xhr.responseURL
-                    };
-                    try {
-                        // Try to parse JSON response
-                        if (xhr.responseText) {
-                            response.data = JSON.parse(xhr.responseText);
-                        }
-                    }
-                    catch (e) {
-                        // If not JSON, return as text
-                        response.data = xhr.responseText;
-                    }
-                    if (xhr.status >= 200 && xhr.status < 300) {
-                        resolve(response);
-                    }
-                    else {
-                        const error = new Error(`HTTP ${xhr.status}: ${xhr.statusText}`);
-                        error.response = response;
-                        if (attempt < (config.retries || 0)) {
-                            completed = false;
-                            setTimeout(() => makeRequest(attempt + 1), config.retryDelay);
-                        }
-                        else {
-                            reject(error);
-                        }
-                    }
-                };
-                xhr.onerror = function () {
-                    fail(new Error('Network error'));
-                };
-                // Send request
-                if (config.body && typeof config.body === 'object') {
-                    xhr.send(JSON.stringify(config.body));
+                if (retryable && methodRetryable && attempt < (config.retries || 0)) {
+                    const delay = Math.max(config.retryDelay || 0, serverDelayMs ?? 0);
+                    retryId = setTimeout(() => {
+                        retryId = undefined;
+                        makeRequest(attempt + 1);
+                    }, delay);
                 }
                 else {
-                    xhr.send(config.body);
+                    settleReject(error);
+                }
+            };
+            const makeRequest = (attempt = 0) => {
+                if (settled)
+                    return;
+                if (config.signal?.aborted) {
+                    settleReject(abortError$2(config.signal));
+                    return;
+                }
+                // A synchronous throw anywhere in an attempt (XHR construction, open,
+                // setRequestHeader, send) must fail the attempt through the normal
+                // retry/reject path. Previously a throw on a retry attempt escaped the
+                // bare setTimeout callback uncaught and the promise never settled.
+                let attemptDone = false;
+                try {
+                    const xhr = new XMLHttpRequest();
+                    activeXhr = xhr;
+                    const fail = (error, retryable, serverDelayMs) => {
+                        if (attemptDone || settled)
+                            return;
+                        attemptDone = true;
+                        if (timeoutId !== undefined)
+                            clearTimeout(timeoutId);
+                        timeoutId = undefined;
+                        scheduleRetryOrReject(error, attempt, retryable, serverDelayMs);
+                    };
+                    // Set up timeout. Timeouts participate in the same retry policy as
+                    // network and HTTP failures, while the attemptDone guard prevents an
+                    // abort-triggered error event from settling the attempt twice.
+                    timeoutId = setTimeout(() => {
+                        timeoutId = undefined;
+                        const wasDone = attemptDone;
+                        fail(new Error('Request timeout'), true);
+                        if (!wasDone) {
+                            try {
+                                xhr.abort();
+                            }
+                            catch { /* already finished */ }
+                        }
+                    }, config.timeout);
+                    xhr.open(method, sanitizedUrl);
+                    for (const header in headers) {
+                        xhr.setRequestHeader(header, headers[header]);
+                    }
+                    if (config.onProgress) {
+                        xhr.addEventListener('progress', (e) => {
+                            if (e.lengthComputable) {
+                                config.onProgress(e.loaded / e.total);
+                            }
+                        });
+                    }
+                    xhr.onload = function () {
+                        if (attemptDone || settled)
+                            return;
+                        try {
+                            const response = {
+                                status: xhr.status,
+                                statusText: xhr.statusText,
+                                headers: parseHeaders(xhr.getAllResponseHeaders?.() ?? ''),
+                                data: null,
+                                url: xhr.responseURL
+                            };
+                            try {
+                                if (xhr.responseText) {
+                                    response.data = JSON.parse(xhr.responseText);
+                                }
+                            }
+                            catch (e) {
+                                // If not JSON, return as text
+                                response.data = xhr.responseText;
+                            }
+                            if (xhr.status >= 200 && xhr.status < 300) {
+                                attemptDone = true;
+                                settleResolve(response);
+                            }
+                            else {
+                                const error = new Error(`HTTP ${xhr.status}: ${xhr.statusText}`);
+                                error.response = response;
+                                const retryable = xhr.status === 429 || xhr.status >= 500;
+                                fail(error, retryable, retryable ? retryAfterMs(response.headers) : undefined);
+                            }
+                        }
+                        catch (error) {
+                            fail(error instanceof Error ? error : new Error(String(error)), true);
+                        }
+                    };
+                    xhr.onerror = function () {
+                        fail(new Error('Network error'), true);
+                    };
+                    xhr.onabort = function () {
+                        // External aborts settle through the signal listener and timeouts
+                        // mark the attempt done before aborting, so this only fires for
+                        // aborts originating elsewhere; never retry them.
+                        if (attemptDone || settled)
+                            return;
+                        attemptDone = true;
+                        if (timeoutId !== undefined)
+                            clearTimeout(timeoutId);
+                        timeoutId = undefined;
+                        settleReject(abortError$2(config.signal));
+                    };
+                    xhr.send(preparedBody);
+                }
+                catch (error) {
+                    if (attemptDone || settled)
+                        return;
+                    attemptDone = true;
+                    if (timeoutId !== undefined)
+                        clearTimeout(timeoutId);
+                    timeoutId = undefined;
+                    scheduleRetryOrReject(error instanceof Error ? error : new Error(String(error)), attempt, true);
                 }
             };
             makeRequest();
@@ -4229,20 +4496,29 @@
         buildURL(endpoint) {
             return `${this.baseURL}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
         }
+        mergeOptions(options) {
+            // Explicitly-undefined per-call options must not erase instance defaults,
+            // and per-call headers merge over instance headers instead of replacing.
+            const merged = { ...stripUndefined(this.defaultOptions), ...stripUndefined(options) };
+            if (this.defaultOptions.headers || options.headers) {
+                merged.headers = { ...this.defaultOptions.headers, ...options.headers };
+            }
+            return merged;
+        }
         get(endpoint, options = {}) {
-            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'GET' });
+            return request(this.buildURL(endpoint), { ...this.mergeOptions(options), method: 'GET' });
         }
         post(endpoint, data, options = {}) {
-            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'POST', body: data });
+            return request(this.buildURL(endpoint), { ...this.mergeOptions(options), method: 'POST', body: data });
         }
         put(endpoint, data, options = {}) {
-            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'PUT', body: data });
+            return request(this.buildURL(endpoint), { ...this.mergeOptions(options), method: 'PUT', body: data });
         }
         delete(endpoint, options = {}) {
-            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'DELETE' });
+            return request(this.buildURL(endpoint), { ...this.mergeOptions(options), method: 'DELETE' });
         }
         patch(endpoint, data, options = {}) {
-            return request(this.buildURL(endpoint), { ...this.defaultOptions, ...options, method: 'PATCH', body: data });
+            return request(this.buildURL(endpoint), { ...this.mergeOptions(options), method: 'PATCH', body: data });
         }
     }
 
@@ -4369,6 +4645,17 @@
             return result.fullPath || result.path || null;
         return null;
     }
+    function abortReason$2(signal) {
+        const reason = signal.reason;
+        if (reason instanceof Error)
+            return reason;
+        if (typeof DOMException !== 'undefined') {
+            return new DOMException('The operation was aborted', 'AbortError');
+        }
+        const error = new Error('The operation was aborted');
+        error.name = 'AbortError';
+        return error;
+    }
     class Router {
         routes = [];
         listeners = new Set();
@@ -4384,8 +4671,18 @@
         /** Memory-mode history stack: committed fullPaths plus the current index. */
         memoryStack = [];
         memoryIndex = -1;
+        /**
+         * A browser-initiated navigation (popstate/hashchange) has moved the URL
+         * ahead of the committed route. Until some navigation commits (syncing the
+         * URL) the router owes a restore of the committed URL if the latest
+         * navigation ends without committing (guard cancel, loader/guard failure).
+         */
+        pendingBrowserRestore = false;
+        /** Last committed fullPath (base-removed), for restoring the URL. */
+        committedBrowserPath;
+        activePrefetches = new Set();
         options;
-        browserNavigationHandler = () => { void this.resolve(this.readBrowserPath(), false); };
+        browserNavigationHandler = () => { void this.handleBrowserNavigation(); };
         constructor(routes = [], options = {}) {
             this.routes = [...routes];
             this.options = options;
@@ -4455,6 +4752,9 @@
                 // once; history mode keeps using `popstate`.
                 window.addEventListener(this.options.mode === 'hash' ? 'hashchange' : 'popstate', this.browserNavigationHandler);
             }
+            if (this.committedBrowserPath === undefined && typeof window !== 'undefined' && this.options.mode !== 'memory') {
+                this.committedBrowserPath = this.readBrowserPath();
+            }
             this.startPromise = this.resolve(this.options.initialPath ?? this.readBrowserPath(), false)
                 .finally(() => { this.startPromise = undefined; });
             return this.startPromise;
@@ -4467,50 +4767,114 @@
             this.navigationToken += 1;
             this.activeNavigation?.abort();
             this.activeNavigation = undefined;
+            for (const prefetch of this.activePrefetches)
+                prefetch.abort();
+            this.activePrefetches.clear();
             this.started = false;
             this.startPromise = undefined;
         }
         navigate(path) {
             return this.resolve(path, true);
         }
-        /** Resolve guards and route data without committing history or changing current state. */
-        async prefetch(path) {
-            const requested = parseLocation(this.removeBase(path));
-            const matched = this.match(requested);
-            const to = matched?.location ?? requested;
-            const route = matched?.route ?? this.options.notFound;
-            if (!route)
-                return null;
-            const records = this.recordsFor(matched, route, to);
-            const context = { to, from: this.current, matched: records, context: this.options.context };
-            const globalGuard = await this.runGuard(this.options.beforeEach, context);
-            if (globalGuard === false || redirectTarget(globalGuard))
-                return null;
-            for (const record of records) {
-                const guardResult = await this.runGuard(record.route.beforeEnter, { ...context, to: record.location });
-                if (guardResult === false || redirectTarget(guardResult))
+        /**
+         * Resolve guards and route data without committing history or changing
+         * current state. Guards and loaders receive an AbortSignal in their route
+         * context; pass `options.signal` to cancel the prefetch (the router also
+         * aborts in-flight prefetches on stop()).
+         */
+        async prefetch(path, options = {}) {
+            const controller = new AbortController();
+            const external = options.signal;
+            const forwardAbort = () => controller.abort(external?.reason);
+            if (external?.aborted)
+                controller.abort(external.reason);
+            else
+                external?.addEventListener('abort', forwardAbort, { once: true });
+            this.activePrefetches.add(controller);
+            try {
+                const { signal } = controller;
+                if (signal.aborted)
+                    throw abortReason$2(signal);
+                const requested = parseLocation(this.removeBase(path));
+                const matched = this.match(requested);
+                const to = matched?.location ?? requested;
+                const route = matched?.route ?? this.options.notFound;
+                if (!route)
                     return null;
-            }
-            for (const record of records)
-                await this.ensureLazyComponent(record.route);
-            const result = matched ?? { route, location: to };
-            result.matched = records;
-            result.components = records.map(record => record.route.component ?? record.route.layout).filter(component => component !== undefined);
-            const data = [];
-            for (const record of records) {
-                if (!record.route.loader) {
-                    data.push(undefined);
-                    continue;
+                const records = this.recordsFor(matched, route, to);
+                const context = { to, from: this.current, matched: records, signal, context: this.options.context };
+                const globalGuard = await this.awaitPrefetch(this.runGuard(this.options.beforeEach, context), signal);
+                if (signal.aborted)
+                    throw abortReason$2(signal);
+                if (globalGuard === false || redirectTarget(globalGuard))
+                    return null;
+                for (const record of records) {
+                    const guardResult = await this.awaitPrefetch(this.runGuard(record.route.beforeEnter, { ...context, to: record.location }), signal);
+                    if (signal.aborted)
+                        throw abortReason$2(signal);
+                    if (guardResult === false || redirectTarget(guardResult))
+                        return null;
                 }
-                // Prefetch warms data only: it must not flip the committed route's
-                // loading boundary to pending, overwrite its ready value, or trip
-                // its error boundary. Loader failures reject to the caller instead.
-                const loaded = await this.loadRoute(record, context, 'route-prefetch', false);
-                data.push(loaded);
+                for (const record of records)
+                    await this.awaitPrefetch(this.ensureLazyComponent(record.route), signal);
+                const result = matched ?? { route, location: to };
+                result.matched = records;
+                result.components = records.map(record => record.route.component ?? record.route.layout).filter(component => component !== undefined);
+                const data = [];
+                for (const record of records) {
+                    if (!record.route.loader) {
+                        data.push(undefined);
+                        continue;
+                    }
+                    // Prefetch warms data only: it must not flip the committed route's
+                    // loading boundary to pending, overwrite its ready value, or trip
+                    // its error boundary. Loader failures reject to the caller instead.
+                    const loaded = await this.awaitPrefetch(this.loadRoute(record, context, 'route-prefetch', false), signal);
+                    if (signal.aborted)
+                        throw abortReason$2(signal);
+                    data.push(loaded);
+                }
+                result.dataByRoute = data;
+                result.data = data[data.length - 1];
+                return result;
             }
-            result.dataByRoute = data;
-            result.data = data[data.length - 1];
-            return result;
+            finally {
+                this.activePrefetches.delete(controller);
+                external?.removeEventListener('abort', forwardAbort);
+            }
+        }
+        /**
+         * Await prefetch work, rejecting promptly on abort even when the guard or
+         * loader ignores its signal. The underlying promise keeps a handler so a
+         * late rejection after the abort is never unhandled.
+         */
+        awaitPrefetch(work, signal) {
+            if (signal.aborted) {
+                work.catch(() => { });
+                return Promise.reject(abortReason$2(signal));
+            }
+            return new Promise((resolve, reject) => {
+                const onAbort = () => reject(abortReason$2(signal));
+                signal.addEventListener('abort', onAbort, { once: true });
+                work.then(value => { signal.removeEventListener('abort', onAbort); resolve(value); }, error => { signal.removeEventListener('abort', onAbort); reject(error); });
+            });
+        }
+        /**
+         * Browser-initiated navigation (popstate/hashchange): the URL has already
+         * moved, so a non-committing outcome restores the committed URL (see
+         * restoreCommittedUrlIfNeeded) and failures are reported through the
+         * global error handler instead of escaping as unhandled rejections.
+         * Loader failures still go through the configured error boundary first;
+         * with a boundary they commit its fallback and never reach here.
+         */
+        async handleBrowserNavigation() {
+            this.pendingBrowserRestore = true;
+            try {
+                await this.resolveInternal(this.readBrowserPath(), false, 0, undefined, true);
+            }
+            catch (error) {
+                errorHandler(error, 'router:browser-navigation');
+            }
         }
         back() {
             if (this.options.mode === 'memory') {
@@ -4534,7 +4898,9 @@
                 return;
             // The index only moves when the traversal commits (see commitMemory),
             // so a guard-cancelled or failed back()/forward() can be retried.
-            void this.resolveInternal(this.memoryStack[targetIndex], false, 0, targetIndex);
+            // Failures are reported, not left as unhandled rejections.
+            void this.resolveInternal(this.memoryStack[targetIndex], false, 0, targetIndex)
+                .catch(error => { errorHandler(error, 'router:memory-navigation'); });
         }
         /**
          * Record a committed navigation in the memory stack. A push truncates
@@ -4566,11 +4932,54 @@
         resolve(input, push = false, redirectDepth = 0) {
             return this.resolveInternal(input, push, redirectDepth);
         }
-        async resolveInternal(input, push = false, redirectDepth = 0, memoryTargetIndex) {
+        async resolveInternal(input, push = false, redirectDepth = 0, memoryTargetIndex, browserInitiated = false) {
             const navigationToken = ++this.navigationToken;
             this.activeNavigation?.abort();
             const controller = new AbortController();
             this.activeNavigation = controller;
+            try {
+                const result = await this.resolveInternalInner(input, push, redirectDepth, memoryTargetIndex, browserInitiated, navigationToken, controller);
+                // A null result that did not commit (guard cancel) — or a superseding
+                // navigation that itself did not commit — must not leave the browser
+                // URL pointing at a route the router never committed. Commits clear
+                // the obligation in commit(); superseded navigations defer to the
+                // newer navigation, which restores or commits in its turn.
+                if (result === null)
+                    this.restoreCommittedUrlIfNeeded(navigationToken);
+                return result;
+            }
+            catch (error) {
+                this.restoreCommittedUrlIfNeeded(navigationToken);
+                throw error;
+            }
+        }
+        /**
+         * Restore the committed URL after a browser-initiated navigation failed
+         * to commit, via replaceState so no extra history entry is created (and
+         * no hashchange/popstate fires). Only the latest navigation may restore:
+         * a superseded one leaves the URL to its successor.
+         */
+        restoreCommittedUrlIfNeeded(navigationToken) {
+            if (!this.pendingBrowserRestore)
+                return;
+            if (navigationToken !== this.navigationToken)
+                return;
+            this.pendingBrowserRestore = false;
+            if (typeof window === 'undefined' || this.options.mode === 'memory')
+                return;
+            const target = this.current?.fullPath ?? this.committedBrowserPath;
+            if (!target || this.readBrowserPath() === target)
+                return;
+            const applied = this.applyBase(target);
+            try {
+                window.history.replaceState({}, '', this.options.mode === 'hash' ? `#${applied}` : applied);
+            }
+            catch {
+                // A URL the browser refuses to replace must not mask the original
+                // navigation outcome.
+            }
+        }
+        async resolveInternalInner(input, push, redirectDepth, memoryTargetIndex, browserInitiated, navigationToken, controller) {
             const isCurrentNavigation = () => navigationToken === this.navigationToken && !controller.signal.aborted;
             const requested = parseLocation(this.removeBase(input));
             const matched = this.match(requested);
@@ -4585,11 +4994,11 @@
             if (guardResult === false)
                 return null;
             const globalRedirect = redirectTarget(guardResult);
-            if (globalRedirect && globalRedirect !== to.fullPath)
-                return this.followRedirect(globalRedirect, redirectDepth);
+            if (globalRedirect && globalRedirect !== to.fullPath) {
+                return this.followRedirect(globalRedirect, redirectDepth, push, memoryTargetIndex, browserInitiated);
+            }
             if (!route) {
-                if (push)
-                    this.commit(to);
+                this.commit(to, push);
                 this.commitMemory(to, push, memoryTargetIndex);
                 this.current = to;
                 this.currentMatch = null;
@@ -4606,8 +5015,9 @@
                 if (routeGuard === false)
                     return null;
                 const routeRedirect = redirectTarget(routeGuard);
-                if (routeRedirect && routeRedirect !== to.fullPath)
-                    return this.followRedirect(routeRedirect, redirectDepth);
+                if (routeRedirect && routeRedirect !== to.fullPath) {
+                    return this.followRedirect(routeRedirect, redirectDepth, push, memoryTargetIndex, browserInitiated);
+                }
             }
             for (const record of records) {
                 await this.ensureLazyComponent(record.route);
@@ -4666,8 +5076,7 @@
             result.data = data[data.length - 1];
             if (!isCurrentNavigation())
                 return null;
-            if (push)
-                this.commit(to);
+            this.commit(to, push);
             this.commitMemory(to, push, memoryTargetIndex);
             this.current = to;
             this.currentMatch = result;
@@ -4812,11 +5221,15 @@
             }
             await pending;
         }
-        followRedirect(target, redirectDepth) {
+        followRedirect(target, redirectDepth, push, memoryTargetIndex, browserInitiated = false) {
             if (redirectDepth >= 10) {
                 throw new Error(`OneKit router: redirect loop detected (more than 10 guard redirects, last target ${target})`);
             }
-            return this.resolve(target, true, redirectDepth + 1);
+            // Thread the original navigation's history intent: a redirect reached
+            // from start()/popstate must replace the current entry, not push a new
+            // one (pushing traps Back on the redirecting URL). Only a programmatic
+            // navigate() redirect pushes.
+            return this.resolveInternal(target, push, redirectDepth + 1, memoryTargetIndex, browserInitiated);
         }
         updateHead(records) {
             if (!this.options.head)
@@ -4883,14 +5296,26 @@
                 return this.removeBase(window.location.hash.slice(1) || '/');
             return this.removeBase(`${window.location.pathname}${window.location.search}${window.location.hash}`);
         }
-        commit(location) {
+        /**
+         * Sync the browser URL with a committed navigation. Push navigations
+         * pushState; non-push commits (start, popstate/hashchange, redirects from
+         * either) replaceState when the URL differs — e.g. a guard redirect from
+         * the initial URL — so committed state and URL never desync and Back is
+         * not trapped on a redirecting entry.
+         */
+        commit(location, push = false) {
+            this.pendingBrowserRestore = false;
+            this.committedBrowserPath = location.fullPath;
             if (typeof window === 'undefined' || this.options.mode === 'memory')
                 return;
             const target = this.applyBase(location.fullPath);
-            if (this.options.mode === 'hash')
-                window.history.pushState({}, '', `#${target}`);
-            else
-                window.history.pushState({}, '', target);
+            const url = this.options.mode === 'hash' ? `#${target}` : target;
+            if (push) {
+                window.history.pushState({}, '', url);
+            }
+            else if (this.readBrowserPath() !== location.fullPath) {
+                window.history.replaceState({}, '', url);
+            }
         }
     }
     /**
@@ -5125,14 +5550,76 @@
                 prefix: options.prefix || '',
                 serialize: options.serialize || JSON.stringify,
                 deserialize: options.deserialize || JSON.parse,
-                ttl: options.ttl || 0
+                ttl: options.ttl || 0,
+                legacyPrefixes: options.legacyPrefixes ?? [],
+                legacyExcludePrefixes: options.legacyExcludePrefixes ?? []
             };
         }
         getKey(key) {
             return this.options.prefix + key;
         }
+        /** Full legacy keys for `key`, excluding other namespaces' keys. */
+        getLegacyKeys(key) {
+            return this.options.legacyPrefixes
+                .map(prefix => prefix + key)
+                .filter(fullKey => fullKey !== this.getKey(key) &&
+                !this.options.legacyExcludePrefixes.some(excluded => fullKey.startsWith(excluded)));
+        }
         isExpired(timestamp) {
             return this.options.ttl > 0 && Date.now() - timestamp > this.options.ttl;
+        }
+        parseEnvelope(item) {
+            try {
+                const data = JSON.parse(item);
+                if (data !== null &&
+                    typeof data === 'object' &&
+                    'value' in data &&
+                    data.value !== undefined &&
+                    typeof data.timestamp === 'number') {
+                    return data;
+                }
+                return null;
+            }
+            catch {
+                return null;
+            }
+        }
+        /**
+         * Classify a raw backing-store key. Returns the clean (unprefixed) key
+         * if this instance owns it, otherwise null. With an empty prefix there
+         * is no namespace to match, so ownership is decided by the stored
+         * envelope shape instead of claiming every foreign key in the store.
+         */
+        ownedCleanKey(fullKey) {
+            const { prefix, legacyPrefixes, legacyExcludePrefixes } = this.options;
+            if (prefix) {
+                if (fullKey.startsWith(prefix)) {
+                    return fullKey.slice(prefix.length);
+                }
+            }
+            else {
+                const item = this.storage.getItem(fullKey);
+                if (item && this.parseEnvelope(item)) {
+                    return fullKey;
+                }
+                return null;
+            }
+            for (const legacyPrefix of legacyPrefixes) {
+                if (fullKey.startsWith(legacyPrefix) &&
+                    !legacyExcludePrefixes.some(excluded => fullKey.startsWith(excluded))) {
+                    return fullKey.slice(legacyPrefix.length);
+                }
+            }
+            return null;
+        }
+        allRawKeys() {
+            const keys = [];
+            for (let i = 0; i < this.storage.length; i++) {
+                const key = this.storage.key(i);
+                if (key)
+                    keys.push(key);
+            }
+            return keys;
         }
         set(key, value) {
             try {
@@ -5141,11 +5628,30 @@
                     console.error('OneKit Security: Invalid storage key (prototype pollution attempt blocked)');
                     return false;
                 }
+                // `undefined` (and functions/symbols, which JSON.stringify also maps
+                // to undefined) cannot round-trip: previously set() returned true
+                // while writing an envelope with no value, so get() silently
+                // returned the default. Reject it without touching any existing
+                // entry; callers who want deletion should use remove().
+                if (value === undefined) {
+                    return false;
+                }
+                const serialized = this.options.serialize(value);
+                if (serialized === undefined) {
+                    return false;
+                }
                 const data = {
-                    value: this.options.serialize(value),
+                    value: serialized,
                     timestamp: Date.now()
                 };
                 this.storage.setItem(this.getKey(key), JSON.stringify(data));
+                // Drop any legacy copy so a stale value cannot resurface later.
+                this.getLegacyKeys(key).forEach(legacyKey => {
+                    try {
+                        this.storage.removeItem(legacyKey);
+                    }
+                    catch { /* best effort */ }
+                });
                 return true;
             }
             catch (error) {
@@ -5161,16 +5667,43 @@
                     return defaultValue;
                 }
                 const item = this.storage.getItem(this.getKey(key));
-                if (!item) {
-                    return defaultValue;
+                if (item) {
+                    const data = this.parseEnvelope(item);
+                    if (!data) {
+                        // Corrupt entry, or a legacy envelope written by the old
+                        // set(key, undefined) bug with no value at all.
+                        this.storage.removeItem(this.getKey(key));
+                        return defaultValue;
+                    }
+                    if (this.isExpired(data.timestamp)) {
+                        this.remove(key);
+                        return defaultValue;
+                    }
+                    return this.options.deserialize(data.value);
                 }
-                const data = JSON.parse(item);
-                // Check TTL
-                if (this.isExpired(data.timestamp)) {
-                    this.remove(key);
-                    return defaultValue;
+                // Legacy-prefix fallback: read (and migrate) data written before a
+                // prefix change instead of losing it.
+                for (const legacyKey of this.getLegacyKeys(key)) {
+                    const legacyItem = this.storage.getItem(legacyKey);
+                    if (!legacyItem)
+                        continue;
+                    const data = this.parseEnvelope(legacyItem);
+                    if (!data || this.isExpired(data.timestamp)) {
+                        try {
+                            this.storage.removeItem(legacyKey);
+                        }
+                        catch { /* best effort */ }
+                        return defaultValue;
+                    }
+                    try {
+                        // Copy the raw envelope so the original timestamp/TTL survives.
+                        this.storage.setItem(this.getKey(key), legacyItem);
+                        this.storage.removeItem(legacyKey);
+                    }
+                    catch { /* migration is best effort; the value is still returned */ }
+                    return this.options.deserialize(data.value);
                 }
-                return this.options.deserialize(data.value);
+                return defaultValue;
             }
             catch (error) {
                 errorHandler(error, 'Storage.get');
@@ -5185,6 +5718,7 @@
                     return false;
                 }
                 this.storage.removeItem(this.getKey(key));
+                this.getLegacyKeys(key).forEach(legacyKey => this.storage.removeItem(legacyKey));
                 return true;
             }
             catch (error) {
@@ -5194,14 +5728,11 @@
         }
         clear() {
             try {
-                // Only clear items with our prefix
-                const keysToRemove = [];
-                for (let i = 0; i < this.storage.length; i++) {
-                    const key = this.storage.key(i);
-                    if (key && key.startsWith(this.options.prefix)) {
-                        keysToRemove.push(key);
-                    }
-                }
+                // Only clear items this instance owns. In particular an empty prefix
+                // must not wipe the whole backing store (foreign keys included):
+                // ownedCleanKey falls back to envelope-shape matching there, and
+                // legacy keys belonging to excluded namespaces are left alone.
+                const keysToRemove = this.allRawKeys().filter(fullKey => this.ownedCleanKey(fullKey) !== null);
                 keysToRemove.forEach(key => this.storage.removeItem(key));
                 return true;
             }
@@ -5216,12 +5747,15 @@
                 if (!validateStorageKey(key)) {
                     return false;
                 }
-                const item = this.storage.getItem(this.getKey(key));
-                if (!item) {
-                    return false;
+                const candidates = [this.getKey(key), ...this.getLegacyKeys(key)];
+                for (const candidate of candidates) {
+                    const item = this.storage.getItem(candidate);
+                    if (!item)
+                        continue;
+                    const data = this.parseEnvelope(item);
+                    return data !== null && !this.isExpired(data.timestamp);
                 }
-                const data = JSON.parse(item);
-                return !this.isExpired(data.timestamp);
+                return false;
             }
             catch (error) {
                 return false;
@@ -5230,24 +5764,23 @@
         keys() {
             try {
                 const keys = [];
-                for (let i = 0; i < this.storage.length; i++) {
-                    const key = this.storage.key(i);
-                    if (key && key.startsWith(this.options.prefix)) {
-                        const cleanKey = key.slice(this.options.prefix.length);
-                        // Check if not expired
-                        const item = this.storage.getItem(key);
-                        if (item) {
-                            try {
-                                const data = JSON.parse(item);
-                                if (!this.isExpired(data.timestamp)) {
-                                    keys.push(cleanKey);
-                                }
-                            }
-                            catch (error) {
-                                // Ignore one corrupted entry without hiding healthy keys.
-                                errorHandler(error, 'Storage.keys.entry');
-                            }
-                        }
+                const seen = new Set();
+                for (const fullKey of this.allRawKeys()) {
+                    const cleanKey = this.ownedCleanKey(fullKey);
+                    if (cleanKey === null || seen.has(cleanKey))
+                        continue;
+                    const item = this.storage.getItem(fullKey);
+                    if (!item)
+                        continue;
+                    const data = this.parseEnvelope(item);
+                    if (!data) {
+                        // Ignore one corrupted entry without hiding healthy keys.
+                        errorHandler(new Error(`Corrupted storage entry: ${fullKey}`), 'Storage.keys.entry');
+                        continue;
+                    }
+                    if (!this.isExpired(data.timestamp)) {
+                        seen.add(cleanKey);
+                        keys.push(cleanKey);
                     }
                 }
                 return keys;
@@ -5273,10 +5806,48 @@
             setItem: (key, value) => { values.set(key, String(value)); }
         };
     }
-    const browserLocal = typeof window !== 'undefined' ? window.localStorage : createMemoryStorage();
-    const browserSession = typeof window !== 'undefined' ? window.sessionStorage : createMemoryStorage();
+    /**
+     * Accessing `window.localStorage` itself can throw (blocked cookies,
+     * sandboxed iframes, some privacy modes). That used to crash the whole
+     * import; fall back to in-memory storage instead. Individual operations
+     * already catch their own errors, so a write probe is deliberately not
+     * done here: a full-but-readable store should keep serving reads.
+     */
+    function safeBrowserStorage(kind) {
+        try {
+            if (typeof window === 'undefined')
+                return createMemoryStorage();
+            const storage = window[kind];
+            if (!storage ||
+                typeof storage.getItem !== 'function' ||
+                typeof storage.setItem !== 'function' ||
+                typeof storage.removeItem !== 'function') {
+                return createMemoryStorage();
+            }
+            return storage;
+        }
+        catch {
+            return createMemoryStorage();
+        }
+    }
+    const browserLocal = safeBrowserStorage('localStorage');
+    const browserSession = safeBrowserStorage('sessionStorage');
     const localStorage = new Storage(browserLocal, { prefix: 'onekit_' });
-    const sessionStorage = new Storage(browserSession, { prefix: 'onekit_' });
+    /**
+     * Session storage previously shared the `onekit_` prefix with the cache
+     * namespace `onekit_cache_`, so `sessionStorage.clear()`/`keys()` also
+     * matched (and deleted) every cache entry. It now writes under
+     * `onekit_session_`; existing `onekit_*` entries are still read via the
+     * legacy fallback and migrated on first access, except `onekit_cache_*`
+     * entries, which belong to the cache. (A legacy session key literally
+     * named `cache_*` is indistinguishable from a cache entry and is treated
+     * as cache data.)
+     */
+    const sessionStorage = new Storage(browserSession, {
+        prefix: 'onekit_session_',
+        legacyPrefixes: ['onekit_'],
+        legacyExcludePrefixes: ['onekit_cache_']
+    });
     // Utility functions
     function createStorage(storage, options) {
         return new Storage(storage, options);
@@ -5376,42 +5947,137 @@
             errorHandler(error, 'announce');
         }
     }
-    function trapFocus(container) {
-        try {
-            const focusableElements = container.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-            const firstElement = focusableElements[0];
-            const lastElement = focusableElements[focusableElements.length - 1];
-            const previouslyFocused = document.activeElement;
-            if (!firstElement || !lastElement) {
-                return () => previouslyFocused?.focus();
-            }
-            const firstFocusable = firstElement;
-            const lastFocusable = lastElement;
-            function handleKeyDown(e) {
-                if (e.key === 'Tab') {
-                    if (e.shiftKey) {
-                        if (document.activeElement === firstFocusable) {
-                            e.preventDefault();
-                            lastFocusable.focus();
-                        }
-                    }
-                    else {
-                        if (document.activeElement === lastFocusable) {
-                            e.preventDefault();
-                            firstFocusable.focus();
-                        }
-                    }
+    const FOCUSABLE_SELECTOR = 'button, [href], input, select, textarea, summary, ' +
+        '[contenteditable]:not([contenteditable="false"]), ' +
+        '[tabindex]:not([tabindex="-1"])';
+    /** Active traps, innermost last; only the innermost handles Tab. */
+    const activeTraps = [];
+    function isElementHidden(element) {
+        let node = element;
+        while (node) {
+            if (node.hasAttribute('hidden') || node.hasAttribute('inert'))
+                return true;
+            if (node.getAttribute('aria-hidden') === 'true')
+                return true;
+            try {
+                const view = node.ownerDocument?.defaultView;
+                const style = view?.getComputedStyle(node);
+                if (style && style.display === 'none')
+                    return true;
+                // Visibility is inherited but overridable, so only the element's
+                // own computed value decides; display:none on any ancestor hides.
+                if (node === element && style &&
+                    (style.visibility === 'hidden' || style.visibility === 'collapse')) {
+                    return true;
                 }
             }
-            container.addEventListener('keydown', handleKeyDown);
-            // Focus first element
-            if (firstElement) {
-                firstFocusable.focus();
+            catch {
+                // Computed style unavailable; attribute checks above still apply.
             }
-            // Return cleanup function
+            node = node.parentElement;
+        }
+        return false;
+    }
+    /**
+     * Currently tabbable descendants, in true tab order (positive tabindex
+     * first, then DOM order). Queried fresh on every call: a snapshot taken
+     * when the trap was created goes stale as soon as the dialog content
+     * changes, and it must exclude disabled/hidden controls that can never
+     * receive focus.
+     */
+    function getFocusableElements(container) {
+        const candidates = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR));
+        return candidates
+            .map((element, index) => ({ element, index }))
+            .filter(({ element }) => {
+            if (element.tabIndex < 0)
+                return false;
+            if (element.disabled || element.hasAttribute('disabled'))
+                return false;
+            if (element.tagName === 'INPUT' &&
+                element.type.toLowerCase() === 'hidden')
+                return false;
+            return !isElementHidden(element);
+        })
+            .sort((a, b) => {
+            const aTab = a.element.tabIndex > 0 ? a.element.tabIndex : Number.POSITIVE_INFINITY;
+            const bTab = b.element.tabIndex > 0 ? b.element.tabIndex : Number.POSITIVE_INFINITY;
+            return aTab !== bTab ? aTab - bTab : a.index - b.index;
+        })
+            .map(({ element }) => element);
+    }
+    function trapFocus(container) {
+        try {
+            const previouslyFocused = document.activeElement;
+            const trapToken = {};
+            let addedTabIndex = false;
+            let released = false;
+            const focusContainer = () => {
+                const target = container;
+                if (!target.hasAttribute('tabindex')) {
+                    target.setAttribute('tabindex', '-1');
+                    addedTabIndex = true;
+                }
+                target.focus();
+            };
+            function handleKeyDown(e) {
+                if (e.key !== 'Tab')
+                    return;
+                // Only the innermost active trap reacts (nested dialogs).
+                if (activeTraps[activeTraps.length - 1] !== trapToken)
+                    return;
+                // Re-query on each Tab so added/removed/disabled/hidden controls
+                // are reflected immediately.
+                const focusable = getFocusableElements(container);
+                if (focusable.length === 0) {
+                    e.preventDefault();
+                    focusContainer();
+                    return;
+                }
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                const activeIndex = focusable.indexOf(document.activeElement);
+                if (activeIndex === -1) {
+                    // Focus is outside the trap (or on a non-tabbable element inside
+                    // it): pull it back in instead of letting Tab escape.
+                    e.preventDefault();
+                    (e.shiftKey ? last : first).focus();
+                }
+                else if (e.shiftKey && activeIndex === 0) {
+                    e.preventDefault();
+                    last.focus();
+                }
+                else if (!e.shiftKey && activeIndex === focusable.length - 1) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
+            // Listen on the document (capture) rather than the container: when
+            // focus is outside the container, a container listener never sees the
+            // Tab keydown and cannot pull focus back.
+            activeTraps.push(trapToken);
+            document.addEventListener('keydown', handleKeyDown, true);
+            const initial = getFocusableElements(container);
+            if (initial.length > 0) {
+                initial[0].focus();
+            }
+            else {
+                focusContainer();
+            }
             return () => {
-                container.removeEventListener('keydown', handleKeyDown);
-                previouslyFocused?.focus();
+                if (released)
+                    return;
+                released = true;
+                document.removeEventListener('keydown', handleKeyDown, true);
+                const index = activeTraps.indexOf(trapToken);
+                if (index !== -1)
+                    activeTraps.splice(index, 1);
+                if (addedTabIndex && container.getAttribute('tabindex') === '-1') {
+                    container.removeAttribute('tabindex');
+                }
+                if (previouslyFocused && previouslyFocused.isConnected) {
+                    previouslyFocused.focus();
+                }
             };
         }
         catch (error) {
@@ -5439,8 +6105,24 @@
         try {
             const target = document.getElementById(targetId);
             if (target) {
-                target.focus();
-                target.scrollIntoView();
+                // A plain <main>/<div> is not focusable, so focus() would silently
+                // do nothing and keyboard/screen-reader users would stay at the
+                // skip link. Make it programmatically focusable first (the
+                // standard tabindex="-1" skip-target pattern, kept afterwards).
+                const nativelyFocusable = target.matches('a[href], button, input, select, textarea, [tabindex], ' +
+                    '[contenteditable]:not([contenteditable="false"])');
+                if (!nativelyFocusable) {
+                    target.setAttribute('tabindex', '-1');
+                }
+                try {
+                    target.focus({ preventScroll: true });
+                }
+                catch {
+                    target.focus();
+                }
+                if (typeof target.scrollIntoView === 'function') {
+                    target.scrollIntoView();
+                }
             }
         }
         catch (error) {
@@ -5509,12 +6191,17 @@
                 { id: 'contentinfo', role: 'contentinfo', selector: 'footer, [role="contentinfo"]' }
             ];
             landmarks.forEach(({ id, role, selector }) => {
-                if (!document.getElementById(id)) {
-                    const element = document.querySelector(selector);
-                    if (element && !element.hasAttribute('role')) {
-                        element.id = id;
-                        element.setAttribute('role', role);
-                    }
+                const element = document.querySelector(selector);
+                if (!element)
+                    return;
+                // Never overwrite an existing id (other code may link to it), and
+                // never duplicate an id another element already owns. The role is
+                // still added when missing.
+                if (!element.id && !document.getElementById(id)) {
+                    element.id = id;
+                }
+                if (!element.hasAttribute('role')) {
+                    element.setAttribute('role', role);
                 }
             });
         }
@@ -5526,26 +6213,52 @@
         const errors = [];
         const warnings = [];
         try {
+            // Include the root element itself, not only its descendants:
+            // validateAccessibility(img) / (input) / (h3) used to check nothing.
+            const collect = (selector) => {
+                const descendants = Array.from(element.querySelectorAll(selector));
+                return element.matches(selector) ? [element, ...descendants] : descendants;
+            };
             // Check for alt text on images
-            const images = element.querySelectorAll('img');
-            images.forEach(img => {
+            collect('img').forEach(img => {
                 if (!img.hasAttribute('alt')) {
                     errors.push('Image missing alt attribute');
                 }
             });
-            // Check for labels on form inputs
-            const inputs = element.querySelectorAll('input, select, textarea');
-            inputs.forEach(input => {
-                const id = input.id;
-                const label = element.querySelector(`label[for="${id}"]`);
-                if (!label && !input.hasAttribute('aria-label') && !input.hasAttribute('aria-labelledby')) {
+            // Check for labels on form inputs. Labels are matched by comparing
+            // htmlFor values directly instead of interpolating the id into a
+            // selector, which threw (or matched the wrong node) for ids
+            // containing quotes or other selector syntax.
+            const labelTargets = new Set();
+            const labelRoots = [element];
+            if (element.isConnected && element.ownerDocument) {
+                labelRoots.push(element.ownerDocument);
+            }
+            labelRoots.forEach(root => {
+                root.querySelectorAll('label').forEach(label => {
+                    if (label.htmlFor)
+                        labelTargets.add(label.htmlFor);
+                });
+            });
+            if (element.tagName === 'LABEL' && element.htmlFor) {
+                labelTargets.add(element.htmlFor);
+            }
+            collect('input, select, textarea').forEach(input => {
+                if (input.tagName === 'INPUT' &&
+                    input.type.toLowerCase() === 'hidden') {
+                    return;
+                }
+                const hasLabel = (input.id !== '' && labelTargets.has(input.id)) ||
+                    input.closest('label') !== null ||
+                    input.hasAttribute('aria-label') ||
+                    input.hasAttribute('aria-labelledby');
+                if (!hasLabel) {
                     warnings.push('Form input may be missing a label');
                 }
             });
             // Check for heading hierarchy
-            const headings = element.querySelectorAll('h1, h2, h3, h4, h5, h6');
             let lastLevel = 0;
-            headings.forEach(heading => {
+            collect('h1, h2, h3, h4, h5, h6').forEach(heading => {
                 const level = parseInt(heading.tagName.charAt(1));
                 if (level - lastLevel > 1) {
                     warnings.push('Heading hierarchy may be broken');
@@ -5553,8 +6266,7 @@
                 lastLevel = level;
             });
             // Check for color contrast (basic check)
-            const elementsWithColor = element.querySelectorAll('[style*="color"], [style*="background"]');
-            if (elementsWithColor.length > 0) {
+            if (collect('[style*="color"], [style*="background"]').length > 0) {
                 warnings.push('Manual color contrast check recommended for styled elements');
             }
         }
@@ -6882,7 +7594,32 @@
         };
     }
     function createRenderState(context = {}) {
-        return { context: cloneSSRContext(context), headInjected: false, bodyInjected: false };
+        return {
+            context: cloneSSRContext(context),
+            headInjected: false,
+            bodyInjected: false,
+            boundaryIds: new Set(),
+        };
+    }
+    /**
+     * Claim a boundary id for one render. The first boundary to use an id keeps
+     * it verbatim; later duplicates in the same render get a numeric suffix
+     * (`id-2`, `id-3`, ... skipping ids already taken, including explicit ones),
+     * so a payload can never resume the wrong placeholder when duplicate-id
+     * boundaries settle out of order. Ids are only deduped within a render:
+     * separate renders/documents may reuse the same id.
+     */
+    function claimStreamingBoundaryId(state, requestedId) {
+        if (!state.boundaryIds.has(requestedId)) {
+            state.boundaryIds.add(requestedId);
+            return requestedId;
+        }
+        let suffix = 2;
+        while (state.boundaryIds.has(`${requestedId}-${suffix}`))
+            suffix += 1;
+        const id = `${requestedId}-${suffix}`;
+        state.boundaryIds.add(id);
+        return id;
     }
     function contextHeadHtml(state) {
         if (state.headInjected)
@@ -7099,36 +7836,49 @@
         return key.toLowerCase();
     }
     function renderAttributes(props) {
-        const attrs = [];
+        // Dedupe by resolved attribute name, last prop wins, mirroring client
+        // rendering where a later setAttribute/removeAttribute overrides an
+        // earlier alias: { class: 'a', className: 'b' } emits one class="b", and
+        // a trailing null/false/unsafe/object value removes the attribute instead
+        // of leaving the earlier alias behind. Updating an existing Map entry
+        // keeps its original position, like setAttribute on a parsed element.
+        const attrs = new Map();
         for (const [key, value] of Object.entries(props ?? {})) {
             if (key === 'key' || key === 'children' || key === 'ref')
-                continue;
-            if (value === null || value === undefined || value === false)
                 continue;
             if (/^on/i.test(key))
                 continue;
             const attrName = attributeNameFor(key);
             if (!SAFE_ATTR_NAME.test(attrName))
                 continue;
-            if (key === 'style') {
+            if (value === null || value === undefined || value === false) {
+                attrs.delete(attrName);
+            }
+            else if (key === 'style') {
                 const declarations = styleDeclarations(value);
                 if (declarations.length > 0) {
-                    attrs.push(`style="${escapeHtml$1(declarations.map(([name, item]) => `${name}:${item}`).join(';'))}"`);
+                    attrs.set(attrName, `style="${escapeHtml$1(declarations.map(([name, item]) => `${name}:${item}`).join(';'))}"`);
+                }
+                else {
+                    attrs.delete(attrName);
                 }
             }
             else if (urlAttributes.has(attrName) && !isSafeURL(String(value))) {
-                continue;
+                attrs.delete(attrName);
             }
             else if (value === true) {
                 // Boolean attributes serialize bare; other true props need "true" so
                 // the parsed DOM matches client rendering and hydration expectations.
-                attrs.push(booleanAttributes.has(attrName) ? attrName : `${attrName}="true"`);
+                attrs.set(attrName, booleanAttributes.has(attrName) ? attrName : `${attrName}="true"`);
             }
             else if (typeof value !== 'function' && typeof value !== 'object') {
-                attrs.push(`${attrName}="${escapeHtml$1(String(value))}"`);
+                attrs.set(attrName, `${attrName}="${escapeHtml$1(String(value))}"`);
+            }
+            else {
+                attrs.delete(attrName);
             }
         }
-        return attrs.length > 0 ? ' ' + attrs.join(' ') : '';
+        return attrs.size > 0 ? ' ' + Array.from(attrs.values()).join(' ') : '';
     }
     function isSelfClosingTag(tag) {
         const selfClosingTags = new Set([
@@ -7245,14 +7995,51 @@
             }
         });
     }
+    // Reference-counted hydrated refs, like hydrated listeners above: the same
+    // ref attached by two live hydrations of an element must not be cleared
+    // when only the first hydration is disposed. Counts are keyed by element
+    // first so detached elements stay collectable.
+    const hydratedRefs = new WeakMap();
+    // Latest element each callback ref was invoked with, so disposing an older
+    // hydration cannot null a callback that has since moved to another element.
+    // A WeakRef keeps this from pinning detached elements.
+    const hydratedCallbackRefElements = new WeakMap();
     function applyRef(element, ref, state) {
-        if (typeof ref === 'function') {
-            ref(element);
-            state.cleanups.push(() => ref(null));
+        if (typeof ref !== 'function' && !(ref && typeof ref === 'object'))
+            return;
+        let byRef = hydratedRefs.get(element);
+        if (!byRef) {
+            byRef = new Map();
+            hydratedRefs.set(element, byRef);
         }
-        else if (ref && typeof ref === 'object') {
+        byRef.set(ref, (byRef.get(ref) ?? 0) + 1);
+        // Register cleanup before invoking the ref so a throwing callback (or a
+        // frozen ref object) still unwinds the count via the hydration error path.
+        state.cleanups.push(() => {
+            const remaining = (byRef.get(ref) ?? 1) - 1;
+            if (remaining > 0) {
+                byRef.set(ref, remaining);
+                return;
+            }
+            byRef.delete(ref);
+            if (typeof ref === 'function') {
+                if (hydratedCallbackRefElements.get(ref)?.deref() === element) {
+                    hydratedCallbackRefElements.delete(ref);
+                    ref(null);
+                }
+            }
+            else if (ref.current === element) {
+                // Only clear a ref that still points at this element; a ref the app
+                // has since moved elsewhere is not this hydration's to clear.
+                ref.current = null;
+            }
+        });
+        if (typeof ref === 'function') {
+            hydratedCallbackRefElements.set(ref, new WeakRef(element));
+            ref(element);
+        }
+        else {
             ref.current = element;
-            state.cleanups.push(() => { ref.current = null; });
         }
     }
     function isStatefulVNode(vnode) {
@@ -7344,12 +8131,17 @@
                 actual: element.tagName.toLowerCase(), key,
             });
         }
-        const declaredAttributes = new Set();
+        // Aliased props ({ class, className }) resolve to one attribute and the
+        // last one wins, matching SSR emission; checking both would report the
+        // losing alias as a false mismatch against our own server markup.
+        const declaredProps = new Map();
         for (const [prop, value] of Object.entries(vnode.props ?? {})) {
             if (prop === 'key' || prop === 'children' || prop === 'ref' || /^on/i.test(prop))
                 continue;
-            const attributeName = attributeNameFor(prop);
-            declaredAttributes.add(attributeName);
+            declaredProps.set(attributeNameFor(prop), { prop, value });
+        }
+        const declaredAttributes = new Set(declaredProps.keys());
+        for (const [attributeName, { prop, value }] of declaredProps) {
             const expected = hydrationExpectedAttribute(prop, value);
             const actual = element.getAttribute(attributeName);
             const matches = prop === 'style' && expected !== null
@@ -7397,10 +8189,26 @@
     }
     function walkChildren(parent, children, path, state, parentTag, preFlattened, inheritedKey) {
         const flat = preFlattened ?? flattenChildren(children, inheritedKey);
-        const domChildren = Array.from(parent.childNodes);
+        // Comment nodes carry no rendered output (server frameworks commonly emit
+        // them as text separators/markers), so they must not shift the child
+        // indexing. Removing one can leave adjacent text nodes where the VNode
+        // tree has a single merged text child, so merge those runs back together.
+        const domChildren = [];
+        for (const node of Array.from(parent.childNodes)) {
+            if (node.nodeType === Node.COMMENT_NODE)
+                continue;
+            const previous = domChildren[domChildren.length - 1];
+            if (node.nodeType === Node.TEXT_NODE && previous?.node.nodeType === Node.TEXT_NODE) {
+                previous.text += node.textContent ?? '';
+            }
+            else {
+                domChildren.push({ node, text: node.textContent ?? '' });
+            }
+        }
         flat.forEach((child, index) => {
             const childPath = `${path}.${index}`;
-            const domChild = domChildren[index];
+            const domEntry = domChildren[index];
+            const domChild = domEntry?.node;
             if (!domChild) {
                 reportMismatch(state, {
                     path: childPath, kind: 'missing',
@@ -7413,11 +8221,11 @@
                 const expected = parentTag === 'script' || parentTag === 'style'
                     ? escapeRawText(child.text, parentTag)
                     : child.text;
-                if (domChild.nodeType !== Node.TEXT_NODE || domChild.textContent !== expected) {
+                if (domChild.nodeType !== Node.TEXT_NODE || domEntry.text !== expected) {
                     reportMismatch(state, {
                         path: childPath, kind: 'text', expected,
                         actual: domChild.nodeType === Node.TEXT_NODE
-                            ? (domChild.textContent ?? '')
+                            ? domEntry.text
                             : domChild.nodeName.toLowerCase(),
                         key: child.key,
                     });
@@ -7444,7 +8252,7 @@
         for (let index = flat.length; index < domChildren.length; index += 1) {
             reportMismatch(state, {
                 path: `${path}.${index}`, kind: 'unexpected', expected: 'none',
-                actual: domChildren[index].textContent || domChildren[index].nodeName.toLowerCase(),
+                actual: domChildren[index].text || domChildren[index].node.nodeName.toLowerCase(),
             });
         }
     }
@@ -7578,6 +8386,10 @@
                 if (terminated)
                     return;
                 terminated = true;
+                // Report before aborting the writer, including for a signal abort
+                // that lands while a boundary is still pending: renderAsync may not
+                // settle until that boundary does, but onError must fire once, now.
+                reportError(error);
                 try {
                     await writer.abort(error);
                 }
@@ -7646,16 +8458,22 @@
             if (signal?.aborted)
                 throw createSSRAbortError();
             if (isStreamingBoundary(vnode)) {
+                // Claim before collecting the fallback so this boundary keeps its id
+                // ahead of any same-id boundary nested inside its own fallback.
+                const boundaryId = claimStreamingBoundaryId(state, vnode.id);
                 const fallback = await this.collectAsync(vnode.fallback, streamWriter, signal, pendingBoundaries, scheduleBoundary, state);
-                await writer.write(`<div data-okjs-boundary="${escapeHtml$1(vnode.id)}">${fallback}</div>`);
+                await writer.write(`<div data-okjs-boundary="${escapeHtml$1(boundaryId)}">${fallback}</div>`);
                 const task = async () => {
                     if (signal?.aborted)
                         throw createSSRAbortError();
                     const content = await this.collectAsync(vnode.content, streamWriter, signal, pendingBoundaries, scheduleBoundary, state);
-                    await streamWriter.write(`<template data-okjs-boundary-content="${escapeHtml$1(vnode.id)}">${content}</template>`);
+                    await streamWriter.write(`<template data-okjs-boundary-content="${escapeHtml$1(boundaryId)}">${content}</template>`);
                 };
                 const schedule = scheduleBoundary ?? ((boundaryTask) => boundaryTask());
-                pendingBoundaries.push(Promise.resolve(schedule(task, vnode)));
+                // Schedulers see the id actually emitted for this render; the caller's
+                // boundary object is passed through untouched when no suffix was needed.
+                const scheduledBoundary = boundaryId === vnode.id ? vnode : { ...vnode, id: boundaryId };
+                pendingBoundaries.push(Promise.resolve(schedule(task, scheduledBoundary)));
                 return;
             }
             const resolved = await vnode;
@@ -7776,8 +8594,7 @@
         }
     }
     // SSR utilities and helpers
-    /** Apply a resolved boundary payload emitted by `StreamingRenderer` to a hydrated shell. */
-    function resumeStreamingBoundary(root, boundaryId, html) {
+    function applyStreamingBoundary(root, boundaryId, html) {
         const placeholders = Array.from(root.querySelectorAll('[data-okjs-boundary]'));
         const placeholder = placeholders.find(item => item.getAttribute('data-okjs-boundary') === boundaryId);
         if (!placeholder)
@@ -7788,6 +8605,44 @@
         placeholder.replaceWith(content.content.cloneNode(true));
         return true;
     }
+    const pendingStreamingBoundaries = new WeakMap();
+    function drainPendingStreamingBoundaries(root) {
+        const pending = pendingStreamingBoundaries.get(root);
+        if (!pending || pending.draining)
+            return;
+        pending.draining = true;
+        try {
+            let progress = true;
+            while (progress) {
+                progress = false;
+                for (let index = 0; index < pending.payloads.length; index += 1) {
+                    const payload = pending.payloads[index];
+                    if (applyStreamingBoundary(root, payload.boundaryId, payload.html)) {
+                        pending.payloads.splice(index, 1);
+                        index -= 1;
+                        progress = true;
+                    }
+                }
+            }
+        }
+        finally {
+            pending.draining = false;
+            if (pending.payloads.length === 0)
+                pendingStreamingBoundaries.delete(root);
+        }
+    }
+    /**
+     * Apply a resolved boundary payload emitted by `StreamingRenderer` to a
+     * hydrated shell. Returns false when no matching placeholder exists (the
+     * caller keeps ownership of `html`); a successful resume also retries any
+     * chunk payloads retained for this root.
+     */
+    function resumeStreamingBoundary(root, boundaryId, html) {
+        const applied = applyStreamingBoundary(root, boundaryId, html);
+        if (applied)
+            drainPendingStreamingBoundaries(root);
+        return applied;
+    }
     /** Extract inert payload script data from a streamed document without executing it. */
     function readStreamingPayloads(root, options = {}) {
         const scripts = Array.from(root.querySelectorAll('script[data-onekit-payload]'));
@@ -7796,6 +8651,16 @@
         const find = (id) => scripts.find(script => script.getAttribute('data-onekit-payload') === id)?.textContent ?? null;
         return { routeDataPayload: find(routeDataId), rscPayload: find(rscPayloadId) };
     }
+    /**
+     * Parse a streamed boundary chunk and continue the matching client shell.
+     * A chunk may carry several boundary templates (coalesced in transit); each
+     * is applied in order. A payload whose placeholder is not in the DOM yet —
+     * typically a nested boundary that settled before its outer boundary — is
+     * retained for this root and retried after the next successful resume
+     * instead of being lost. Returns true when at least one payload from this
+     * chunk was applied during the call, false when the chunk carried no
+     * payload or every payload had to be retained.
+     */
     function resumeStreamingBoundaryChunk(root, chunk) {
         const ownerDocument = typeof Document !== 'undefined' && root instanceof Document
             ? root
@@ -7804,13 +8669,32 @@
             return false;
         const parser = ownerDocument.createElement('template');
         parser.innerHTML = chunk;
-        const payload = parser.content.querySelector('template[data-okjs-boundary-content]');
-        if (!payload)
+        const payloads = Array.from(parser.content.querySelectorAll('template[data-okjs-boundary-content]'));
+        if (payloads.length === 0)
             return false;
-        const boundaryId = payload.getAttribute('data-okjs-boundary-content');
-        if (!boundaryId)
-            return false;
-        return resumeStreamingBoundary(root, boundaryId, payload.innerHTML);
+        let applied = false;
+        for (const payload of payloads) {
+            const boundaryId = payload.getAttribute('data-okjs-boundary-content');
+            if (!boundaryId)
+                continue;
+            const html = payload.innerHTML;
+            if (applyStreamingBoundary(root, boundaryId, html)) {
+                applied = true;
+            }
+            else {
+                let pending = pendingStreamingBoundaries.get(root);
+                if (!pending) {
+                    pending = { payloads: [], draining: false };
+                    pendingStreamingBoundaries.set(root, pending);
+                }
+                pending.payloads.push({ boundaryId, html });
+            }
+        }
+        // Applying an outer payload inserts placeholders that retained inner
+        // payloads (from this chunk or earlier ones) are waiting for.
+        if (applied)
+            drainPendingStreamingBoundaries(root);
+        return applied;
     }
     function createSSRContext() {
         return {
@@ -7893,20 +8777,29 @@
     // (never share a key across users/requests with different output).
     const ssrCache = new Map();
     const SSR_CACHE_MAX_ENTRIES = 500;
+    /**
+     * Cache the value `renderFn` produces under `key` for `ttl` milliseconds.
+     * The declared return type is the contract: a hit returns the same `T`
+     * (VNode or string) the first call returned, never a different shape such
+     * as rendered HTML, so callers can treat both paths identically — e.g.
+     * pass the result to `renderToString` or embed it in a tree. The cached
+     * value is shared between hits, so treat it as immutable.
+     */
     function withCache(key, renderFn, ttl = 300000 // 5 minutes
     ) {
         const cached = ssrCache.get(key);
-        if (cached && Date.now() - cached._timestamp < ttl) {
+        if (cached && Date.now() - cached.timestamp < ttl) {
             // Refresh recency for eviction order.
             ssrCache.delete(key);
             ssrCache.set(key, cached);
-            return cached.html;
+            return cached.value;
         }
         const result = renderFn();
-        const renderResult = renderToString(result);
-        renderResult._timestamp = Date.now();
+        // Render once on a miss so an unrenderable tree (e.g. an async component)
+        // fails fast here instead of being cached and failing on every later use.
+        renderToString(result);
         ssrCache.delete(key);
-        ssrCache.set(key, renderResult);
+        ssrCache.set(key, { value: result, timestamp: Date.now() });
         while (ssrCache.size > SSR_CACHE_MAX_ENTRIES) {
             const oldest = ssrCache.keys().next().value;
             if (oldest === undefined)
@@ -9922,40 +10815,220 @@ return { count, ttl }
     // Web Components Integration Module
     const HTMLElementBase = typeof HTMLElement !== 'undefined' ? HTMLElement : class {
     };
-    class OneKitWebComponent extends HTMLElementBase {
-        componentInstance = null;
-        constructor(componentDef, _options = {}) {
-            super();
-            // Create shadow DOM
-            const shadow = this.attachShadow({ mode: 'open' });
-            // Register component if it has a name
-            if (componentDef.name) {
-                register(componentDef.name, componentDef);
-            }
-            // Create component instance
-            this.componentInstance = create(componentDef.name || 'anonymous');
-            // Mount component to shadow DOM
-            if (this.componentInstance) {
-                mount(this.componentInstance, shadow);
+    /**
+     * Anonymous component definitions (no `name`) still need a registry key for
+     * `create()`. Generate a unique one per definition object so the same
+     * definition reuses it instead of leaking a registry entry per element.
+     */
+    const anonymousNames = new WeakMap();
+    let anonymousCounter = 0;
+    function resolveComponentName(componentDef) {
+        if (componentDef.name)
+            return componentDef.name;
+        let name = anonymousNames.get(componentDef);
+        if (!name) {
+            anonymousCounter += 1;
+            const suffix = Math.random().toString(36).slice(2, 8);
+            name = `onekit-anonymous-${anonymousCounter}-${suffix}`;
+            anonymousNames.set(componentDef, name);
+        }
+        return name;
+    }
+    function assertNoExtends(options) {
+        if (options.extends) {
+            throw new Error(`OneKit: registerWebComponent does not support the "extends" option ` +
+                `(customized built-in elements such as extends: "${options.extends}"). ` +
+                `Register an autonomous custom element with a hyphenated tag name instead.`);
+        }
+    }
+    function propDefinitionFor(componentDef, propName) {
+        const def = componentDef.props?.[propName];
+        if (def === undefined)
+            return undefined;
+        return typeof def === 'string' ? { type: def } : def;
+    }
+    function defaultFor(propDef) {
+        if (!propDef || propDef.default === undefined)
+            return undefined;
+        return typeof propDef.default === 'function'
+            ? propDef.default()
+            : propDef.default;
+    }
+    function kebabCase(name) {
+        return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+    }
+    /** Map an attribute name to a declared prop name (exact, then kebab-case). */
+    function propNameForAttribute(componentDef, attribute) {
+        const props = componentDef.props;
+        if (!props)
+            return undefined;
+        if (Object.prototype.hasOwnProperty.call(props, attribute))
+            return attribute;
+        return Object.keys(props).find((prop) => kebabCase(prop) === attribute.toLowerCase());
+    }
+    /**
+     * Coerce an attribute string to the declared prop type. Attributes are
+     * always strings (or null when removed), so without this a boolean prop
+     * receiving `active="false"` would be the truthy string "false", a number
+     * prop would stay a string, and removing an attribute would write null
+     * instead of restoring the declared default.
+     */
+    function coerceAttributeValue(componentDef, propName, value) {
+        const propDef = propDefinitionFor(componentDef, propName);
+        if (value === null) {
+            // Attribute removed: restore the declared default. A boolean with no
+            // default falls back to false (absence means off); anything else is
+            // simply absent.
+            const fallback = defaultFor(propDef);
+            if (fallback !== undefined)
+                return fallback;
+            const types = propDef?.type ? (Array.isArray(propDef.type) ? propDef.type : [propDef.type]) : [];
+            return types.includes('boolean') ? false : undefined;
+        }
+        if (!propDef?.type)
+            return value;
+        const types = Array.isArray(propDef.type) ? propDef.type : [propDef.type];
+        for (const type of types) {
+            switch (type) {
+                case 'string':
+                    return value;
+                case 'boolean': {
+                    const normalized = value.trim().toLowerCase();
+                    if (normalized === '' || normalized === 'true' || normalized === '1' ||
+                        normalized === 'yes' || normalized === 'on' || normalized === kebabCase(propName)) {
+                        return true;
+                    }
+                    if (normalized === 'false' || normalized === '0' ||
+                        normalized === 'no' || normalized === 'off') {
+                        return false;
+                    }
+                    // Presence of a boolean attribute means true for any other value.
+                    return true;
+                }
+                case 'number': {
+                    if (value.trim() === '')
+                        break;
+                    const parsed = Number(value);
+                    if (!Number.isNaN(parsed))
+                        return parsed;
+                    break;
+                }
+                case 'object':
+                case 'array': {
+                    try {
+                        const parsed = JSON.parse(value);
+                        if (type === 'array' && Array.isArray(parsed))
+                            return parsed;
+                        if (type === 'object' && parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                            return parsed;
+                        }
+                    }
+                    catch {
+                        // Not JSON for this type; try the next declared type.
+                    }
+                    break;
+                }
             }
         }
+        // No declared type could represent the attribute value (e.g. count="abc"
+        // for a number prop): fall back to the default rather than writing a
+        // wrongly-typed value into props.
+        return defaultFor(propDef);
+    }
+    class OneKitWebComponent extends HTMLElementBase {
+        componentInstance = null;
+        componentDef;
+        componentName;
+        shadow;
+        /** Props/state snapshot taken on disconnect so a move keeps its data. */
+        savedProps = null;
+        savedState = null;
+        constructor(componentDef, options = {}) {
+            super();
+            assertNoExtends(options);
+            this.componentDef = componentDef;
+            this.componentName = resolveComponentName(componentDef);
+            // Reuse an existing shadow root if a subclass already attached one.
+            this.shadow = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
+            register(this.componentName, componentDef);
+            this.createAndMount();
+        }
+        createAndMount() {
+            if (this.componentInstance)
+                return;
+            // Current attributes win over the disconnect snapshot; both are coerced
+            // through the prop definitions so reconnecting does not resurrect raw
+            // attribute strings.
+            const props = { ...(this.savedProps ?? {}) };
+            if (typeof this.getAttribute === 'function') {
+                const attributeNames = new Set([
+                    ...Object.keys(this.componentDef.props ?? {}),
+                    ...Object.keys(this.componentDef.props ?? {}).map(kebabCase),
+                ]);
+                attributeNames.forEach((attribute) => {
+                    const propName = propNameForAttribute(this.componentDef, attribute);
+                    if (!propName)
+                        return;
+                    const value = this.getAttribute(attribute);
+                    if (value !== null) {
+                        props[propName] = coerceAttributeValue(this.componentDef, propName, value);
+                    }
+                });
+            }
+            this.componentInstance = create(this.componentName, props);
+            if (!this.componentInstance)
+                return;
+            if (this.savedState) {
+                Object.assign(this.componentInstance.state, this.savedState);
+                this.componentInstance.update?.();
+            }
+            // Clear any leftovers from a previous incarnation before mounting so a
+            // reconnect never duplicates content in the shadow root.
+            while (this.shadow.firstChild) {
+                this.shadow.removeChild(this.shadow.firstChild);
+            }
+            mount(this.componentInstance, this.shadow);
+        }
         connectedCallback() {
-            // Component is already mounted in constructor
+            // Moving an element in the DOM fires disconnected + connected. The
+            // instance was destroyed on disconnect, so recreate and remount it
+            // instead of leaving the element blank. On first connect the
+            // constructor already mounted it and this is a no-op.
+            this.createAndMount();
         }
         disconnectedCallback() {
             if (this.componentInstance) {
+                this.savedProps = { ...this.componentInstance.props };
+                this.savedState = { ...this.componentInstance.state };
                 destroy(this.componentInstance);
+                this.componentInstance = null;
             }
         }
         attributeChangedCallback(name, _oldValue, newValue) {
-            if (this.componentInstance && this.componentInstance.props) {
-                // Update component props when attributes change
-                this.componentInstance.props[name] = newValue;
-                // Trigger update if component has update method
-                if (this.componentInstance.update) {
-                    this.componentInstance.update();
+            const propName = propNameForAttribute(this.componentDef, name);
+            if (!this.componentInstance) {
+                // Changed while disconnected: keep the snapshot in sync; the value is
+                // also re-read from the element on reconnect.
+                this.savedProps = this.savedProps ?? {};
+                if (propName) {
+                    this.savedProps[propName] = coerceAttributeValue(this.componentDef, propName, newValue);
                 }
+                else {
+                    this.savedProps[name] = newValue;
+                }
+                return;
             }
+            if (!this.componentInstance.props)
+                return;
+            if (propName) {
+                this.componentInstance.props[propName] =
+                    coerceAttributeValue(this.componentDef, propName, newValue);
+            }
+            else {
+                // Undeclared observed attribute: preserve the raw string / null.
+                this.componentInstance.props[name] = newValue;
+            }
+            this.componentInstance.update?.();
         }
         // Get observed attributes from component props
         static get observedAttributes() {
@@ -9963,25 +11036,41 @@ return { count, ttl }
         }
     }
     function registerWebComponent(name, componentDef, options = {}) {
+        assertNoExtends(options);
+        if (!name.includes('-')) {
+            throw new Error(`OneKit: registerWebComponent name "${name}" is not a valid custom element name; ` +
+                `it must contain a hyphen (e.g. "my-component").`);
+        }
+        if (typeof customElements === 'undefined') {
+            // SSR / non-DOM environment: registration is a no-op, as before.
+            return;
+        }
+        if (customElements.get(name)) {
+            // Custom elements can never be redefined. Warn loudly instead of
+            // silently keeping the first definition (the old behavior made a
+            // second registration look like it worked while v1 kept rendering).
+            console.warn(`OneKit: custom element "${name}" is already registered; ` +
+                `keeping the existing definition and ignoring this registration.`);
+            return;
+        }
         // Create custom element class
         class CustomWebComponent extends OneKitWebComponent {
             constructor() {
                 super(componentDef, options);
             }
             static get observedAttributes() {
-                // Observe attributes based on component props
-                if (componentDef.props) {
-                    return Object.keys(componentDef.props);
-                }
-                return options.observedAttributes || [];
+                // Union of declared prop names (plus their kebab-case attribute
+                // forms) and any explicitly observed attributes. Previously props
+                // shadowed options.observedAttributes entirely.
+                const propNames = Object.keys(componentDef.props ?? {});
+                return Array.from(new Set([
+                    ...propNames,
+                    ...propNames.map(kebabCase),
+                    ...(options.observedAttributes ?? []),
+                ]));
             }
         }
-        // Register custom element
-        if (typeof customElements !== 'undefined' && !customElements.get(name)) {
-            customElements.define(name, CustomWebComponent, {
-                extends: options.extends
-            });
-        }
+        customElements.define(name, CustomWebComponent);
     }
 
     // OKJS - OneKit JavaScript Template Syntax Module

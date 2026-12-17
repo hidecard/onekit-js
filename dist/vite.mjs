@@ -2638,7 +2638,12 @@ function cloneSSRContext(context = {}) {
     };
 }
 function createRenderState(context = {}) {
-    return { context: cloneSSRContext(context), headInjected: false, bodyInjected: false };
+    return {
+        context: cloneSSRContext(context),
+        headInjected: false,
+        bodyInjected: false,
+        boundaryIds: new Set(),
+    };
 }
 function contextHeadHtml(state) {
     if (state.headInjected)
@@ -2855,36 +2860,49 @@ function attributeNameFor(key) {
     return key.toLowerCase();
 }
 function renderAttributes(props) {
-    const attrs = [];
+    // Dedupe by resolved attribute name, last prop wins, mirroring client
+    // rendering where a later setAttribute/removeAttribute overrides an
+    // earlier alias: { class: 'a', className: 'b' } emits one class="b", and
+    // a trailing null/false/unsafe/object value removes the attribute instead
+    // of leaving the earlier alias behind. Updating an existing Map entry
+    // keeps its original position, like setAttribute on a parsed element.
+    const attrs = new Map();
     for (const [key, value] of Object.entries(props ?? {})) {
         if (key === 'key' || key === 'children' || key === 'ref')
-            continue;
-        if (value === null || value === undefined || value === false)
             continue;
         if (/^on/i.test(key))
             continue;
         const attrName = attributeNameFor(key);
         if (!SAFE_ATTR_NAME.test(attrName))
             continue;
-        if (key === 'style') {
+        if (value === null || value === undefined || value === false) {
+            attrs.delete(attrName);
+        }
+        else if (key === 'style') {
             const declarations = styleDeclarations(value);
             if (declarations.length > 0) {
-                attrs.push(`style="${escapeHtml(declarations.map(([name, item]) => `${name}:${item}`).join(';'))}"`);
+                attrs.set(attrName, `style="${escapeHtml(declarations.map(([name, item]) => `${name}:${item}`).join(';'))}"`);
+            }
+            else {
+                attrs.delete(attrName);
             }
         }
         else if (urlAttributes.has(attrName) && !isSafeURL(String(value))) {
-            continue;
+            attrs.delete(attrName);
         }
         else if (value === true) {
             // Boolean attributes serialize bare; other true props need "true" so
             // the parsed DOM matches client rendering and hydration expectations.
-            attrs.push(booleanAttributes.has(attrName) ? attrName : `${attrName}="true"`);
+            attrs.set(attrName, booleanAttributes.has(attrName) ? attrName : `${attrName}="true"`);
         }
         else if (typeof value !== 'function' && typeof value !== 'object') {
-            attrs.push(`${attrName}="${escapeHtml(String(value))}"`);
+            attrs.set(attrName, `${attrName}="${escapeHtml(String(value))}"`);
+        }
+        else {
+            attrs.delete(attrName);
         }
     }
-    return attrs.length > 0 ? ' ' + attrs.join(' ') : '';
+    return attrs.size > 0 ? ' ' + Array.from(attrs.values()).join(' ') : '';
 }
 function isSelfClosingTag(tag) {
     const selfClosingTags = new Set([
