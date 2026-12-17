@@ -262,8 +262,11 @@ export class Router<AppContext = unknown> {
   private hydratedRouteData?: RouteDataSnapshot;
   private startPromise?: Promise<MatchedRoute | null>;
   private lazyPromises = new WeakMap<Route, Promise<void>>();
+  /** Memory-mode history stack: committed fullPaths plus the current index. */
+  private memoryStack: string[] = [];
+  private memoryIndex = -1;
   private readonly options: RouterOptions<AppContext>;
-  private readonly popstateHandler = () => { void this.resolve(this.readBrowserPath(), false); };
+  private readonly browserNavigationHandler = () => { void this.resolve(this.readBrowserPath(), false); };
 
   constructor(routes: readonly Route[] = [], options: RouterOptions<AppContext> = {}) {
     this.routes = [...routes];
@@ -335,14 +338,23 @@ export class Router<AppContext = unknown> {
   start(): Promise<MatchedRoute | null> {
     if (this.started) return this.startPromise ?? Promise.resolve(this.currentMatch);
     this.started = true;
-    if (typeof window !== 'undefined' && this.options.mode !== 'memory') window.addEventListener('popstate', this.popstateHandler);
+    if (typeof window !== 'undefined' && this.options.mode !== 'memory') {
+      // Hash mode: anchor clicks and manual hash edits fire `hashchange`
+      // without `popstate`, while back/forward across hash entries fires
+      // both. Listening to `hashchange` alone covers every case exactly
+      // once; history mode keeps using `popstate`.
+      window.addEventListener(this.options.mode === 'hash' ? 'hashchange' : 'popstate', this.browserNavigationHandler);
+    }
     this.startPromise = this.resolve(this.options.initialPath ?? this.readBrowserPath(), false)
       .finally(() => { this.startPromise = undefined; });
     return this.startPromise;
   }
 
   stop(): void {
-    if (typeof window !== 'undefined') window.removeEventListener('popstate', this.popstateHandler);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('popstate', this.browserNavigationHandler);
+      window.removeEventListener('hashchange', this.browserNavigationHandler);
+    }
     this.navigationToken += 1;
     this.activeNavigation?.abort();
     this.activeNavigation = undefined;
@@ -364,10 +376,10 @@ export class Router<AppContext = unknown> {
     const records = this.recordsFor(matched, route, to);
     const context: RouteContext = { to, from: this.current, matched: records, context: this.options.context as AppContext };
     const globalGuard = await this.runGuard(this.options.beforeEach, context);
-    if (globalGuard === false || typeof globalGuard === 'string') return null;
+    if (globalGuard === false || redirectTarget(globalGuard)) return null;
     for (const record of records) {
       const guardResult = await this.runGuard(record.route.beforeEnter, { ...context, to: record.location });
-      if (guardResult === false || typeof guardResult === 'string') return null;
+      if (guardResult === false || redirectTarget(guardResult)) return null;
     }
     for (const record of records) await this.ensureLazyComponent(record.route);
     const result: MatchedRoute = matched ?? { route, location: to };
@@ -376,7 +388,10 @@ export class Router<AppContext = unknown> {
     const data: unknown[] = [];
     for (const record of records) {
       if (!record.route.loader) { data.push(undefined); continue; }
-      const loaded = await this.loadRoute(record, context, 'route-prefetch');
+      // Prefetch warms data only: it must not flip the committed route's
+      // loading boundary to pending, overwrite its ready value, or trip
+      // its error boundary. Loader failures reject to the caller instead.
+      const loaded = await this.loadRoute(record, context, 'route-prefetch', false);
       data.push(loaded);
     }
     result.dataByRoute = data;
@@ -384,10 +399,60 @@ export class Router<AppContext = unknown> {
     return result;
   }
 
-  back(): void { if (typeof window !== 'undefined' && this.options.mode !== 'memory') window.history.back(); }
-  forward(): void { if (typeof window !== 'undefined' && this.options.mode !== 'memory') window.history.forward(); }
+  back(): void {
+    if (this.options.mode === 'memory') { this.traverseMemory(-1); return; }
+    if (typeof window !== 'undefined') window.history.back();
+  }
 
-  async resolve(input: string, push = false, redirectDepth = 0): Promise<MatchedRoute | null> {
+  forward(): void {
+    if (this.options.mode === 'memory') { this.traverseMemory(1); return; }
+    if (typeof window !== 'undefined') window.history.forward();
+  }
+
+  private traverseMemory(delta: number): void {
+    const targetIndex = this.memoryIndex + delta;
+    if (targetIndex < 0 || targetIndex >= this.memoryStack.length) return;
+    // The index only moves when the traversal commits (see commitMemory),
+    // so a guard-cancelled or failed back()/forward() can be retried.
+    void this.resolveInternal(this.memoryStack[targetIndex], false, 0, targetIndex);
+  }
+
+  /**
+   * Record a committed navigation in the memory stack. A push truncates
+   * forward entries (like pushState); a non-push commit seeds or replaces
+   * the current entry; a traversal moves the index to its target.
+   */
+  private commitMemory(location: RouteLocation, push: boolean, memoryTargetIndex?: number): void {
+    if (this.options.mode !== 'memory') return;
+    if (memoryTargetIndex !== undefined) {
+      this.memoryIndex = memoryTargetIndex;
+      this.memoryStack[memoryTargetIndex] = location.fullPath;
+      return;
+    }
+    if (push) {
+      this.memoryStack.length = this.memoryIndex + 1;
+      this.memoryStack.push(location.fullPath);
+      this.memoryIndex += 1;
+      return;
+    }
+    if (this.memoryIndex < 0) {
+      this.memoryStack = [location.fullPath];
+      this.memoryIndex = 0;
+    } else {
+      this.memoryStack[this.memoryIndex] = location.fullPath;
+    }
+  }
+
+  resolve(input: string, push = false, redirectDepth = 0): Promise<MatchedRoute | null> {
+    return this.resolveInternal(input, push, redirectDepth);
+  }
+
+  private async resolveInternal(
+    input: string,
+    push = false,
+    redirectDepth = 0,
+    memoryTargetIndex?: number,
+  ): Promise<MatchedRoute | null> {
     const navigationToken = ++this.navigationToken;
     this.activeNavigation?.abort();
     const controller = new AbortController();
@@ -406,9 +471,12 @@ export class Router<AppContext = unknown> {
     const globalRedirect = redirectTarget(guardResult);
     if (globalRedirect && globalRedirect !== to.fullPath) return this.followRedirect(globalRedirect, redirectDepth);
     if (!route) {
+      if (push) this.commit(to);
+      this.commitMemory(to, push, memoryTargetIndex);
       this.current = to;
       this.currentMatch = null;
       this.notify(to, from, null);
+      this.runAfterEach(to, from, null, []);
       return null;
     }
     const records = this.recordsFor(matched, route, to);
@@ -433,12 +501,28 @@ export class Router<AppContext = unknown> {
       if (hydratedData) {
         data.push(...hydratedData);
       } else {
-        for (const record of records) {
-          if (!record.route.loader) { data.push(undefined); continue; }
-          const loaded = await this.loadRoute(record, context, 'route-loader');
-          data.push(loaded);
-          if (!isCurrentNavigation()) return null;
+        // One loading-boundary run for the whole parent-to-leaf sequence:
+        // wrapping each loader separately dropped `pending` (and exposed
+        // the parent result as ready) between nested loaders. The run
+        // resolves to the last loaded value, as the per-loader runs did.
+        let stale = false;
+        const runLoaders = async (): Promise<unknown> => {
+          let lastLoaded: unknown;
+          for (const record of records) {
+            if (!record.route.loader) { data.push(undefined); continue; }
+            const loaded = await this.loadRoute(record, context, 'route-loader');
+            data.push(loaded);
+            lastLoaded = loaded;
+            if (!isCurrentNavigation()) { stale = true; break; }
+          }
+          return lastLoaded;
+        };
+        if (this.options.loadingBoundary && records.some(record => record.route.loader)) {
+          await this.options.loadingBoundary.run(runLoaders);
+        } else {
+          await runLoaders();
         }
+        if (stale || !isCurrentNavigation()) return null;
       }
     } catch (error) {
       if (controller.signal.aborted && !isCurrentNavigation()) return null;
@@ -449,15 +533,35 @@ export class Router<AppContext = unknown> {
     result.data = data[data.length - 1];
     if (!isCurrentNavigation()) return null;
     if (push) this.commit(to);
+    this.commitMemory(to, push, memoryTargetIndex);
     this.current = to;
     this.currentMatch = result;
-    this.updateHead(records);
-    if (route.handler) await route.handler({ ...context, to });
+    // Post-commit steps are isolated like listeners already were: the
+    // navigation has committed (history + current state), so a throwing
+    // head/handler/scroll/afterEach callback must not reject the caller,
+    // skip subscriber notification, or leave the view on the old route.
+    // Failures are reported, and the remaining steps still run.
+    try {
+      this.updateHead(records);
+    } catch (error) {
+      console.error('OneKit router head update failed after navigation committed:', error);
+    }
+    if (route.handler) {
+      try {
+        await route.handler({ ...context, to });
+      } catch (error) {
+        console.error('OneKit router handler failed after navigation committed:', error);
+      }
+    }
     if (!isCurrentNavigation()) return null;
-    await this.options.scrollBehavior?.(to, from);
+    try {
+      await this.options.scrollBehavior?.(to, from);
+    } catch (error) {
+      console.error('OneKit router scrollBehavior failed after navigation committed:', error);
+    }
     if (!isCurrentNavigation()) return null;
     this.notify(to, from, result);
-    this.options.afterEach?.({ to: context.to, from: context.from, context: context.context, matched: result, routeMatches: records });
+    this.runAfterEach(context.to, context.from, result, records);
     emitDevToolsEvent({ type: 'router:navigation', phase: 'success', to: to.fullPath, from: from?.fullPath ?? null, route: route.path });
     return result;
   }
@@ -519,19 +623,43 @@ export class Router<AppContext = unknown> {
     return snapshot.routes.map(entry => entry.data);
   }
 
-  private async loadRoute(record: RouteMatch, context: RouteContext, boundaryContext: string): Promise<unknown> {
+  private runAfterEach(
+    to: RouteLocation,
+    from: RouteLocation | null,
+    matched: MatchedRoute | null,
+    routeMatches: readonly RouteMatch[],
+  ): void {
+    try {
+      this.options.afterEach?.({
+        to,
+        from,
+        context: this.options.context as AppContext,
+        matched,
+        routeMatches,
+      });
+    } catch (error) {
+      console.error('OneKit router afterEach failed after navigation committed:', error);
+    }
+  }
+
+  private async loadRoute(
+    record: RouteMatch,
+    context: RouteContext,
+    boundaryContext: string,
+    useErrorBoundary = true,
+  ): Promise<unknown> {
     const load = async (): Promise<unknown> => {
       const runLoader = () => record.route.loader!({ ...context, to: record.location });
       return this.options.queryClient && record.route.queryKey !== undefined
         ? await this.options.queryClient.fetch(this.resolveQueryKey(record.route.queryKey, { ...context, to: record.location }), runLoader, record.route.queryOptions)
         : await runLoader();
     };
-    const guarded = this.options.errorBoundary
-      ? this.options.errorBoundary.renderAsync(load, boundaryContext)
-      : load();
-    return this.options.loadingBoundary
-      ? await this.options.loadingBoundary.run(async () => await guarded)
-      : await guarded;
+    // The loading boundary is driven once per navigation by the caller;
+    // the error boundary stays per-record so one loader's fallback does
+    // not discard its siblings' data. Prefetch opts out of both.
+    return useErrorBoundary && this.options.errorBoundary
+      ? await this.options.errorBoundary.renderAsync(load, boundaryContext)
+      : await load();
   }
 
   private resolveQueryKey(key: RouteQueryKey, context: RouteContext): QueryKey {

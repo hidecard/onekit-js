@@ -99,9 +99,9 @@ function stableStringify(value: unknown): string {
   return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`;
 }
 
-function sanitize(value: unknown, path: string, options: RouteDataTransportOptions, seen: Set<object>, depth: number): RouteDataTransportValue | undefined {
-  if (options.exclude?.(path, value)) return undefined;
-  if (options.redact) {
+function sanitize(value: unknown, path: string, options: RouteDataTransportOptions, seen: Set<object>, depth: number, skipHooks = false): RouteDataTransportValue | undefined {
+  if (!skipHooks && options.exclude?.(path, value)) return undefined;
+  if (!skipHooks && options.redact) {
     const replacement = options.redact(path, value);
     if (replacement === undefined) return undefined;
     value = replacement;
@@ -119,6 +119,28 @@ function sanitize(value: unknown, path: string, options: RouteDataTransportOptio
     return value;
   }
   if (typeof value !== 'object') throw new RouteDataTransportError('unsupported-value', `Value at ${path} is not JSON-safe`);
+  if (value instanceof Error) {
+    // Dehydrated error queries (including hand-built or legacy snapshots
+    // carrying a raw Error) must not break payload creation. Convert to the
+    // same marked plain shape QueryClient.dehydrate emits, so hydrate can
+    // restore an Error on the client; stack traces never cross the wire.
+    if (seen.has(value)) throw new RouteDataTransportError('unsupported-value', `Cyclic value at ${path} is not JSON-safe`);
+    const plain: Record<string, unknown> = {
+      __onekitError: true,
+      name: value.name,
+      message: value.message,
+    };
+    for (const [key, item] of Object.entries(value)) {
+      if (key !== 'name' && key !== 'message' && key !== 'stack') plain[key] = item;
+    }
+    if (plain.cause === undefined && value.cause !== undefined) plain.cause = value.cause;
+    seen.add(value);
+    try {
+      return sanitize(plain, path, options, seen, depth, true);
+    } finally {
+      seen.delete(value);
+    }
+  }
   if (depth >= (options.maxDepth ?? DEFAULT_MAX_DEPTH)) throw new RouteDataTransportError('too-deep', `Value at ${path} exceeds the nesting limit`);
   if (seen.has(value)) throw new RouteDataTransportError('unsupported-value', `Cyclic value at ${path} is not JSON-safe`);
   seen.add(value);
@@ -146,7 +168,8 @@ function validateSnapshot(value: unknown): value is RouteDataSnapshot {
 function validateQueryState(value: unknown): value is DehydratedQueryState {
   if (!isRecord(value) || !Array.isArray(value.queries)) return false;
   return value.queries.every(query => isRecord(query) && typeof query.key === 'string' && isRecord(query.state)
-    && typeof query.state.status === 'string' && typeof query.state.updatedAt === 'number');
+    && (query.state.status === 'success' || query.state.status === 'error')
+    && typeof query.state.updatedAt === 'number' && Number.isFinite(query.state.updatedAt));
 }
 
 function unsignedBody(payload: RouteDataPayload): Omit<RouteDataPayload, 'signature'> {

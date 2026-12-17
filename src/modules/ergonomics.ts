@@ -67,8 +67,28 @@ export function createApp(definition: ComponentDefinition): AppInstance {
     component: namedDefinition,
     mount(target, props = {}) {
       register(name, namedDefinition);
-      instance = create(name, props);
-      return instance ? mountComponent(instance, target) : null;
+      const next = create(name, props);
+      if (!next) return null;
+      let mounted: ComponentInstance | null;
+      try {
+        mounted = mountComponent(next, target);
+      } catch (error) {
+        destroy(next);
+        throw error;
+      }
+      if (!mounted) {
+        // A failed mount must not leak the new instance or replace the
+        // live one; the previous instance stays mounted.
+        destroy(next);
+        return null;
+      }
+      // Double-mount replaces: destroy the previous instance instead of
+      // overwriting the only reference to it and leaking its DOM,
+      // listeners and effects.
+      const previous = instance;
+      instance = mounted;
+      if (previous && previous !== mounted) destroy(previous);
+      return mounted;
     },
     unmount() {
       if (instance) {
