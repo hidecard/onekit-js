@@ -1,9 +1,18 @@
-import { defineStore, effect } from '../../dist/onekit.esm.js';
+import { defineStore, effect, type Store } from 'onekit-js';
 import './style.css';
 
 type Todo = { id: number; title: string; done: boolean };
 
+// defineStore returns the generic Store type, whose actions are unknown;
+// name this store's actions explicitly so calls below are type-checked.
+type TodoStore = Store & {
+  add(title: string): void;
+  toggle(id: string): void;
+  remove(id: string): void;
+};
+
 const todos = defineStore('todo-example', () => ({
+  id: 'todo-example',
   state: () => ({
     items: [] as Todo[]
   }),
@@ -21,7 +30,7 @@ const todos = defineStore('todo-example', () => ({
       this.$state.items = (this.$state.items as Todo[]).filter(todo => todo.id !== Number(id));
     }
   }
-}));
+})) as TodoStore;
 
 const list = document.querySelector<HTMLUListElement>('#todo-list')!;
 const summary = document.querySelector<HTMLParagraphElement>('#summary')!;
