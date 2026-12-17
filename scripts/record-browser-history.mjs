@@ -16,6 +16,7 @@ const maxRegressionRatio = Number(args.get('max-regression-ratio') ?? configured
 const maxRecords = Number(configuredBudgets.history?.maxRecords ?? 1000);
 const historyPath = join(historyDir, 'browser-history.json');
 const comparisonPath = join(historyDir, 'browser-history-comparison.json');
+const percentilesPath = join(historyDir, 'browser-history-percentiles.json');
 
 async function filesUnder(directory) {
   try {
@@ -52,13 +53,47 @@ try {
   if (error.code !== 'ENOENT') throw error;
 }
 
+const ref = process.env.GITHUB_REF_NAME ?? 'local';
+// A record belongs to a release only on a version tag (or explicit override);
+// branch/PR records still feed the overall percentiles but never pollute
+// release-to-release comparisons.
+const release = process.env.ONEKIT_RELEASE ?? (/^v\d+\.\d+\.\d+/.test(ref) ? ref : null);
 const run = {
   commit: process.env.GITHUB_SHA ?? 'local',
   runId: process.env.GITHUB_RUN_ID ?? 'local',
-  ref: process.env.GITHUB_REF_NAME ?? 'local',
+  ref,
+  release,
   browser,
   recordedAt: new Date().toISOString(),
 };
+
+function percentile(sortedValues, ratio) {
+  if (sortedValues.length === 0) return null;
+  const index = Math.min(sortedValues.length - 1, Math.max(0, Math.ceil(ratio * sortedValues.length) - 1));
+  return sortedValues[index];
+}
+
+function summarize(records) {
+  const values = records.map((record) => record.value).filter((value) => typeof value === 'number').sort((a, b) => a - b);
+  if (values.length === 0) return null;
+  return {
+    count: values.length,
+    min: values[0],
+    p50: percentile(values, 0.5),
+    p95: percentile(values, 0.95),
+    max: values[values.length - 1],
+  };
+}
+
+function groupBy(records, keyOf) {
+  const groups = new Map();
+  for (const record of records) {
+    const key = keyOf(record);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(record);
+  }
+  return groups;
+}
 const records = [];
 for (const file of files) {
   const result = JSON.parse(await readFile(file, 'utf8'));
@@ -86,9 +121,52 @@ const comparisons = records.map((record) => {
 });
 
 await mkdir(historyDir, { recursive: true });
-const nextRecords = [...history.records, ...records].slice(-maxRecords);
+// Re-recording the same CI run replaces its records instead of duplicating them.
+const priorRecords = run.runId === 'local'
+  ? history.records
+  : history.records.filter((item) => !(item.runId === run.runId && item.browser === browser));
+const nextRecords = [...priorRecords, ...records].slice(-maxRecords);
+
+// Overall percentiles per browser/workload/metric across all stored history,
+// plus per-release percentiles and latest-vs-previous release comparisons.
+const overall = [];
+for (const group of groupBy(nextRecords, (r) => `${r.browser}\u0000${r.workload}\u0000${r.name}`).values()) {
+  const { browser: groupBrowser, workload, name, unit } = group[0];
+  overall.push({ browser: groupBrowser, workload, metric: name, unit, ...summarize(group) });
+}
+const releaseRecords = nextRecords.filter((record) => record.release);
+const releases = [];
+for (const group of groupBy(releaseRecords, (r) => `${r.browser}\u0000${r.workload}\u0000${r.name}\u0000${r.release}`).values()) {
+  const { browser: groupBrowser, workload, name, unit, release: groupRelease } = group[0];
+  const lastRecordedAt = group.map((record) => record.recordedAt ?? '').sort().at(-1);
+  releases.push({ browser: groupBrowser, workload, metric: name, unit, release: groupRelease, lastRecordedAt, ...summarize(group) });
+}
+const releaseComparisons = [];
+for (const group of groupBy(releases, (r) => `${r.browser}\u0000${r.workload}\u0000${r.metric}`).values()) {
+  const ordered = [...group].sort((a, b) => String(a.lastRecordedAt).localeCompare(String(b.lastRecordedAt)));
+  if (ordered.length < 2) continue;
+  const previous = ordered[ordered.length - 2];
+  const current = ordered[ordered.length - 1];
+  const p50ChangeRatio = previous.p50 > 0 ? (current.p50 - previous.p50) / previous.p50 : null;
+  const p95ChangeRatio = previous.p95 > 0 ? (current.p95 - previous.p95) / previous.p95 : null;
+  releaseComparisons.push({
+    browser: current.browser,
+    workload: current.workload,
+    metric: current.metric,
+    unit: current.unit,
+    previousRelease: previous.release,
+    currentRelease: current.release,
+    previous: { count: previous.count, p50: previous.p50, p95: previous.p95 },
+    current: { count: current.count, p50: current.p50, p95: current.p95 },
+    p50ChangeRatio,
+    p95ChangeRatio,
+    maxRegressionRatio,
+    regressed: p95ChangeRatio !== null && p95ChangeRatio > maxRegressionRatio,
+  });
+}
 await writeFile(historyPath, `${JSON.stringify({ schemaVersion: 1, records: nextRecords }, null, 2)}\n`);
-await writeFile(comparisonPath, `${JSON.stringify({ ...run, maxRegressionRatio, comparisons }, null, 2)}\n`);
+await writeFile(comparisonPath, `${JSON.stringify({ ...run, maxRegressionRatio, comparisons, releaseComparisons }, null, 2)}\n`);
+await writeFile(percentilesPath, `${JSON.stringify({ generatedAt: run.recordedAt, maxRegressionRatio, overall, releases, releaseComparisons }, null, 2)}\n`);
 
 for (const comparison of comparisons) {
   if (!comparison.regressed) continue;
@@ -96,4 +174,10 @@ for (const comparison of comparisons) {
   console.warn(`[browser-performance-history-warning] ${message}`);
   process.stdout.write(`::warning title=OneKit browser trend regression::${message}\n`);
 }
-console.log(`[browser-performance-history] ${JSON.stringify({ ...run, records: records.length, comparisons })}`);
+for (const comparison of releaseComparisons) {
+  if (!comparison.regressed) continue;
+  const message = `${comparison.browser}/${comparison.workload}/${comparison.metric} p95 increased ${(comparison.p95ChangeRatio * 100).toFixed(1)}% ${comparison.previousRelease} -> ${comparison.currentRelease} (${comparison.previous.p95} -> ${comparison.current.p95})`;
+  console.warn(`[browser-performance-release-warning] ${message}`);
+  process.stdout.write(`::warning title=OneKit browser release trend regression::${message}\n`);
+}
+console.log(`[browser-performance-history] ${JSON.stringify({ ...run, records: records.length, comparisons, releaseComparisons })}`);
