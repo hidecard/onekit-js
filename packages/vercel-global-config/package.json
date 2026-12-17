@@ -13,8 +13,14 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
-  "engines": { "node": ">=18" },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "type-check": "tsc -p tsconfig.json --noEmit"
@@ -24,12 +30,17 @@
     "@vercel/global-config": ">=1.0.0"
   },
   "peerDependenciesMeta": {
-    "@vercel/global-config": { "optional": true }
+    "@vercel/global-config": {
+      "optional": true
+    }
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/hidecard/onekit-js.git",
+    "url": "git+https://github.com/hidecard/onekit-js.git",
     "directory": "packages/vercel-global-config"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
