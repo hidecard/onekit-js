@@ -12,6 +12,9 @@ The V3 branch continues production hardening after `3.1.19` without changing the
 - Remove the empty, unexported `src/modules/theme.ts` placeholder.
 - Export the documented security helpers (`sanitizeHTML`, `sanitizeURL`, `generateCSPHeader`, `validateJSON`, and friends) from the package root and `onekit-js/core`; they were documented as public imports but were not reachable from any entrypoint.
 - Add generated `docs/API_REFERENCE.md` (`npm run docs:api`) with export tables for every public entrypoint, and `npm run verify:docs` to validate documentation code-sample imports and relative links against the built API (also wired into `prepublishOnly`).
+- Store all four-browser timing history with overall and per-release p50/p95 percentiles (`browser-history-percentiles.json`), release-to-release p95 regression warnings, and a per-browser history cache shared across refs; branch/PR records are excluded from release comparisons.
+- Break the `component.ts` <-> `vdom.ts` circular import with a small component-host registry (`src/modules/component-host.ts`); the renderer no longer imports the component module at runtime, removing the build circular-dependency warning without changing behavior.
+- Draft the route data lifecycle RFC (`docs/RFC_ROUTE_DATA_LIFECYCLE.md`) for owner approval before any new Stable route-data API.
 - Correct the V3 usage guide streaming-boundary example to the real `createStreamingBoundary(content, fallback, { id })` / `resumeStreamingBoundaryChunk(root, chunk)` contract, add an error-handling section, and refresh stale branch/version references (main is canonical; creator stable is `1.0.9`; docs example page now reads `VERSION` instead of a hardcoded release).
 
 - Add normalized runtime error reports through `createErrorReport(error, context)` and an opt-in `setErrorReporter()` hook for application-owned telemetry.

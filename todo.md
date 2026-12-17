@@ -98,14 +98,17 @@
 - [x] Add `.github/workflows/browser-heap-snapshot.yml` for V3 push/PR/manual runs with Chromium installation, heap test execution, and 14-day diagnostic artifacts.
 - [x] Add the reproducible `npm run test:browser:heap` command for local and CI lifecycle-memory checks.
 - [x] Store Chromium lifecycle heap-growth history in a cache-backed CI record, compare with the previous V3 run, and warn on regressions above the versioned 25% trend threshold.
-- [ ] Store all four-browser timing history and compare release-to-release percentiles on stable CI runners.
+- [x] Store all four-browser timing history and compare release-to-release percentiles on stable CI runners.
+  - [x] `scripts/record-browser-history.mjs` now writes overall + per-release p50/p95 percentiles (`browser-history-percentiles.json`), compares latest vs previous release, and warns on p95 regression beyond 25%; history cache is shared per browser across refs (branch/PR records excluded from release comparisons); same-run re-recording replaces instead of duplicating. Covered by `tests/browser-history.test.ts`. Percentiles populate as release-tag CI runs accumulate history.
 - [ ] Extend browser memory measurement to non-Chromium engines when a portable heap-inspection API is available.
+  - [x] Blocker documented 2026-12-17 in `docs/PERFORMANCE_BENCHMARKS.md`: no portable heap API exists (CDP HeapProfiler and `performance.memory` are Chromium-only); item stays open until one ships. Residual-DOM assertions already run in all four browsers.
 
 ## V3.2.0 roadmap planning
 
 - [x] Create `docs/V3.2.0_ROADMAP.md` with scope pillars, M0-M5 milestones, non-goals, compatibility gates, and open decisions.
 - [x] Link the V3.2.0 roadmap from README without presenting planned APIs as stable V3.1.19 behavior.
 - [ ] Approve the route data lifecycle RFC before implementing new Stable APIs.
+  - [x] Decision-ready RFC drafted 2026-12-17: `docs/RFC_ROUTE_DATA_LIFECYCLE.md` (options A application-owned cache / B framework-owned / C status quo, recommended contract, 6 owner decisions). Awaiting Smith's approval; dependent Stable-API items stay blocked.
 - [ ] Implement route-level data loading, typed navigation, failure boundaries, and SSR payload reuse in milestone order.
 
 ## API contract and production adoption
