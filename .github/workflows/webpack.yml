@@ -87,13 +87,16 @@ jobs:
       - name: Install Playwright browser and OS dependencies
         run: npx playwright install --with-deps ${{ matrix.browser == 'edge' && 'msedge' || matrix.browser }}
 
+      # History cache is shared across refs (per browser) so release-tag runs can
+      # compare percentiles with previous releases; the record script excludes
+      # branch/PR records from release comparisons.
       - name: Restore browser performance history
         uses: actions/cache/restore@v4
         with:
           path: benchmark-results/browser-history
-          key: onekit-browser-history-${{ github.ref_name }}-${{ matrix.browser }}-${{ github.run_id }}
+          key: onekit-browser-history-${{ matrix.browser }}-${{ github.run_id }}
           restore-keys: |
-            onekit-browser-history-${{ github.ref_name }}-${{ matrix.browser }}-
+            onekit-browser-history-${{ matrix.browser }}-
       - name: Run real-browser smoke tests and enforce performance budgets
         run: npm run test:browser -- --project=${{ matrix.browser }}
       - name: Record browser performance history
@@ -106,7 +109,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: benchmark-results/browser-history
-          key: onekit-browser-history-${{ github.ref_name }}-${{ matrix.browser }}-${{ github.run_id }}
+          key: onekit-browser-history-${{ matrix.browser }}-${{ github.run_id }}
 
       - name: Upload Playwright report
         if: always()

@@ -36,13 +36,16 @@ jobs:
       - name: Install Chromium and OS dependencies
         run: npx playwright install --with-deps chromium
 
+      # History cache is shared across refs (per browser) so release-tag runs can
+      # compare percentiles with previous releases; the record script excludes
+      # branch/PR records from release comparisons.
       - name: Restore browser performance history
         uses: actions/cache/restore@v4
         with:
           path: benchmark-results/browser-history
-          key: onekit-browser-history-${{ github.ref_name }}-${{ github.run_id }}
+          key: onekit-browser-history-chromium-${{ github.run_id }}
           restore-keys: |
-            onekit-browser-history-${{ github.ref_name }}-
+            onekit-browser-history-chromium-
 
       - name: Run lifecycle heap snapshot regression
         run: npm run test:browser:heap
@@ -56,7 +59,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: benchmark-results/browser-history
-          key: onekit-browser-history-${{ github.ref_name }}-${{ github.run_id }}
+          key: onekit-browser-history-chromium-${{ github.run_id }}
 
       - name: Upload lifecycle heap reports and snapshots
         if: always()
