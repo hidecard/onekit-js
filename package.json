@@ -15,135 +15,265 @@
   },
   "exports": {
     ".": {
-      "types": "./dist/types/index.d.ts",
       "browser": "./dist/onekit.esm.js",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/index.d.ts",
+        "default": "./dist/onekit.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/index.d.cts",
+        "default": "./dist/onekit.cjs"
+      }
     },
     "./core": {
-      "types": "./dist/types/core/index.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/core/index.d.ts",
+        "default": "./dist/entries/core.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/core/index.d.cts",
+        "default": "./dist/entries/core.cjs"
+      }
     },
     "./components": {
-      "types": "./dist/types/modules/component.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/component.d.ts",
+        "default": "./dist/entries/components.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/component.d.cts",
+        "default": "./dist/entries/components.cjs"
+      }
     },
     "./reactive": {
-      "types": "./dist/types/modules/reactive.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/reactive.d.ts",
+        "default": "./dist/entries/reactive.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/reactive.d.cts",
+        "default": "./dist/entries/reactive.cjs"
+      }
     },
     "./store": {
-      "types": "./dist/types/modules/store.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/store.d.ts",
+        "default": "./dist/entries/store.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/store.d.cts",
+        "default": "./dist/entries/store.cjs"
+      }
     },
     "./query": {
-      "types": "./dist/types/modules/query.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/query.d.ts",
+        "default": "./dist/entries/query.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/query.d.cts",
+        "default": "./dist/entries/query.cjs"
+      }
     },
     "./forms": {
-      "types": "./dist/types/modules/forms.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/forms.d.ts",
+        "default": "./dist/entries/forms.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/forms.d.cts",
+        "default": "./dist/entries/forms.cjs"
+      }
     },
     "./ssr": {
-      "types": "./dist/types/modules/ssr.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/ssr.d.ts",
+        "default": "./dist/entries/ssr.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/ssr.d.cts",
+        "default": "./dist/entries/ssr.cjs"
+      }
     },
     "./prerender": {
-      "types": "./dist/types/modules/prerender.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/prerender.d.ts",
+        "default": "./dist/entries/prerender.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/prerender.d.cts",
+        "default": "./dist/entries/prerender.cjs"
+      }
     },
     "./isr": {
-      "types": "./dist/types/modules/isr.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/isr.d.ts",
+        "default": "./dist/entries/isr.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/isr.d.cts",
+        "default": "./dist/entries/isr.cjs"
+      }
     },
     "./rsc": {
-      "types": "./dist/types/modules/rsc.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/rsc.d.ts",
+        "default": "./dist/entries/rsc.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/rsc.d.cts",
+        "default": "./dist/entries/rsc.cjs"
+      }
     },
     "./edge": {
-      "types": "./dist/types/modules/edge.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/edge.d.ts",
+        "default": "./dist/entries/edge.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/edge.d.cts",
+        "default": "./dist/entries/edge.cjs"
+      }
     },
     "./head": {
-      "types": "./dist/types/modules/head.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/head.d.ts",
+        "default": "./dist/entries/head.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/head.d.cts",
+        "default": "./dist/entries/head.cjs"
+      }
     },
     "./template": {
-      "types": "./dist/types/modules/template.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/template.d.ts",
+        "default": "./dist/entries/template.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/template.d.cts",
+        "default": "./dist/entries/template.cjs"
+      }
     },
     "./testing": {
-      "types": "./dist/types/testing.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/testing.d.ts",
+        "default": "./dist/entries/testing.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/testing.d.cts",
+        "default": "./dist/entries/testing.cjs"
+      }
     },
     "./okjs": {
-      "types": "./dist/types/okjs.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/okjs.d.ts",
+        "default": "./dist/entries/okjs.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/okjs.d.cts",
+        "default": "./dist/entries/okjs.cjs"
+      }
     },
     "./jsx": {
-      "types": "./dist/types/modules/jsx.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/jsx.d.ts",
+        "default": "./dist/entries/jsx.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/jsx.d.cts",
+        "default": "./dist/entries/jsx.cjs"
+      }
     },
     "./jsx-runtime": {
-      "types": "./dist/types/jsx-runtime.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/jsx-runtime.d.ts",
+        "default": "./dist/entries/jsx-runtime.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/jsx-runtime.d.cts",
+        "default": "./dist/entries/jsx-runtime.cjs"
+      }
     },
     "./router": {
-      "types": "./dist/types/modules/router.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/router.d.ts",
+        "default": "./dist/entries/router.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/router.d.cts",
+        "default": "./dist/entries/router.cjs"
+      }
     },
     "./animation": {
-      "types": "./dist/types/modules/animation.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/animation.d.ts",
+        "default": "./dist/entries/animation.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/animation.d.cts",
+        "default": "./dist/entries/animation.cjs"
+      }
     },
     "./api": {
-      "types": "./dist/types/modules/api.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/api.d.ts",
+        "default": "./dist/entries/api.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/api.d.cts",
+        "default": "./dist/entries/api.cjs"
+      }
     },
     "./a11y": {
-      "types": "./dist/types/modules/a11y.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/a11y.d.ts",
+        "default": "./dist/entries/a11y.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/a11y.d.cts",
+        "default": "./dist/entries/a11y.cjs"
+      }
     },
     "./storage": {
-      "types": "./dist/types/modules/storage.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/storage.d.ts",
+        "default": "./dist/entries/storage.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/storage.d.cts",
+        "default": "./dist/entries/storage.cjs"
+      }
     },
     "./ergonomics": {
-      "types": "./dist/types/modules/ergonomics.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/ergonomics.d.ts",
+        "default": "./dist/entries/ergonomics.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/ergonomics.d.cts",
+        "default": "./dist/entries/ergonomics.cjs"
+      }
     },
     "./web-components": {
-      "types": "./dist/types/modules/web-components.d.ts",
-      "import": "./dist/onekit.esm.js",
-      "require": "./dist/onekit.cjs"
+      "import": {
+        "types": "./dist/types/modules/web-components.d.ts",
+        "default": "./dist/entries/web-components.esm.js"
+      },
+      "require": {
+        "types": "./dist/types/modules/web-components.d.cts",
+        "default": "./dist/entries/web-components.cjs"
+      }
     },
     "./vite": {
-      "types": "./dist/types/vite.d.ts",
-      "import": "./dist/vite.mjs",
-      "require": "./dist/vite.cjs"
+      "import": {
+        "types": "./dist/types/vite.d.ts",
+        "default": "./dist/vite.mjs"
+      },
+      "require": {
+        "types": "./dist/types/vite.d.cts",
+        "default": "./dist/vite.cjs"
+      }
     },
     "./cli/create": "./lib/cli/create.js",
     "./package.json": "./package.json"
