@@ -586,22 +586,25 @@ try {
 `StreamingRenderer.renderToStream()` accepts an optional `onError` callback. It receives the original render failure or `AbortError` once, before the stream is aborted, so a server adapter can map the error to its own request logging and recovery policy. Progressive boundaries can emit a visible fallback shell first and a continuation chunk when the async content settles:
 
 ```ts
-import { createStreamingBoundary, applyStreamingContinuation } from "onekit-js";
+import { createStreamingBoundary, h, resumeStreamingBoundaryChunk } from "onekit-js";
 
-const boundary = createStreamingBoundary("profile-card", {
-  fallback: '<p aria-busy="true">Loading profile…</p>',
-  render: async () => `<article>${await loadProfileHtml()}</article>`,
-});
+// Server: the fallback shell streams first; the resolved content follows
+// as a `<template data-okjs-boundary-content="profile-card">` chunk.
+const boundary = createStreamingBoundary(
+  loadProfile().then((profile) => h("article", {}, profile.name)),
+  h("p", { "aria-busy": "true" }, "Loading profile…"),
+  { id: "profile-card" },
+);
 
-const firstChunk = boundary.fallbackChunk();
-const continuation = await boundary.contentChunk();
-// Send both chunks through the response stream in order.
-// In the browser, applyStreamingContinuation(continuation) replaces the shell.
-void firstChunk;
-void applyStreamingContinuation;
+// Browser: apply each continuation chunk to the matching shell.
+function onChunk(chunk: string) {
+  resumeStreamingBoundaryChunk(document, chunk);
+}
+void boundary;
+void onChunk;
 ```
 
-The continuation helper is import-safe on the server and applies only trusted framework-generated chunks. Applications should preserve chunk order, abort the boundary with the request signal, and keep user-controlled HTML escaped before passing it to the renderer.
+`resumeStreamingBoundaryChunk(root, chunk)` is import-safe on the server and applies only trusted framework-generated chunks, returning `false` when no matching shell exists. Applications should preserve chunk order, abort the boundary with the request signal, and keep user-controlled HTML escaped before passing it to the renderer.
 
 ```ts
 const stream = await new StreamingRenderer(context).renderToStream(App(), {
@@ -880,6 +883,42 @@ When migrating an older project, first replace internal module imports with publ
 
 Keep the package version, `VERSION` constant, README, CHANGELOG, examples, and website banner synchronized before publishing.
 
+## Error handling
+
+OneKit surfaces failures through three layers. Use the smallest one that fits:
+
+1. **Error boundaries** contain render/effect/loader failures so one broken
+   subtree does not take down the page. `createErrorBoundary` tracks the
+   failure state and exposes `reset()` for retry; `createLoadingBoundary`
+   does the same for pending work. Stale async completions after a newer
+   run or reset are ignored.
+2. **Error reports** normalize unknown throwables for logging.
+   `createErrorReport(error, context)` returns a structured report, and
+   `setErrorReporter(reporter)` installs a global sink (it returns an
+   unsubscribe function). Keep reporters free of secrets and user data.
+3. **CLI diagnostics** use stable error codes with actionable hints;
+   scripts should branch on the exit code, not on message text.
+
+```ts
+import { createErrorBoundary, createErrorReport, setErrorReporter } from "onekit-js";
+
+const unsubscribe = setErrorReporter((report) => {
+  console.error(report.context, report.error.message);
+});
+
+const boundary = createErrorBoundary({
+  fallback: (error) => `Something went wrong: ${createErrorReport(error).error.message}`,
+});
+void boundary;
+void unsubscribe;
+```
+
+For SSR, `StreamingRenderer` reports the original render failure or
+`AbortError` through its `onError` callback before aborting the stream, and
+hydration mismatches are reported through `onMismatch` /
+`HydrationMismatchError` (see the SSR section above). Never render raw
+error messages containing user input without escaping them first.
+
 ## 19. Troubleshooting
 
 | Symptom | Likely cause | Fix |
@@ -905,13 +944,13 @@ npm audit --omit=dev
 npm pack --dry-run
 ```
 
-`npm run verify:package` creates an isolated temporary project, installs the packed tarball, and checks the root, ESM, CJS, SSR, and CLI entrypoints. Then inspect the tarball contents and verify that the package version, declaration paths, CLI files, README, documentation, and license are present. Pull requests and pushes to the `V3` branch also run the same checks through GitHub Actions. For the main package, publication is handled by `.github/workflows/publish-onekit.yml`. After validation passes, bump the package version, commit the release metadata, and push a matching tag:
+`npm run verify:package` creates an isolated temporary project, installs the packed tarball, and checks the root, ESM, CJS, SSR, and CLI entrypoints. Then inspect the tarball contents and verify that the package version, declaration paths, CLI files, README, documentation, and license are present. Pull requests and pushes to the `main` branch also run the same checks through GitHub Actions. Documentation samples are validated against the built package API with `npm run verify:docs`, and the generated [API reference](API_REFERENCE.md) is refreshed with `npm run docs:api`. For the main package, publication is handled by `.github/workflows/publish-onekit.yml`. After validation passes, bump the package version, commit the release metadata, and push a matching tag:
 
 ```bash
 npm version 3.2.0 --no-git-tag-version
 git add package.json package-lock.json src/index.ts CHANGELOG.md README.md docs
 git commit -m "chore(release): prepare onekit 3.2.0"
-git push origin V3
+git push origin main
 git tag v3.2.0
 git push origin v3.2.0
 ```
