@@ -4,31 +4,87 @@ import { effectScope, onScopeDispose } from '../core/scope';
 import { sanitizeHTML, sanitizeURL } from '../core/security';
 import { evaluateSafeExpression } from './expression';
 
-export interface DirectiveContext {
-  element: Element;
+/**
+ * Context passed to a directive handler.
+ *
+ * The generics are opt-in: `DirectiveHandler<number, MyContext>` types the
+ * evaluated `value`/`oldValue` and the template `rootContext`. The defaults
+ * stay `any` so existing untyped handlers keep compiling unchanged.
+ */
+export interface DirectiveContext<
+  TValue = any,
+  TContext = any,
+  TElement extends Element = Element,
+> {
+  element: TElement;
   expression: string;
   modifiers: string[];
-  value?: any;
-  oldValue?: any;
-  rootContext?: any;
+  value?: TValue;
+  oldValue?: TValue;
+  rootContext?: TContext;
 }
 
-export interface DirectiveHandler {
-  bind?: (ctx: DirectiveContext) => void;
-  update?: (ctx: DirectiveContext) => void;
-  unbind?: (ctx: DirectiveContext) => void;
+export interface DirectiveHandler<
+  TValue = any,
+  TContext = any,
+  TElement extends Element = Element,
+> {
+  bind?: (ctx: DirectiveContext<TValue, TContext, TElement>) => void;
+  update?: (ctx: DirectiveContext<TValue, TContext, TElement>) => void;
+  unbind?: (ctx: DirectiveContext<TValue, TContext, TElement>) => void;
 }
+
+/** Removes a directive registration. Safe to call more than once. */
+export type DirectiveUnregister = () => void;
+
+/** Options accepted by {@link compileTemplate}. */
+export interface CompileTemplateOptions {
+  /**
+   * Hydration only: keep the server-rendered text/attributes until the
+   * bound value actually changes, instead of rewriting on first run.
+   */
+  preserveServerText?: boolean;
+}
+
+/** A template context: any object whose properties expressions may read. */
+export type TemplateContext = Record<string, unknown>;
 
 const directives: { [key: string]: DirectiveHandler } = {};
 
-// Register a directive
-export function registerDirective(name: string, handler: DirectiveHandler): void {
-  directives[name] = handler;
+/**
+ * Register (or replace) a directive usable as `ok-<name>` in templates.
+ * Returns an unregister function that removes this handler only if it is
+ * still the registered one, so a later replacement is never clobbered.
+ * Existing callers that ignore the return value are unaffected.
+ */
+export function registerDirective<TValue = any, TContext = any, TElement extends Element = Element>(
+  name: string,
+  handler: DirectiveHandler<TValue, TContext, TElement>
+): DirectiveUnregister {
+  directives[name] = handler as DirectiveHandler;
+  return () => {
+    if (directives[name] === (handler as DirectiveHandler)) {
+      delete directives[name];
+    }
+  };
+}
+
+/** Remove a directive by name. Returns whether one was registered. */
+export function unregisterDirective(name: string): boolean {
+  if (!(name in directives)) return false;
+  delete directives[name];
+  return true;
+}
+
+/** Whether a directive is currently registered under `name`. */
+export function hasDirective(name: string): boolean {
+  return name in directives;
 }
 
 // Parse directive from attribute name
 function parseDirective(attrName: string): { name: string; modifiers: string[]; rawName: string } | null {
-  const directiveRegex = /^ok-([a-zA-Z_][a-zA-Z0-9_]*)(?:\.(.*))?$/;
+  // Directive names may be kebab-case (ok-my-directive); modifiers follow a dot.
+  const directiveRegex = /^ok-([a-zA-Z_][a-zA-Z0-9_-]*?)(?:\.(.*))?$/;
   const match = attrName.match(directiveRegex);
   if (!match) return null;
 
@@ -63,7 +119,12 @@ function assignExpression(expression: string, context: any, value: any): boolean
 // nodes paired by position instead of the freshly parsed template nodes, and
 // interpolation does not rewrite server text until the value actually
 // changes. Returns null when the server structure cannot be paired.
-export function compileTemplate(template: string, context: any, adoptRoot?: Element, options: { preserveServerText?: boolean } = {}): Element | null {
+export function compileTemplate<TContext extends object = TemplateContext>(
+  template: string,
+  context: TContext,
+  adoptRoot?: Element,
+  options: CompileTemplateOptions = {}
+): Element | null {
   // Create a temporary container
   const container = document.createElement('div');
   container.innerHTML = sanitizeHTML(template);
