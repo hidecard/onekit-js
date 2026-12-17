@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Additive design-prep helpers (no Stable API change): `prerenderFilePath` / `createPrerenderFileMap` / `prerenderRoutesToFiles` (app-owned static file map, duplicate outputs throw), `composeRouteMiddleware` (onion order, short-circuit, double-`next()` throws) and `composeRouteLayouts` (root-to-leaf). Store persistence + SSR isolation proposal at `docs/STORE_PERSISTENCE_SSR_ISOLATION_PROPOSAL.md` (option A app-owned contract recommended; Smith decides). App-owned Workers/Deno/Vercel examples in `examples/platform-adapters/` with local env-typing notes (no vendor packages).
+
 ## [3.2.1] - 2026-12-17
 
 > Note: `3.2.0` was tagged and released on GitHub on 2026-12-17, but its npm publish failed (E404 — npm trusted publishing was not configured for the publish workflow), so `3.2.0` never reached npm and registry `latest` remained `3.1.19`. This `3.2.1` candidate carries the same release content; publishing still requires npm trusted-publishing (OIDC) configuration or a token.

@@ -625,6 +625,7 @@
 - [x] Run the complete Firefox/WebKit/Microsoft Edge matrix on CI runners with those browser executables installed before the next release.
   - [x] 2026-12-17: CI #271 (>=`08f0ee3` content) SUCCESS, annotations none; CI #282 SUCCESS with chromium/firefox/webkit/edge smoke jobs green (phase3 spec listed in all 4 projects, no continue-on-error on the test step). Evidence in `docs/BROWSER_MATRIX_EVIDENCE.md`.
 - [ ] Decide whether store persistence and SSR request isolation belong in the next public contract before implementation.
+  - [x] 2026-12-17: proposal written (`docs/STORE_PERSISTENCE_SSR_ISOLATION_PROPOSAL.md`): A app-owned contract (recommended), B built-in persist, C nothing; per-request registry isolation + persistence recipe acceptance-tested. No Stable API change; Smith decision pending.
 - [ ] Continue SSR streamed-route integration, browser performance trend storage, cross-browser heap collection, and framework adapter/deployment examples.
   - [ ] 2026-12-17: adapter/deployment example done (production-adapters); streamed-route integration is RFC-dependent, durable trend storage + cross-browser heap remain design/blocked. ဆုံးဖြတ်ရန်: RFC A/B/C ရွေးပြီးမှ streamed-route ဆက်မယ်။
   - [x] 2026-12-17: non-RFC parts done — `createStreamedRouteResponse` (StreamingRenderer -> HTML Response, data loading stays app-owned), durable trend storage (`record-browser-history.mjs --append-to` JSONL), deployment helpers + example wiring. Cross-browser heap still blocked (no portable API); RFC streamed-route data integration still deferred.
@@ -641,6 +642,7 @@
   - [x] 2026-12-17: Edge (`msedge` channel) smoke job green in CI #248/#282; phase3-in-4-browsers proven by CI #271/#282. Evidence in `docs/BROWSER_MATRIX_EVIDENCE.md`.
 - [ ] Integrate route-data transport with official streaming/deployment adapters and decide replay/key-rotation policy.
 - [ ] Add generated fully typed route declarations, runtime layout/middleware composition, prerendering, RSC/Flight, Server Functions, and cross-browser heap collection only as separate reviewed milestones.
+  - [x] 2026-12-17 partial (additive only): `composeRouteMiddleware`/`composeRouteLayouts` runtime composition + prerender file-map helpers with tests; RSC/Flight, Server Functions, heap remain separate milestones.
 - [x] Add a declaration-only `virtual:onekit/routes.d.ts` module with literal `FileRoutePath` and `FileRouteParams<Path>` types, plus configurable `typesVirtualModuleId`.
 - [x] Add `composeFileRouteInfrastructure()` with deterministic root-to-leaf layout and middleware association resolution while keeping runtime injection application-owned.
 - [x] Add regression coverage for declaration-module generation, semantic dynamic conflicts, root-layout association, and page/infrastructure separation.
@@ -683,6 +685,7 @@
 - [x] Add edge adapter tests for capability detection, fail-fast requirements, direct response identity, streaming body preservation, and waitUntil forwarding.
 - [x] Document edge deployment ownership and add the `onekit-js/edge` package subpath.
 - [ ] Add official Workers/Deno/Vercel adapter packages, platform-native environment typings, CDN cache headers, distributed ISR storage/locks, vendor observability, and deployment manifests as separate integrations.
+  - [x] 2026-12-17 prep: app-owned Workers/Deno/Vercel examples (`examples/platform-adapters/`) using edge/deployment helpers + local env-typing notes; official packages remain Smith-approved milestone.
 
 ## Continuation increment — 2026-08-27 (production adapter seams)
 
