@@ -453,6 +453,7 @@
 - [x] Update API/adoption/production documentation and the parity checklist.
   - [x] 2026-12-17: docs/REACT_NEXT_EXPRESS_PARITY.md restructured (capabilities/partial/gaps/roadmap), API_REFERENCE regenerated (761 exports), PERFORMANCE_BENCHMARKS updated.
 - [ ] Run the full release matrix and commit/push the next update to `main` (V3 merged; main is default).
+  - [ ] 2026-12-17: local matrix green (tests/type-check/build/verify scripts; see CHANGELOG) and publish dry-run recorded in `docs/PUBLISH_DRY_RUN.md`; stays open until the batch is pushed via Browser and CI (incl. phase3 spec in 4 browsers) is green. ဆုံးဖြတ်ရန်: မလိုသေး — push + CI စိမ်းရင် ပိတ်မယ်။
 
 ## V3 Security Audit
 
@@ -602,8 +603,10 @@
 - [x] Add optional automatic route-component rendering integration while preserving the router's current data-resolution-first contract.
   - [x] Added `createRouterView()` and `subscribeMatched()` for committed-match VDOM binding, target replacement, not-found clearing, and disposal without forcing a component shape.
   - [x] Fixed repeated `Router.start()` calls to return the existing committed match with resolved data/components instead of reconstructing incomplete route state.
-- [ ] Expand framework adapters and deployment examples for production observability, distributed queues, and database/Redis integrations without bundling provider clients into the browser core.
+- [x] Expand framework adapters and deployment examples for production observability, distributed queues, and database/Redis integrations without bundling provider clients into the browser core.
+  - [x] 2026-12-17: `examples/production-adapters/` runnable example (app-owned observability exporter, queue, CDN headers, HMAC revalidation webhook, deployment manifest, Redis-style fake wired to ISR contracts; no provider client bundled) + provider acceptance suite. Areas with no framework API stay app-owned by design (see below).
 - [ ] Re-run the full release checklist for the next patch/minor release after each roadmap increment.
+  - [ ] 2026-12-17: dry-run checklist prepared (`docs/PUBLISH_DRY_RUN.md`, pack/publish --dry-run evidence for all 5 packages, rollback plan); recurring item, re-run at publish time. ဆုံးဖြတ်ရန်: publish ခွင့်ပြုမှ အမှန်တကယ် run မယ်။
 
 ## Continuation audit — 2026-08-26
 
@@ -619,8 +622,10 @@
 - [x] Add navigation-scoped `AbortSignal` propagation and silent superseded-loader cancellation.
 - [x] Validate the continuation working tree with **36 Jest suites / 211 tests**, strict TypeScript, docs build, production build, declaration/package/API/HMR checks, dependency audit, and Chromium browser coverage.
 - [ ] Run the complete Firefox/WebKit/Microsoft Edge matrix on CI runners with those browser executables installed before the next release.
+  - [ ] Evidence in `docs/BROWSER_MATRIX_EVIDENCE.md`: CI #239/#248 all-4-browser green incl. msedge; stays open until CI on ≥08f0ee3 runs phase3 spec in all 4 browsers with clean annotations. ဆုံးဖြတ်ရန်: မလို — CI စိမ်းရင် ပိတ်မယ်။
 - [ ] Decide whether store persistence and SSR request isolation belong in the next public contract before implementation.
 - [ ] Continue SSR streamed-route integration, browser performance trend storage, cross-browser heap collection, and framework adapter/deployment examples.
+  - [ ] 2026-12-17: adapter/deployment example done (production-adapters); streamed-route integration is RFC-dependent, durable trend storage + cross-browser heap remain design/blocked. ဆုံးဖြတ်ရန်: RFC A/B/C ရွေးပြီးမှ streamed-route ဆက်မယ်။
 
 ## Continuation increment — 2026-08-27
 
@@ -631,6 +636,7 @@
 - [x] Fix the GitHub Actions browser matrix to target the configured `edge` Playwright project, install the `msedge` channel, and record per-browser cache-backed performance history.
 - [x] Update README, V3 usage, API stability, production readiness, parity, roadmap, changelog, and dedicated SSR route-data documentation.
 - [ ] Execute the full Firefox/WebKit/Edge matrix on CI and verify the Edge channel installation on the hosted runner.
+  - [ ] Same evidence/closure bar as above (`docs/BROWSER_MATRIX_EVIDENCE.md`); Edge channel install already proven in CI #248, phase3-in-4-browsers proof pending. ဆုံးဖြတ်ရန်: မလို — CI စိမ်းရင် ပိတ်မယ်။
 - [ ] Integrate route-data transport with official streaming/deployment adapters and decide replay/key-rotation policy.
 - [ ] Add generated fully typed route declarations, runtime layout/middleware composition, prerendering, RSC/Flight, Server Functions, and cross-browser heap collection only as separate reviewed milestones.
 - [x] Add a declaration-only `virtual:onekit/routes.d.ts` module with literal `FileRoutePath` and `FileRouteParams<Path>` types, plus configurable `typesVirtualModuleId`.
@@ -690,4 +696,5 @@
 - [x] Add isolated package TypeScript builds, optional vendor peer dependency policy, package READMEs, focused contract tests, and official integrations documentation.
 - [x] Register workspace/package build metadata and update README, API stability, and production-readiness documentation.
 - [ ] Publish the packages to npm and add platform-native Workers/Deno/Vercel environment typings only after provider-version and deployment acceptance tests are available.
-- [ ] Add provider outage, retry/timeout, connection lifecycle, lease expiry, eviction, CDN header, authenticated revalidation webhook, observability exporter, and deployment-manifest acceptance suites.
+- [x] Add provider outage, retry/timeout, connection lifecycle, lease expiry, eviction, CDN header, authenticated revalidation webhook, observability exporter, and deployment-manifest acceptance suites.
+  - [x] 2026-12-17: `tests/provider-acceptance.test.ts` (29 tests, fakes only) pins outage/retry-timeout-absence/lifecycle/lease-expiry/eviction/observability contracts; CDN headers, webhook auth, exporter, manifest and queue have no framework API and are acceptance-tested as app-owned wiring in `examples/production-adapters/`. Three outage bugs reproduced and fixed (lease-release masking regeneration, throwing scheduler breaking stale serve, throwing `waitUntil` breaking edge scheduling).
