@@ -7,7 +7,8 @@ import { DisposableScope, effectScope } from '../core/scope';
 import { emitDevToolsEvent, getDevToolsTargetId, registerDevToolsInspector } from '../core/devtools';
 import { createErrorBoundary } from '../core/error-handler';
 import type { VNode } from './vdom';
-import { render as renderVNode } from './vdom';
+import { render as renderVNode, patchElement } from './vdom';
+import { evaluateSafeExpression } from './expression';
 import { registerComponentHost } from './component-host';
 
 export interface ComponentProps {
@@ -75,6 +76,20 @@ export interface StatefulComponentFactory {
 
 const components: { [key: string]: ComponentDefinition } = {};
 const componentInstances = new Map<Element, ComponentInstance>();
+const destroyedInstances = new WeakSet<ComponentInstance>();
+const previousVNodes = new WeakMap<ComponentInstance, VNode | string>();
+const internalHooks = new WeakMap<ComponentInstance, { adoptHydrated: (element: Element) => void }>();
+const legacyBindings = new WeakMap<Element, Set<string>>();
+
+function destroyNestedInstances(root: Element, except?: Element): void {
+  const nested: ComponentInstance[] = [];
+  root.querySelectorAll('*').forEach((el) => {
+    if (except && except.contains(el)) return;
+    const instance = componentInstances.get(el);
+    if (instance) nested.push(instance);
+  });
+  nested.forEach((instance) => destroy(instance));
+}
 
 registerDevToolsInspector('components', () => Array.from(componentInstances.values()).map((instance) => ({
   id: instance.componentId,
@@ -284,6 +299,8 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
     update: function() {} // Placeholder, will be overridden
   };
 
+  definition.beforeCreate?.call(instance);
+
   // Composition-style setup returns the public state/method surface used by the template.
   if (definition.setup) {
     const setupState = setupComponent(instance, definition.setup);
@@ -303,69 +320,85 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
 
   // Unified update method for reactive updates
   instance.update = function() {
-    if (this.element) {
-      if (definition.beforeUpdate) {
-        definition.beforeUpdate.call(this);
-      }
+    if (destroyedInstances.has(this) || !this.element) return;
+    definition.beforeUpdate?.call(this);
 
-      let nextElement: Element | null = null;
-      if (definition.template) {
-        nextElement = renderTemplate();
-      } else if (definition.render) {
-        const rendered = definition.render.call(this);
-        if (typeof rendered === 'string') {
-          const html = sanitizeHTML(rendered);
-          const newElement = document.createElement('div');
-          newElement.innerHTML = html;
-          nextElement = newElement.firstElementChild;
+    if (definition.template) {
+      // Adopt-compile onto the existing root so element identity (and keyed
+      // retention) survives, with fresh directive bindings.
+      const nextElement = renderTemplate(this.element);
+      swapRootElement(this, nextElement);
+    } else if (definition.render) {
+      const rendered = definition.render.call(this);
+      if (typeof rendered === 'string') {
+        const html = sanitizeHTML(rendered);
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = html;
+        const nextElement = wrapper.firstElementChild;
+        if (nextElement) swapRootElement(this, nextElement);
+        previousVNodes.delete(this);
+      } else {
+        const previous = previousVNodes.get(this);
+        const patched = previous !== undefined
+          ? patchElement(this.element, rendered, previous)
+          : null;
+        if (patched) {
+          if (patched !== this.element) {
+            componentInstances.delete(this.element);
+            componentInstances.set(patched, this);
+            this.element = patched;
+          }
         } else {
           const renderedNode = renderVNode(rendered);
-          nextElement = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode as Element : null;
-        }
-      }
-
-      if (nextElement) {
-        const previousElement = this.element;
-        if (previousElement && previousElement.tagName === nextElement.tagName) {
-          Array.from(previousElement.attributes).forEach(attribute => {
-            if (!nextElement.hasAttribute(attribute.name)) previousElement.removeAttribute(attribute.name);
-          });
-          Array.from(nextElement.attributes).forEach(attribute => {
-            previousElement.setAttribute(attribute.name, attribute.value);
-          });
-          previousElement.replaceChildren(...Array.from(nextElement.childNodes));
-        } else if (previousElement) {
-          const parent = previousElement.parentNode;
-          if (parent) {
-            parent.replaceChild(nextElement, previousElement);
-            componentInstances.delete(previousElement);
-            componentInstances.set(nextElement, this);
-            this.element = nextElement;
-          } else {
-            previousElement.replaceChildren(...Array.from(nextElement.childNodes));
+          if (renderedNode.nodeType === Node.ELEMENT_NODE) {
+            swapRootElement(this, renderedNode as Element);
           }
         }
+        previousVNodes.set(this, rendered);
       }
-
-        // Legacy data-on-* method bindings remain supported for render() components.
-        if (!definition.template && definition.methods && this.element) {
-          Object.keys(definition.methods).forEach(method => {
-          const events = this.element!.querySelectorAll(`[data-on-${method}]`);
-            events.forEach((el: Element) => {
-              (el as HTMLElement).addEventListener(method.split('on')[1], (e) => {
-                e.preventDefault();
-                const methodFn = this[method];
-                if (typeof methodFn === 'function') {
-                  methodFn(e);
-                }
-              });
-            });
-          });
-        }
-
-        emitDevToolsEvent({ type: 'component:lifecycle', componentId: this.componentId, name: this.name, phase: 'update' });
-      definition.updated?.call(this);
     }
+
+    // Legacy data-on-* method bindings remain supported for render() components.
+    // Bind each element/method pair once; the handler reads the current method.
+    if (!definition.template && definition.methods && this.element) {
+      Object.keys(definition.methods).forEach(method => {
+        const event = method.split('on')[1];
+        if (!event) return;
+        const targets = [this.element!, ...Array.from(this.element!.querySelectorAll(`[data-on-${method}]`))]
+          .filter((el) => el.hasAttribute(`data-on-${method}`));
+        targets.forEach((el: Element) => {
+          let bound = legacyBindings.get(el);
+          if (!bound) { bound = new Set(); legacyBindings.set(el, bound); }
+          if (bound.has(method)) return;
+          bound.add(method);
+          el.addEventListener(event, (e) => {
+            e.preventDefault();
+            const methodFn = this[method];
+            if (typeof methodFn === 'function') methodFn(e);
+          });
+        });
+      });
+    }
+
+    emitDevToolsEvent({ type: 'component:lifecycle', componentId: this.componentId, name: this.name, phase: 'update' });
+    definition.updated?.call(this);
+    lifecycleHooks.get(this)?.onUpdated.forEach(hook => hook());
+  };
+
+  const swapRootElement = (instanceRef: ComponentInstance, nextElement: Element): void => {
+    const previousElement = instanceRef.element;
+    if (!previousElement || previousElement === nextElement) {
+      instanceRef.element = nextElement;
+      componentInstances.set(nextElement, instanceRef);
+      return;
+    }
+    // Nested instances in the discarded subtree must not leak.
+    destroyNestedInstances(previousElement, nextElement);
+    const parent = previousElement.parentNode;
+    if (parent) parent.replaceChild(nextElement, previousElement);
+    componentInstances.delete(previousElement);
+    componentInstances.set(nextElement, instanceRef);
+    instanceRef.element = nextElement;
   };
 
   // Keep template effects/listeners in a replaceable child scope. Recompiling this
@@ -373,7 +406,7 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
   let templateScope: DisposableScope | null = null;
   let templateContext: Record<string, unknown> | null = null;
 
-  const renderTemplate = (): Element => {
+  const renderTemplate = (adoptRoot?: Element, preserveServerText = false): Element => {
     templateScope?.dispose();
     templateScope = effectScope(true);
     const context = templateContext ?? new Proxy({}, {
@@ -401,7 +434,18 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
       },
     });
     templateContext = context;
-    return templateScope.run(() => compileTemplate(definition.template!, context));
+    const compiled = templateScope.run(() => compileTemplate(definition.template!, context, adoptRoot, { preserveServerText }));
+    if (compiled) return compiled;
+    // Server structure could not be paired: compile fresh and morph the
+    // server root's children/attributes, preserving the root identity.
+    const fresh = templateScope.run(() => compileTemplate(definition.template!, context)) as Element;
+    if (adoptRoot) {
+      Array.from(fresh.attributes).forEach((attr) => adoptRoot.setAttribute(attr.name, attr.value));
+      destroyNestedInstances(adoptRoot, fresh);
+      adoptRoot.replaceChildren(...Array.from(fresh.childNodes));
+      return adoptRoot;
+    }
+    return fresh;
   };
 
   instance.scope.add(() => templateScope?.dispose());
@@ -417,7 +461,9 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
     },
   });
 
-  instance.scope.run(() => {
+  definition.created?.call(instance);
+
+  if (typeof document !== 'undefined') instance.scope.run(() => {
     const boundaryResult = renderBoundary.render(() => {
     if (definition.template) {
       instance.element = renderTemplate();
@@ -429,6 +475,7 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
         tempDiv.innerHTML = html;
         instance.element = tempDiv.firstElementChild as Element;
       } else {
+        previousVNodes.set(instance, rendered);
         const renderedNode = renderVNode(rendered);
         instance.element = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode as Element : null;
       }
@@ -442,10 +489,6 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
     }
   });
 
-  // Add lifecycle hooks
-  definition.beforeCreate?.call(instance);
-  definition.created?.call(instance);
-
   emitDevToolsEvent({ type: 'component:lifecycle', componentId: instance.componentId, name: instance.name, phase: 'create' });
 
   // Store instance
@@ -453,11 +496,43 @@ export function create(name: string, props: ComponentProps = {}, slots: { [key: 
     componentInstances.set(instance.element, instance);
   }
 
+  internalHooks.set(instance, {
+    adoptHydrated: (element: Element) => {
+      if (definition.template) {
+        const adopted = renderTemplate(element, true);
+        if (adopted !== element) swapRootElement(instance, adopted);
+        instance.element = element;
+        componentInstances.set(element, instance);
+      } else if (definition.render) {
+        const rendered = definition.render.call(instance);
+        if (typeof rendered === 'string') {
+          const wrapper = document.createElement('div');
+          wrapper.innerHTML = sanitizeHTML(rendered);
+          const nextElement = wrapper.firstElementChild;
+          if (nextElement) {
+            Array.from(nextElement.attributes).forEach((attr) => element.setAttribute(attr.name, attr.value));
+            destroyNestedInstances(element, nextElement);
+            element.replaceChildren(...Array.from(nextElement.childNodes));
+          }
+          previousVNodes.delete(instance);
+        } else {
+          const previous = previousVNodes.get(instance);
+          const patched = patchElement(element, rendered, previous);
+          previousVNodes.set(instance, rendered);
+          instance.element = patched ?? element;
+          componentInstances.set(instance.element, instance);
+        }
+      }
+    },
+  });
+
   return instance;
 }
 
 export function activate(component: ComponentInstance): void {
-  if (component.mounted) return;
+  if (component.mounted || destroyedInstances.has(component)) return;
+  const definitionForMount = components[component.name];
+  definitionForMount?.beforeMount?.call(component);
   component.mounted = true;
   emitDevToolsEvent({ type: 'component:lifecycle', componentId: component.componentId, name: component.name, phase: 'mount' });
   const definition = components[component.name];
@@ -470,17 +545,27 @@ export function activate(component: ComponentInstance): void {
 
 /** Bind a newly-created instance to an existing server-rendered root without replacing it. */
 export function bindHydratedComponent(component: ComponentInstance, element: Element, slots: { [key: string]: SlotValue } = {}): ComponentInstance {
-  if (component.element && component.element !== element) componentInstances.delete(component.element);
-  component.element = element;
+  if (component.element && component.element !== element) {
+    destroyNestedInstances(component.element, element);
+    componentInstances.delete(component.element);
+  }
   if (Object.keys(slots).length > 0) component.slots = normalizeSlots(component.props, slots);
+  component.element = element;
   componentInstances.set(element, component);
+  // Attach template/render bindings to the server DOM so the hydrated
+  // component is reactive immediately, without a manual update().
+  internalHooks.get(component)?.adoptHydrated(element);
+  if (component.element !== element && component.element) {
+    componentInstances.set(component.element, component);
+  }
   activate(component);
   return component;
 }
 
 /** Release a hydrated instance while preserving the DOM tree owned by the caller. */
 export function unbindHydratedComponent(component: ComponentInstance): void {
-  if (!component) return;
+  if (!component || destroyedInstances.has(component)) return;
+  destroyedInstances.add(component);
   const element = component.element;
   const definition = components[component.name];
   definition?.beforeUnmount?.call(component);
@@ -543,18 +628,17 @@ export function getInstance(element: Element): ComponentInstance | undefined {
 }
 
 export function destroy(component: ComponentInstance): void {
-  if (!component || !component.element) return;
+  if (!component || destroyedInstances.has(component)) return;
+  destroyedInstances.add(component);
 
   const definition = components[component.name];
+  if (component.element) destroyNestedInstances(component.element);
   definition?.beforeUnmount?.call(component);
 
-  // Call composition API onDestroyed hooks
   const hooks = lifecycleHooks.get(component);
-  if (hooks?.onDestroyed) {
-    hooks.onDestroyed.forEach(hook => hook());
-  }
+  hooks?.onDestroyed.forEach(hook => hook());
 
-  if (component.element.parentNode) {
+  if (component.element?.parentNode) {
     component.element.parentNode.removeChild(component.element);
   }
 
@@ -565,15 +649,66 @@ export function destroy(component: ComponentInstance): void {
     }
   });
 
-  componentInstances.delete(component.element);
+  if (component.element) componentInstances.delete(component.element);
+  const wasMounted = component.mounted;
   component.mounted = false;
+  if (wasMounted) definition?.unmounted?.call(component);
 
-  if (definition && definition.unmounted) {
-    definition.unmounted.call(component);
-  }
-
+  // Scope disposal must happen even when there is no element (SSR-created
+  // or already-detached instances), otherwise effects leak.
   component.scope.dispose();
+  component.element = null;
   emitDevToolsEvent({ type: 'component:lifecycle', componentId: component.componentId, name: component.name, phase: 'unmount' });
+}
+
+/**
+ * Render a stateful component on the server without a DOM. Returns the
+ * render() result, or interpolated template HTML with directive attributes
+ * stripped. The instance is disposed before returning.
+ */
+export function renderStatefulComponentToString(
+  name: string,
+  props: ComponentProps = {},
+): { kind: 'vnode'; vnode: VNode } | { kind: 'html'; html: string } | null {
+  const definition = components[name];
+  if (!definition) return null;
+  const instance = create(name, props);
+  if (!instance) return null;
+  try {
+    if (definition.template) {
+      const context = new Proxy({}, {
+        get(_target, key: string | symbol) {
+          if (key in instance.state) return instance.state[key as string];
+          if (key in instance.props) return instance.props[key as string];
+          if (key in instance && typeof key === 'string') return instance[key];
+          if (key === '$slots') return instance.slots;
+          return undefined;
+        },
+        has(_target, key: string | symbol) {
+          return key in instance.state || key in instance.props || key in instance || key === '$slots';
+        },
+      });
+      const escape = (value: string) => value
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      const html = definition.template
+        .replace(/\s+ok-[a-zA-Z_][\w.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'))?/g, '')
+        .replace(/\{\{([^}]+)\}\}/g, (_match, expression) => {
+          const value = evaluateSafeExpression(String(expression).trim(), context);
+          return value === undefined || value === null ? '' : escape(String(value));
+        });
+      return { kind: 'html', html: sanitizeHTML(html) };
+    }
+    if (definition.render) {
+      const rendered = definition.render.call(instance);
+      return typeof rendered === 'string'
+        ? { kind: 'html', html: sanitizeHTML(rendered) }
+        : { kind: 'vnode', vnode: rendered };
+    }
+    return { kind: 'html', html: '' };
+  } finally {
+    destroy(instance);
+  }
 }
 
 // Composition API lifecycle hooks

@@ -26,6 +26,9 @@ interface EffectFn {
   cleanups: EffectCleanup[];
   options?: EffectOptions;
   stopped?: boolean;
+  children?: Set<EffectFn>;
+  rerunRequested?: boolean;
+  isComputed?: boolean;
 }
 
 export interface EffectOptions {
@@ -71,6 +74,55 @@ function flushJobs() {
     try { job(); } catch (error) { if (firstError === undefined) firstError = error; }
   }
   isFlushing = false;
+  if (firstError !== undefined) throw firstError;
+}
+
+// Plain effects and watchers are deferred until the outermost trigger has
+// finished invalidating every computed, so diamond dependencies never expose
+// intermediate inconsistent values. An effect triggered only through
+// computeds is skipped when every computed value is unchanged.
+interface PendingEffect {
+  direct: boolean;
+  computeds: Set<() => boolean>;
+}
+const pendingEffects = new Map<EffectFn, PendingEffect>();
+const computedCheckers = new WeakMap<object, () => boolean>();
+let triggerDepth = 0;
+let flushingPending = false;
+
+function flushPendingEffects() {
+  if (flushingPending) return;
+  flushingPending = true;
+  let firstError: unknown;
+  try {
+    while (pendingEffects.size > 0) {
+      const entries = Array.from(pendingEffects.entries());
+      pendingEffects.clear();
+      for (const [effectFn, pending] of entries) {
+        if (effectFn.stopped) continue;
+        if (!pending.direct && pending.computeds.size > 0) {
+          let changed = false;
+          for (const checkChanged of pending.computeds) {
+            if (checkChanged()) changed = true;
+          }
+          if (!changed) continue;
+        }
+        try {
+          if (effectFn.options?.scheduler) {
+            effectFn.options.scheduler(effectFn);
+          } else if (batchDepth > 0) {
+            queueJob(effectFn);
+          } else {
+            effectFn();
+          }
+        } catch (error) {
+          if (firstError === undefined) firstError = error;
+        }
+      }
+    }
+  } finally {
+    flushingPending = false;
+  }
   if (firstError !== undefined) throw firstError;
 }
 
@@ -148,18 +200,32 @@ function trigger(target: object, key: string | symbol, oldValue?: unknown, newVa
   }
 
   if (effectsToRun.size === 0) return;
-  effectsToRun.forEach(effect => {
-    if (effect.stopped) return;
-    if (effect.options?.scheduler) {
-      effect.options.scheduler(effect);
-    } else {
-      if (batchDepth > 0) {
-        queueJob(effect);
-      } else {
-        effect();
+  const checker = key === 'value' ? computedCheckers.get(target) : undefined;
+  triggerDepth += 1;
+  try {
+    effectsToRun.forEach(effect => {
+      if (effect.stopped) return;
+      if (effectStack.includes(effect)) {
+        // Self-trigger: rerun after the current run instead of dropping it.
+        effect.rerunRequested = true;
+        return;
       }
-    }
-  });
+      if (effect.isComputed && effect.options?.scheduler) {
+        effect.options.scheduler(effect);
+        return;
+      }
+      let pending = pendingEffects.get(effect);
+      if (!pending) {
+        pending = { direct: false, computeds: new Set() };
+        pendingEffects.set(effect, pending);
+      }
+      if (checker) pending.computeds.add(checker);
+      else pending.direct = true;
+    });
+  } finally {
+    triggerDepth -= 1;
+    if (triggerDepth === 0) flushPendingEffects();
+  }
 }
 
 function isPlainObjectOrArray(value: object): boolean {
@@ -178,6 +244,15 @@ export function reactive<T extends object>(obj: T): T {
     get(target, key, receiver) {
       const result = Reflect.get(target, key, receiver);
       track(target, key);
+      if (
+        Array.isArray(target) &&
+        typeof result === 'function' &&
+        ['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin'].includes(key as string)
+      ) {
+        // Mutators perform many internal writes; batch them so effects only
+        // observe the final state, never intermediate sort/splice states.
+        return (...args: unknown[]) => batch(() => (result as Function).apply(receiver, args));
+      }
       if (typeof result === 'object' && result !== null) {
         return reactive(result);
       }
@@ -230,29 +305,40 @@ export function reactive<T extends object>(obj: T): T {
 
 export function computed<T>(getter: () => T): ComputedRef<T> {
   let value: T;
+  let hasValue = false;
   let dirty = true;
+
+  const recompute = (): boolean => {
+    const previous = value;
+    effectFn();
+    dirty = false;
+    const changed = !hasValue || !Object.is(previous, value);
+    hasValue = true;
+    return changed;
+  };
 
   const effectFn = effect(() => {
     value = getter();
   }, {
     lazy: true,
     scheduler: () => {
-      dirty = true;
-      trigger(computedRef, 'value');
+      if (!dirty) {
+        dirty = true;
+        trigger(computedRef, 'value');
+      }
     }
-  });
+  }) as EffectFn;
+  effectFn.isComputed = true;
 
   const computedRef = {
     get value() {
-      if (dirty) {
-        effectFn();
-        dirty = false;
-      }
+      if (dirty) recompute();
       track(computedRef, 'value');
       return value;
     },
     __isComputed: true as const
   };
+  computedCheckers.set(computedRef, () => (dirty ? recompute() : false));
 
   return computedRef;
 }
@@ -262,29 +348,50 @@ export function effect(
   options: EffectOptions = {}
 ): () => void {
   const effectFn: EffectFn = (() => {
-    if (effectFn.stopped || effectStack.includes(effectFn)) {
-      return; // Prevent infinite recursion
+    if (effectFn.stopped) return;
+    if (effectStack.includes(effectFn)) {
+      effectFn.rerunRequested = true;
+      return;
     }
-
-    emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'run' });
-    runCleanups(effectFn);
-    cleanup(effectFn);
-    try {
-      effectStack.push(effectFn);
-      activeEffect = effectFn;
-      const registerCleanup: RegisterCleanup = callback => {
-        if (!effectFn.stopped) effectFn.cleanups.push(callback);
-      };
-      return fn(registerCleanup);
-    } finally {
-      effectStack.pop();
-      activeEffect = effectStack[effectStack.length - 1] || null;
-    }
+    let iterations = 0;
+    let result: unknown;
+    do {
+      effectFn.rerunRequested = false;
+      // Nested effects from the previous run are owned by this effect:
+      // stop them before rerunning so they cannot leak across reruns.
+      if (effectFn.children) {
+        Array.from(effectFn.children).forEach(child => stop(child));
+        effectFn.children.clear();
+      }
+      emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'run' });
+      runCleanups(effectFn);
+      cleanup(effectFn);
+      try {
+        effectStack.push(effectFn);
+        activeEffect = effectFn;
+        const registerCleanup: RegisterCleanup = callback => {
+          if (!effectFn.stopped) effectFn.cleanups.push(callback);
+        };
+        result = fn(registerCleanup);
+      } finally {
+        effectStack.pop();
+        activeEffect = effectStack[effectStack.length - 1] || null;
+      }
+      iterations += 1;
+      if (effectFn.rerunRequested && iterations >= 100) {
+        throw new Error('[OneKit] Maximum recursive effect updates exceeded (100); an effect is triggering itself unconditionally');
+      }
+    } while (effectFn.rerunRequested && !effectFn.stopped);
+    return result;
   }) as EffectFn;
 
   effectFn.deps = [];
   effectFn.cleanups = [];
+  effectFn.children = new Set();
   effectFn.options = options;
+  if (activeEffect && activeEffect !== effectFn) {
+    activeEffect.children?.add(effectFn);
+  }
 
   const effectId = getDevToolsEffectId(effectFn);
   const ownerScope = getCurrentScope();
@@ -322,6 +429,10 @@ export function effect(
 
 export function stop(runner: () => void): void {
   const effectFn = runner as EffectFn;
+  if (effectFn.children) {
+    Array.from(effectFn.children).forEach(child => stop(child));
+    effectFn.children.clear();
+  }
   effectFn.stopped = true;
   runCleanups(effectFn);
   emitDevToolsEvent({ type: 'reactive:effect', effectId: getDevToolsEffectId(effectFn), phase: 'stop' });

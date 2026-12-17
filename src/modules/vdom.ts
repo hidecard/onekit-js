@@ -356,3 +356,15 @@ function cleanupVNode(vnode: VNode | string, domNode: Node): void {
 export function patch(parent: Element, newVNode: VNode | string, oldVNode?: VNode | string): void {
   patchNode(parent, parent.firstChild, newVNode, oldVNode);
 }
+
+/**
+ * Patch an existing root element in place (component update / hydration).
+ * Returns the resulting element, which differs from the input only when the
+ * tag or component identity changed.
+ */
+export function patchElement(element: Element, next: VNode | string, previous?: VNode | string): Element | null {
+  const parent = element.parentNode ?? document.createDocumentFragment();
+  if (!element.parentNode) parent.appendChild(element);
+  const result = patchNode(parent, element, next, previous);
+  return result && result.nodeType === Node.ELEMENT_NODE ? result as Element : null;
+}

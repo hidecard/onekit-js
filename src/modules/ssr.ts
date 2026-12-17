@@ -1,7 +1,7 @@
 // Server-Side Rendering (SSR) Support Module
 import { VNode } from './vdom';
 import { isSafeURL, sanitizeStyleValue } from '../core/security';
-import { bindHydratedComponent, create as createComponent, unbindHydratedComponent } from './component';
+import { bindHydratedComponent, create as createComponent, renderStatefulComponentToString, unbindHydratedComponent } from './component';
 
 export interface SSRContext {
   head?: string[];
@@ -70,10 +70,17 @@ export function renderToString(vnode: VNode | string, context: SSRContext = {}):
     if (tag === 'fragment') {
       return children.map(renderVNode).join('');
     }
-    // Handle component rendering (simplified for SSR)
     if (typeof tag === 'function') {
-      // For functional components, call them to get vnode
+      const stateful = tag as Function & { __onekitStateful?: boolean; __onekitName?: string };
+      if (stateful.__onekitStateful && stateful.__onekitName) {
+        const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
+        if (!rendered) throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
+        return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode);
+      }
       const componentResult = (tag as Function)(props);
+      if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
+        throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
+      }
       return renderVNode(componentResult);
     }
 
@@ -145,10 +152,17 @@ function renderVNode(node: VNode | string, context: SSRContext = createSSRContex
   if (tag === 'fragment') {
     return children.map(child => renderVNode(child, context)).join('');
   }
-  // Handle component rendering (simplified for SSR)
   if (typeof tag === 'function') {
-    // For functional components, call them to get vnode
+    const stateful = tag as Function & { __onekitStateful?: boolean; __onekitName?: string };
+    if (stateful.__onekitStateful && stateful.__onekitName) {
+      const rendered = renderStatefulComponentToString(stateful.__onekitName, props);
+      if (!rendered) throw new Error(`[OneKit SSR] Stateful component "${stateful.__onekitName}" is not registered`);
+      return rendered.kind === 'html' ? rendered.html : renderVNode(rendered.vnode, context);
+    }
     const componentResult = (tag as Function)(props);
+    if (componentResult && typeof componentResult === 'object' && 'element' in componentResult && 'update' in componentResult) {
+      throw new Error('[OneKit SSR] Component factory returned an instance; use component() so SSR can render it without a DOM');
+    }
     return renderVNode(componentResult, context);
   }
 

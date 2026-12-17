@@ -58,11 +58,49 @@ function assignExpression(expression: string, context: any, value: any): boolean
   return true;
 }
 
-// Compile template with directives
-export function compileTemplate(template: string, context: any): Element {
+// Compile template with directives. When `adoptRoot` is given (hydration),
+// directive/interpolation bindings attach to the existing server-rendered
+// nodes paired by position instead of the freshly parsed template nodes, and
+// interpolation does not rewrite server text until the value actually
+// changes. Returns null when the server structure cannot be paired.
+export function compileTemplate(template: string, context: any, adoptRoot?: Element, options: { preserveServerText?: boolean } = {}): Element | null {
   // Create a temporary container
   const container = document.createElement('div');
   container.innerHTML = sanitizeHTML(template);
+
+  const templateRoot = container.firstElementChild;
+  let adoptPairs: Map<Node, Node> | null = null;
+  if (adoptRoot) {
+    if (!templateRoot || templateRoot.tagName !== adoptRoot.tagName) return null;
+    adoptPairs = new Map();
+    const pair = (templateNode: Node, adoptNode: Node): boolean => {
+      if (templateNode.nodeType !== adoptNode.nodeType) return false;
+      if (templateNode.nodeType === Node.ELEMENT_NODE &&
+          (templateNode as Element).tagName !== (adoptNode as Element).tagName) return false;
+      if (templateNode.childNodes.length !== adoptNode.childNodes.length) return false;
+      adoptPairs!.set(templateNode, adoptNode);
+      if (templateNode.nodeType === Node.ELEMENT_NODE) {
+        const templateEl = templateNode as Element;
+        const adoptEl = adoptNode as Element;
+        Array.from(templateEl.attributes).forEach((attr) => {
+          if (!attr.name.startsWith('ok-')) adoptEl.setAttribute(attr.name, attr.value);
+        });
+        Array.from(adoptEl.attributes).forEach((attr) => {
+          if (attr.name.startsWith('ok-')) adoptEl.removeAttribute(attr.name);
+          else if (!options.preserveServerText && !templateEl.hasAttribute(attr.name)) {
+            adoptEl.removeAttribute(attr.name);
+          }
+        });
+      }
+      for (let i = 0; i < templateNode.childNodes.length; i += 1) {
+        if (!pair(templateNode.childNodes[i], adoptNode.childNodes[i])) return false;
+      }
+      return true;
+    };
+    if (!pair(templateRoot, adoptRoot)) return null;
+  }
+  const resolveNode = <T extends Node>(node: T): T =>
+    (adoptPairs?.get(node) as T | undefined) ?? node;
 
   // Process all elements for directives
   const elements = container.querySelectorAll('*');
@@ -100,7 +138,7 @@ export function compileTemplate(template: string, context: any): Element {
     }
 
     const directiveCtx: DirectiveContext = {
-      element: binding.element,
+      element: resolveNode(binding.element),
       expression: binding.expression,
       modifiers: binding.modifiers
       ,rootContext: context
@@ -115,20 +153,22 @@ export function compileTemplate(template: string, context: any): Element {
       handler.bind(directiveCtx);
     }
 
+    let effectFn: ReturnType<typeof effect> | undefined;
     if (handler.update) {
       // Create effect for reactive updates
-            const effectFn = effect(() => {
+      effectFn = effect(() => {
         const newValue = getter();
         directiveCtx.oldValue = directiveCtx.value;
         directiveCtx.value = newValue;
         handler.update!(directiveCtx);
       });
-      binding.cleanup = () => {
-        stop(effectFn);
-        handler.unbind?.(directiveCtx);
-      };
-      (binding.element as any).__onekitTemplateCleanup = binding.cleanup;
     }
+    binding.cleanup = () => {
+      if (effectFn) stop(effectFn);
+      handler.unbind?.(directiveCtx);
+    };
+    (directiveCtx.element as any).__onekitTemplateCleanup = binding.cleanup;
+    onScopeDispose(binding.cleanup);
   });
 
   // Compile text interpolations into fine-grained text-node effects.
@@ -144,17 +184,25 @@ export function compileTemplate(template: string, context: any): Element {
   textNodes.forEach((textNode) => {
     const source = textNode.nodeValue ?? '';
     if (!/\{\{[^}]+\}\}/.test(source)) return;
-
+    const target = resolveNode(textNode);
+    let firstRun = true;
     effect(() => {
       const rendered = source.replace(/\{\{([^}]+)\}\}/g, (_match, expression) => {
         const value = evaluateExpression(String(expression).trim(), context);
         return value === undefined || value === null ? '' : String(value);
       });
-      textNode.nodeValue = rendered;
+      // Hydration: preserve server text until the value actually changes.
+      if (firstRun && adoptPairs && options.preserveServerText) {
+        firstRun = false;
+        return;
+      }
+      firstRun = false;
+      target.nodeValue = rendered;
     });
   });
 
   // Return the first child (the actual template content)
+  if (adoptRoot) return adoptRoot;
   return container.firstElementChild as Element || container;
 }
 
@@ -239,7 +287,7 @@ registerDirective('for', {
           ...(indexName ? { [indexName]: index } : {}),
         });
         const scope = effectScope(true);
-        const element = scope.run(() => compileTemplate(templateElement.outerHTML, context));
+        const element = scope.run(() => compileTemplate(templateElement.outerHTML, context)) as Element;
         const block = { key, element, scope, context };
         nextBlocks.set(key, block);
         ordered.push(element);
