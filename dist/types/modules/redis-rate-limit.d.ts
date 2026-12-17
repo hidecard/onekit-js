@@ -1,4 +1,4 @@
-import type { RateLimitStore } from './server';
+import type { RateLimitStore } from './server.js';
 export interface RedisRateLimitClient {
     /** ioredis-compatible EVAL signature. The application owns the Redis connection. */
     eval(script: string, keyCount: number, ...keysAndArguments: string[]): Promise<unknown>;

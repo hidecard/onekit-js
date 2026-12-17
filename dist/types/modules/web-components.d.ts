@@ -1,4 +1,4 @@
-import { ComponentDefinition } from './component';
+import { ComponentDefinition } from './component.js';
 interface WebComponentOptions {
     extends?: string;
     observedAttributes?: string[];

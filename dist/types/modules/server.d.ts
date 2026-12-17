@@ -1,4 +1,4 @@
-import { DependencyInjector } from '../core/di';
+import { DependencyInjector } from '../core/di.js';
 export type ServerMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS' | 'HEAD' | '*';
 export interface ServerErrorOptions {
     status?: number;

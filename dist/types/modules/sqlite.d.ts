@@ -1,4 +1,4 @@
-import type { DatabaseAdapter } from './server';
+import type { DatabaseAdapter } from './server.js';
 export interface SQLiteStatement {
     all(...parameters: readonly unknown[]): readonly unknown[];
     run(...parameters: readonly unknown[]): {

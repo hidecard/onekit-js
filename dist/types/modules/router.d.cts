@@ -1,0 +1,182 @@
+import type { ErrorBoundary, LoadingBoundary } from '../core/error-handler.cjs';
+import type { HeadManager, HeadMetadata } from './head.cjs';
+import type { QueryClient, QueryKey, QueryOptions } from './query.cjs';
+import { type VNode } from './vdom.cjs';
+export type RouteParams = Record<string, string>;
+export type QueryParams = Record<string, string | string[]>;
+export interface RouteLocation<Params extends RouteParams = RouteParams> {
+    path: string;
+    fullPath: string;
+    params: Params;
+    query: QueryParams;
+    hash: string;
+}
+export interface RouteMatch<Params extends RouteParams = RouteParams> {
+    route: Route;
+    location: RouteLocation<Params>;
+}
+/** Context shared by guards, loaders, handlers, and query-key factories. */
+export interface RouteContext<Params extends RouteParams = RouteParams, AppContext = unknown> {
+    to: RouteLocation<Params>;
+    from: RouteLocation | null;
+    matched?: readonly RouteMatch[];
+    /** Aborted when this navigation is superseded or the router is stopped. */
+    signal?: AbortSignal;
+    /** Optional application context supplied through RouterOptions.context. */
+    context: AppContext;
+}
+export type Awaitable<T> = T | Promise<T>;
+export type NavigationResult = void | boolean | string | RouteLocation;
+export type RouteGuard<Params extends RouteParams = RouteParams, AppContext = unknown> = (context: RouteContext<Params, AppContext>) => Awaitable<NavigationResult>;
+export type RouteLoader<Params extends RouteParams = RouteParams, Data = unknown, AppContext = unknown> = (context: RouteContext<Params, AppContext>) => Awaitable<Data>;
+export type RouteLoaderData<Loader extends RouteLoader> = Awaited<ReturnType<Loader>>;
+export type RouteQueryKey<AppContext = unknown> = QueryKey | ((context: RouteContext<RouteParams, AppContext>) => QueryKey);
+export type RouteComponentLoader = () => unknown | Promise<unknown>;
+export type ScrollBehavior = (to: RouteLocation, from: RouteLocation | null) => void | Promise<void>;
+/** JSON-safe route metadata emitted for SSR preload and client hydration planning. */
+export interface RouteManifestEntry {
+    path: string;
+    parentPath?: string;
+    hasLoader: boolean;
+    hasLazyComponent: boolean;
+    queryKey?: QueryKey;
+    meta?: Record<string, unknown>;
+}
+export interface RouteManifest {
+    version: 1;
+    routes: readonly RouteManifestEntry[];
+}
+export declare function createRouteManifest(routes?: readonly Route[]): RouteManifest;
+export interface Route<Params extends RouteParams = RouteParams, Data = unknown, AppContext = unknown> {
+    path: string;
+    component?: unknown;
+    /** Parent route component used as a layout when this route has children. */
+    layout?: unknown;
+    lazy?: RouteComponentLoader;
+    handler?: (context?: RouteContext<Params, AppContext>) => Awaitable<void>;
+    beforeEnter?: RouteGuard<Params, AppContext>;
+    loader?: RouteLoader<Params, Data, AppContext>;
+    /** Optional QueryClient cache key for the route loader. */
+    queryKey?: RouteQueryKey<AppContext>;
+    /** Query freshness options used when `queryKey` and a router QueryClient are configured. */
+    queryOptions?: QueryOptions<Data>;
+    children?: readonly Route[];
+    meta?: Record<string, unknown>;
+    /** Route-level document metadata composed from parent to leaf. */
+    head?: HeadMetadata;
+}
+export interface MatchedRoute {
+    route: Route;
+    location: RouteLocation;
+    data?: unknown;
+    /** Parent-to-leaf route records for nested layouts. */
+    matched?: readonly RouteMatch[];
+    /** Loader results in parent-to-leaf order; `data` remains the leaf result for compatibility. */
+    dataByRoute?: readonly unknown[];
+    /** Resolved parent-to-leaf components for layout composition. */
+    components?: readonly unknown[];
+}
+/** JSON-safe route-loader data captured from a committed SSR match for one client handoff. */
+export interface RouteDataSnapshot {
+    version: 1;
+    fullPath: string;
+    routes: readonly {
+        path: string;
+        data?: unknown;
+    }[];
+}
+export interface RouterOptions<AppContext = unknown> {
+    /** Optional application services/context exposed to route callbacks. */
+    context?: AppContext;
+    mode?: 'history' | 'hash' | 'memory';
+    base?: string;
+    initialPath?: string;
+    notFound?: Route;
+    beforeEach?: RouteGuard;
+    afterEach?: (context: Omit<RouteContext, 'matched'> & {
+        matched: MatchedRoute | null;
+        routeMatches?: readonly RouteMatch[];
+    }) => void;
+    scrollBehavior?: ScrollBehavior;
+    errorBoundary?: ErrorBoundary<unknown>;
+    /** Optional QueryClient used by routes with `queryKey`. */
+    queryClient?: QueryClient;
+    /** Optional loading boundary tracking route loader pending state. */
+    loadingBoundary?: LoadingBoundary<unknown>;
+    /** Optional head manager updated after a navigation commits. */
+    head?: HeadManager;
+}
+type Listener = (to: RouteLocation, from: RouteLocation | null) => void;
+export type MatchedRouteListener = (matched: MatchedRoute | null, from: RouteLocation | null) => void;
+export type RouterViewRender = (matched: MatchedRoute) => VNode | string | null;
+export interface RouterViewOptions {
+    target: Element;
+    render: RouterViewRender;
+}
+export interface RouterViewController {
+    dispose(): void;
+}
+export declare class Router<AppContext = unknown> {
+    private routes;
+    private listeners;
+    private matchedListeners;
+    private current;
+    private currentMatch;
+    private started;
+    private navigationToken;
+    private activeNavigation?;
+    private hydratedRouteData?;
+    private startPromise?;
+    private lazyPromises;
+    private readonly options;
+    private readonly popstateHandler;
+    constructor(routes?: readonly Route[], options?: RouterOptions<AppContext>);
+    addRoute(route: Route): this;
+    removeRoute(path: string): boolean;
+    get routesList(): readonly Route[];
+    /** Return a serializable manifest for SSR preload links and client route planning. */
+    getManifest(): RouteManifest;
+    getCurrentPath(): string;
+    getCurrentLocation(): RouteLocation | null;
+    subscribe(listener: Listener): () => void;
+    /** Subscribe to committed route matches with loader data and components. */
+    subscribeMatched(listener: MatchedRouteListener): () => void;
+    getCurrentRoute(): MatchedRoute | null;
+    /** Export the committed route-loader data for a trusted SSR-to-client handoff. */
+    dehydrate(): RouteDataSnapshot | null;
+    /** Queue one trusted SSR route-data snapshot for reuse by the next matching navigation. */
+    hydrate(snapshot: RouteDataSnapshot): void;
+    start(): Promise<MatchedRoute | null>;
+    stop(): void;
+    navigate(path: string): Promise<MatchedRoute | null>;
+    /** Resolve guards and route data without committing history or changing current state. */
+    prefetch(path: string): Promise<MatchedRoute | null>;
+    back(): void;
+    forward(): void;
+    resolve(input: string, push?: boolean, redirectDepth?: number): Promise<MatchedRoute | null>;
+    private match;
+    private recordsFor;
+    private consumeHydratedData;
+    private loadRoute;
+    private resolveQueryKey;
+    private runGuard;
+    private ensureLazyComponent;
+    private followRedirect;
+    private updateHead;
+    private notify;
+    private applyBase;
+    private removeBase;
+    private readBrowserPath;
+    private commit;
+}
+/**
+ * Bind committed router matches to an application-owned view renderer.
+ *
+ * The router remains data-resolution-first: callers choose how a MatchedRoute
+ * becomes a VNode or text, while this helper owns subscription, patching, and
+ * cleanup of the target subtree.
+ */
+export declare function createRouterView(router: Router, options: RouterViewOptions): RouterViewController;
+export declare function createRouter<AppContext = unknown>(routes?: readonly Route[], options?: RouterOptions<AppContext>): Router<AppContext>;
+export declare const router: Router<unknown>;
+export {};

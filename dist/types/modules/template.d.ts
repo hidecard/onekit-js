@@ -12,5 +12,7 @@ export interface DirectiveHandler {
     unbind?: (ctx: DirectiveContext) => void;
 }
 export declare function registerDirective(name: string, handler: DirectiveHandler): void;
-export declare function compileTemplate(template: string, context: any): Element;
+export declare function compileTemplate(template: string, context: any, adoptRoot?: Element, options?: {
+    preserveServerText?: boolean;
+}): Element | null;
 export declare function initTemplateEngine(): void;

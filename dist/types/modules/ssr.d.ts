@@ -1,4 +1,4 @@
-import { VNode } from './vdom';
+import { VNode } from './vdom.js';
 export interface SSRContext {
     head?: string[];
     body?: string[];

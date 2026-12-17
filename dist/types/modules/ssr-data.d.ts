@@ -1,5 +1,5 @@
-import type { DehydratedQueryState, QueryClient } from './query';
-import type { RouteDataSnapshot, Router } from './router';
+import type { DehydratedQueryState, QueryClient } from './query.js';
+import type { RouteDataSnapshot, Router } from './router.js';
 export type RouteDataTransportValue = null | boolean | number | string | RouteDataTransportValue[] | {
     [key: string]: RouteDataTransportValue;
 };

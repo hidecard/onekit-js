@@ -1,7 +1,7 @@
-import type { ErrorBoundary, LoadingBoundary } from '../core/error-handler';
-import type { HeadManager, HeadMetadata } from './head';
-import type { QueryClient, QueryKey, QueryOptions } from './query';
-import { type VNode } from './vdom';
+import type { ErrorBoundary, LoadingBoundary } from '../core/error-handler.js';
+import type { HeadManager, HeadMetadata } from './head.js';
+import type { QueryClient, QueryKey, QueryOptions } from './query.js';
+import { type VNode } from './vdom.js';
 export type RouteParams = Record<string, string>;
 export type QueryParams = Record<string, string | string[]>;
 export interface RouteLocation<Params extends RouteParams = RouteParams> {

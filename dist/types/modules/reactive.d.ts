@@ -13,6 +13,9 @@ interface EffectFn {
     cleanups: EffectCleanup[];
     options?: EffectOptions;
     stopped?: boolean;
+    children?: Set<EffectFn>;
+    rerunRequested?: boolean;
+    isComputed?: boolean;
 }
 export interface EffectOptions {
     lazy?: boolean;
