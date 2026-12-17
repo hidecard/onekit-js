@@ -105,18 +105,20 @@ by the owner, and no RFC-dependent Stable API was implemented in this batch.
    Node binary instead of spawning `npm.cmd` with `shell:false`
    (CVE-2024-27980 `EINVAL`), with a quoted-shell fallback and unit tests
    simulating the win32 spawn choice.
-3. Router/query mediums: post-commit handler/listener failure semantics,
-   hash-mode `hashchange`, memory-mode back/forward stack, prefetch
-   boundary side effects, loading-boundary flicker between nested loaders,
-   query key collisions (`'["a"]'` vs `['a']` — fixed with type-tagged
-   keys + legacy snapshot migration), `createApp` double-mount
-   leak, dehydrated error queries breaking SSR payload creation.
-4. CLI mediums: library-mode build hijacking Vite apps with `src/index.ts`,
-   no emitted types, stale `dist/` artifacts surviving builds into the
-   tarball. Fixed: `--version`/`-v`, `help <command>` and `<command>
-   --help`, npm-invalid package names rejected, starter `.gitignore`,
-   starter `engines`, and the starter's `allowedHosts: true` bypass
-   removed.
+3. Router/query/CLI mediums — **fixed in the mediums batch** (regression
+   suites `tests/router-mediums-regressions.test.ts`,
+   `tests/query-mediums-regressions.test.ts`,
+   `tests/cli-mediums-regressions.test.ts`): hash-mode `hashchange`,
+   memory-mode back/forward stack, prefetch boundary side effects,
+   loading-boundary flicker, `createApp` double-mount leak, post-commit
+   handler/listener failure isolation, dehydrated error queries in SSR
+   payloads, query cancel/backoff/abort-refcount/deep-key collisions,
+   server-data cache-failure tolerance, CLI library-mode hijacking Vite
+   apps, library type emission, and stale `dist/` cleanup. Remaining
+   known limits: guard-cancelled browser back/forward can leave URL and
+   current route diverged; no query `gcTime`/max-size or mutation-queue
+   API (owner/API decision); CLI output `package.json` spreads source
+   `exports` unchanged.
 
 ## Clean areas verified
 
