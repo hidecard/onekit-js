@@ -2,5 +2,8 @@
 'use strict';
 const root = require('../onekit.cjs');
 module.exports = {
+  createPrerenderFileMap: root.createPrerenderFileMap,
+  prerenderFilePath: root.prerenderFilePath,
   prerenderRoutes: root.prerenderRoutes,
+  prerenderRoutesToFiles: root.prerenderRoutesToFiles,
 };
