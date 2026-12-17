@@ -647,6 +647,67 @@ function validateStorageKey(key) {
     ];
     return !dangerousKeys.includes(key) && typeof key === 'string' && key.length > 0;
 }
+// Update security configuration
+function updateSecurityConfig(config) {
+    securityConfig = { ...securityConfig, ...config };
+}
+// Get current security configuration
+function getSecurityConfig() {
+    return { ...securityConfig };
+}
+// Generate Content Security Policy header
+function generateCSPHeader(directives) {
+    const defaultDirectives = {
+        'default-src': ["'self'"],
+        'script-src': ["'self'"],
+        'style-src': ["'self'", "'unsafe-inline'"],
+        'img-src': ["'self'", 'data:', 'https:'],
+        'font-src': ["'self'"],
+        'connect-src': ["'self'"],
+        'object-src': ["'none'"],
+        'base-uri': ["'self'"],
+        'form-action': ["'self'"]
+    };
+    const finalDirectives = { ...defaultDirectives, ...directives };
+    return Object.entries(finalDirectives)
+        .map(([key, values]) => `${key} ${values.join(' ')}`)
+        .join('; ');
+}
+// Validate JSON input for security
+function validateJSON(jsonString) {
+    if (!securityConfig.enableValidation)
+        return true;
+    try {
+        const parsed = JSON.parse(jsonString);
+        // Check for prototype pollution attempts
+        const checkObject = (obj) => {
+            if (obj === null || typeof obj !== 'object')
+                return true;
+            if (Array.isArray(obj))
+                return obj.every(checkObject);
+            return Object.keys(obj).every(key => {
+                if (['__proto__', 'constructor', 'prototype'].includes(key))
+                    return false;
+                return checkObject(obj[key]);
+            });
+        };
+        return checkObject(parsed);
+    }
+    catch {
+        return false;
+    }
+}
+// Sanitize user input for database/storage
+function sanitizeInput(input) {
+    if (!securityConfig.enableSanitization)
+        return input;
+    return input
+        .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+        .replace(/javascript:/gi, '')
+        .replace(/vbscript:/gi, '')
+        .replace(/on\w+\s*=/gi, '')
+        .replace(/\0/g, ''); // Remove null bytes
+}
 
 // Core OneKit functionality
 class OneKit {
@@ -8238,6 +8299,7 @@ exports.createStreamingBoundary = createStreamingBoundary;
 exports.debounce = debounce;
 exports.decodeRSCFlight = decodeRSCFlight;
 exports.deepClone = deepClone;
+exports.deepCloneSafe = deepCloneSafe;
 exports.defineComponent = defineComponent;
 exports.defineController = defineController;
 exports.defineHandler = defineHandler;
@@ -8265,6 +8327,7 @@ exports.filePathToRoutePath = filePathToRoutePath;
 exports.findFileRouteConflicts = findFileRouteConflicts;
 exports.fireEvent = fireEvent;
 exports.flush = flush;
+exports.generateCSPHeader = generateCSPHeader;
 exports.generateId = generateId;
 exports.get = get;
 exports.getActiveScopeDiagnostics = getActiveScopeDiagnostics;
@@ -8277,6 +8340,7 @@ exports.getDevToolsTargetId = getDevToolsTargetId;
 exports.getInstance = getInstance;
 exports.getResourceGraph = getResourceGraph;
 exports.getRuntimeEnvironment = getRuntimeEnvironment;
+exports.getSecurityConfig = getSecurityConfig;
 exports.h = h;
 exports.hotUpdateComponent = hotUpdateComponent;
 exports.hydrate = hydrate;
@@ -8284,6 +8348,7 @@ exports.initTemplateEngine = initTemplateEngine;
 exports.isClient = isClient;
 exports.isClientRuntime = isClientRuntime;
 exports.isDevToolsEnabled = isDevToolsEnabled;
+exports.isSafeURL = isSafeURL;
 exports.isServer = isServer;
 exports.isServerRuntime = isServerRuntime;
 exports.jsonResponse = jsonResponse;
@@ -8344,6 +8409,10 @@ exports.resumeStreamingBoundaryChunk = resumeStreamingBoundaryChunk;
 exports.routeHref = routeHref;
 exports.router = router;
 exports.safeMethod = safeMethod;
+exports.sanitizeHTML = sanitizeHTML;
+exports.sanitizeInput = sanitizeInput;
+exports.sanitizeStyleValue = sanitizeStyleValue;
+exports.sanitizeURL = sanitizeURL;
 exports.securityMiddleware = securityMiddleware;
 exports.serverErrorResponse = serverErrorResponse;
 exports.serverMiddleware = serverMiddleware;
@@ -8363,9 +8432,13 @@ exports.trapFocus = trapFocus;
 exports.unbindHydratedComponent = unbindHydratedComponent;
 exports.unmount = unmount;
 exports.updateComponentProps = updateComponentProps;
+exports.updateSecurityConfig = updateSecurityConfig;
 exports.useStore = useStore;
 exports.validateAccessibility = validateAccessibility;
 exports.validateBody = validateBody;
+exports.validateJSON = validateJSON;
+exports.validateSelector = validateSelector;
+exports.validateStorageKey = validateStorageKey;
 exports.vdomPatch = patch$1;
 exports.waitFor = waitFor;
 exports.watch = watch;
