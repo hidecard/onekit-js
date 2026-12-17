@@ -1,9 +1,10 @@
 # Publish Dry-Run Checklist — onekit-js 3.2.0 release line
 
-Status: **DRY-RUN ONLY. Nothing in this document has been published, tagged, or
-pushed.** Smith has **not** approved publishing. Every publish/tag command below
-is gated on his explicit approval (see [Decision gate](#decision-gate)). The
-route-data lifecycle RFC remains deferred and is not part of this release.
+Status: **APPROVED 2026-12-17 — Smith approved "Publish 3.2.0". Nothing has
+been published or tagged yet**; this document is now the live publish plan.
+Publish/tag steps run via the Browser/GitHub web UI route (parent), in the
+exact tag order in Phase 4. The route-data lifecycle RFC remains deferred and
+is not part of this release.
 
 - Dry-run date: 2026-12-17, against local `main` at `08f0ee3`.
 - Toolchain used for the dry-run: Node `v24.22.1`, npm `10.9.4`.
@@ -148,7 +149,7 @@ missing `files` content. Rules that follow:
 
 ### Phase 0 — Decision gate
 
-- [ ] Smith explicitly approves publishing this exact set:
+- [x] Smith explicitly approves publishing this exact set (approved 2026-12-17):
       `onekit-js@3.2.0`, `create-onekit@1.0.10`,
       `@onekit-js/redis|deno-kv|vercel-global-config@0.1.0`.
 - [ ] Route chosen: workflow (preferred, provenance) or local (see below).
@@ -383,7 +384,7 @@ Re-run the pack evidence before tagging; findings 5–10 remain open.
 
 Approval checklist for Smith:
 
-- [ ] Publish `onekit-js@3.2.0` + `create-onekit@1.0.10` +
+- [x] Publish `onekit-js@3.2.0` + `create-onekit@1.0.10` + (approved 2026-12-17)
       `@onekit-js/redis|deno-kv|vercel-global-config@0.1.0`.
 - [ ] Route: workflow with provenance (trusted publishing confirmed) or local.
 - [ ] Findings 1–3, 7 fixed first, or accepted as-is.
