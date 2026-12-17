@@ -1,6 +1,6 @@
 # OneKit JS V3 API Stability Matrix
 
-This document defines the public-contract policy for OneKit JS `3.1.19`. A **Stable** API has a documented signature, declaration output, ESM/CJS import coverage, regression tests, and backward-compatibility expectations within the V3 major line. An **Experimental** API is public and usable, but its scheduling, adapter, or platform behavior may receive additive changes before a future stability declaration. An **Internal** API is not part of the supported application contract and may change without notice.
+This document defines the public-contract policy for the published OneKit JS `3.1.19` stable release and the unpublished `3.2.0` release candidate in this repository (with `create-onekit@1.0.10` as the unpublished starter candidate; `create-onekit@1.0.9` is the published starter). Candidate-only surfaces below are not available from npm until 3.2.0 is published. A **Stable** API has a documented signature, declaration output, ESM/CJS import coverage, regression tests, and backward-compatibility expectations within the V3 major line. An **Experimental** API is public and usable, but its scheduling, adapter, or platform behavior may receive additive changes before a future stability declaration. An **Internal** API is not part of the supported application contract and may change without notice.
 
 ## Public stability matrix
 
@@ -21,6 +21,8 @@ This document defines the public-contract policy for OneKit JS `3.1.19`. A **Sta
 | Experimental RSC-style records, client references, `encodeRSCFlight()`/`decodeRSCFlight()`, `resolveRSCFlight()`, and `createRSCFlightStream()` | Experimental | Bounded versioned records, serializable-model checks, explicit resolver behavior, malformed-input rejection, prototype-pollution-key rejection, abort-aware streaming, and inert SSR script transport are tested. This is not React Flight/RSC compatibility and does not provide compiler transforms, bundle splitting, component execution, Server Functions, or navigation semantics. |
 | Edge deployment adapter, `detectEdgeRuntime()`, `assertEdgeRuntime()`, `createEdgeRequestContext()`, and `EdgeHandler.schedule()` | Experimental | Fetch-native direct delegation, capability failure checks, streamed response identity, optional Web Crypto requirements, `waitUntil()` forwarding, and scheduled-task bridging are tested. Vendor bindings, environment typing, CDN headers, durable ISR storage, and platform manifests remain outside the core package. |
 | Web Components integration, accessibility helpers, storage, animation, head management | Stable | Public declarations and subpath imports are covered; browser-specific behavior follows the documented platform limits. |
+| Security helpers (`sanitizeHTML`, `sanitizeInput`, `sanitizeURL`, `isSafeURL`, `validateJSON`, `validateSelector`, `validateStorageKey`, `generateCSPHeader`, `updateSecurityConfig`, `getSecurityConfig`) | Stable | Exported from the root entry point and covered by regression tests. They reduce renderer/SSR risk but do not replace server-side authorization, CSRF protection, secure cookies, or context-appropriate output encoding. |
+| Unified route-data lifecycle contract (route-level data, typed navigation, failure boundaries, SSR payload reuse as one contract) | Deferred — not Stable | The route-data RFC is awaiting owner approval; no RFC-dependent API is implemented as Stable. Build only on the existing Stable-baseline router loaders/one-shot snapshot handoff and the Experimental secure transport above. |
 | Runtime diagnostics and error reporting | Stable baseline | Normalized error reports and isolated reporter failures are covered; external telemetry transport is application-owned. |
 
 ## Release gates
@@ -32,6 +34,7 @@ npm run type-check
 npm test -- --runInBand
 npm run build
 npm run verify:declarations
+npm run verify:docs
 npm run verify:api-contract
 npm run verify:package
 ```
@@ -42,8 +45,10 @@ npm run verify:package
 
 The V3 major line may add exports and optional capabilities without breaking existing imports. Existing Stable signatures, return shapes, lifecycle rules, and documented error behavior require a migration note before a breaking change. Experimental APIs must carry an explicit label in their API documentation and release notes. Removing or materially changing an Experimental API still requires a changelog entry and a migration note when users could reasonably have adopted it.
 
+Node.js support is a split floor: the `onekit-js` library and CLI support Node.js 18+ (`engines: >=18`), while generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0` (Node 18/21 and 22.0–22.11 are not supported for the starter toolchain). Known candidate limitations: a guard-cancelled browser back/forward navigation can leave the URL and current route diverged; the query client has no `gcTime`/max-size eviction or mutation-queue API; CLI library-mode output copies the source `exports` map unchanged; and the Windows delegated-command fix still awaits real-Windows CI verification (see [PRODUCTION_AUDIT.md](./PRODUCTION_AUDIT.md)).
+
 Browser support, SSR adapter support, and backend driver support are separate contracts. The core package does not bundle database or Redis vendor drivers, and applications remain responsible for credentials, migrations, indexes, retries, connection pools, and deployment-specific resource limits.
 
 ## Current audit notes
 
-The published `3.1.19` release records **195 Jest tests**. The current continuation working tree adds secure route-data, cache tags, file-route conflicts/associations, generated declaration/module coverage, explicit composition, prerender/SSG coverage, ISR cache-aware revalidation, and transitive component-boundary coverage; the final release count is regenerated after the complete validation matrix and release artifacts are updated. Release-facing historical counts remain tied to the version they describe until the next package release is cut.
+The published `3.1.19` release records **35 Jest suites / 195 tests**; that is a historical count tied to 3.1.19, not the candidate's. The unpublished `3.2.0` candidate adds secure route-data, cache tags, file-route conflicts/associations, generated declaration/module coverage, explicit composition, prerender/SSG coverage, ISR cache-aware revalidation, transitive component-boundary coverage, per-subpath runtime entries with NodeNext/Node16 declarations, and the 2026-12-17 production-audit regression suites. Its final release count is regenerated at the publish gate rather than quoted here, and no candidate count should be cited as a published-release figure until 3.2.0 is on npm.

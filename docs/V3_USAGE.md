@@ -1,12 +1,19 @@
 # OneKit JS V3 Usage Guide
 
-**Target release candidate:** OneKit JS V3 / 3.2.0
+**Published stable on npm:** `onekit-js@3.1.19` · `create-onekit@1.0.9`
+**Release candidates in this repository (not yet published):** `onekit-js@3.2.0` · `create-onekit@1.0.10`
 **License:** MIT  
 **Runtime:** Browser-first JavaScript and TypeScript
 
 OneKit is a compact reactive JavaScript framework for building component-based browser applications without requiring a large runtime or a prescribed application architecture. The V3 package exposes reactive state, components, templates, JSX helpers, routing, stores, SSR utilities, HTTP helpers, storage, accessibility utilities, security helpers, plugins, dependency injection, animations, and Web Components from one tree-shakeable entry point.
 
-> The examples in this guide use the public package entry point. They are intentionally small and can be copied into a Vite or OneKit CLI project.
+> The examples in this guide use the public package entry point. They are intentionally small and can be copied into a Vite or OneKit CLI project. This guide documents the 3.2.0 candidate; until it is published, `npm install onekit-js` installs the stable 3.1.19 package, which may not contain candidate-only APIs described here. Pin the exact version you tested.
+
+## Production status and limitations
+
+- **Node.js floor (split):** the `onekit-js` library and CLI support Node.js 18+ (`engines: >=18`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
+- **Stability:** streaming SSR, the secure route-data transport, prerender/SSG, ISR, file-route composition, RSC-style records, edge adapters, and the official provider integrations are **Experimental** (see [API_STABILITY.md](./API_STABILITY.md)). The unified route-data lifecycle RFC is **deferred pending owner approval** — no RFC-dependent API is Stable.
+- **Known limitations:** a guard-cancelled browser back/forward navigation can leave the URL and current route diverged; the query client has no `gcTime`/max-size eviction or mutation-queue API; CLI library-mode output copies the source `exports` map unchanged; and the Windows delegated-command fix still awaits real-Windows CI verification. Deployment, secrets, authorization, distributed cache/lock correctness, and vendor drivers remain application-owned. OneKit is not a drop-in React, Next.js, or NestJS replacement, and its RSC-style records are not React Flight compatibility.
 
 ## 1. Installation
 
@@ -29,7 +36,7 @@ The package also exposes subpath metadata for feature-oriented imports. Prefer t
 The CLI is included in the package and provides a zero-configuration starter and a production build command.
 
 ```bash
-npm create onekit@latest my-app
+npm create onekit@1.0.9 my-app
 # or: npx --yes --package=onekit-js onekit create my-app
 # or: npx create-onekit my-app
 cd my-app
@@ -583,6 +590,8 @@ try {
 }
 ```
 
+Hydration diagnostics are additive and opt-in: each mismatch may carry a `key` for keyed nodes, `reportUnexpectedAttributes: true` also reports extra server attributes (off by default), and `maxMismatches` caps collection with `result.truncated` set when the cap is hit. Hydration never rewrites the server DOM; pretty-printed server HTML (whitespace text nodes between elements) is reported as a mismatch by design, so render compact HTML for hydration. SSR render contexts are cloned per render: context `styles` are injected into `<head>`, `scripts` and body content at the end of `<body>`, and missing or duplicate head/body elements are synthesized/merged — still use one context per request. `addToHead`/`addToBody` and script/style element children are trusted developer markup (only closing-tag breakout is neutralized); never put untrusted data there, and unsafe URLs passed to `addScript`/`preload*` helpers are dropped. Boolean props serialize as bare attributes, while non-boolean `true` serializes as `"true"`, consistently across SSR, client rendering, and hydration. `renderToString` throws a clear error for async components — use `StreamingRenderer` for those; streaming emits a DOCTYPE only for an `<html>` root and drains nested boundaries. `withCache` keys are application-scoped, so never share a cache key across users. See the runnable [SSR hydration example](../examples/ssr-hydration/main.mjs).
+
 `StreamingRenderer.renderToStream()` accepts an optional `onError` callback. It receives the original render failure or `AbortError` once, before the stream is aborted, so a server adapter can map the error to its own request logging and recovery policy. Progressive boundaries can emit a visible fallback shell first and a continuation chunk when the async content settles:
 
 ```ts
@@ -727,7 +736,7 @@ Use semantic HTML first, then add ARIA only where it communicates state or relat
 
 ## 13. Security helpers
 
-Use `sanitizeHTML`, `sanitizeInput`, and `sanitizeURL` for untrusted values. `validateJSON`, `validateSelector`, and `validateStorageKey` help reject malformed or dangerous input. `updateSecurityConfig`, `getSecurityConfig`, and `generateCSPHeader` support application-specific security policy configuration.
+The security helpers are exported from the root entry point. Use `sanitizeHTML`, `sanitizeInput`, and `sanitizeURL` for untrusted values. `validateJSON`, `validateSelector`, and `validateStorageKey` help reject malformed or dangerous input. `updateSecurityConfig`, `getSecurityConfig`, and `generateCSPHeader` support application-specific security policy configuration.
 
 ```ts
 import { sanitizeHTML, sanitizeURL, generateCSPHeader } from "onekit-js";
@@ -881,7 +890,7 @@ V3 is the framework-grade API line. The most important V3 additions are `defineC
 
 When migrating an older project, first replace internal module imports with public root imports, then run type-check and the regression suite. Replace manual component-definition identity wrappers with `defineComponent`, use `unmount` for teardown, and use `nextTick` when DOM assertions must wait for the reactive microtask.
 
-Keep the package version, `VERSION` constant, README, CHANGELOG, examples, and website banner synchronized before publishing.
+Keep the package version, `VERSION` constant, README, CHANGELOG, examples, and website banner synchronized before publishing, and label candidate versions as not yet published (with the published stable version named) until npm publication and post-publish verification are complete.
 
 ## Error handling
 
@@ -939,6 +948,9 @@ Run the complete release checks from the repository root:
 npm run type-check
 npm test -- --runInBand
 npm run build
+npm run verify:declarations
+npm run verify:docs
+npm run verify:api-contract
 npm run verify:package
 npm audit --omit=dev
 npm pack --dry-run
@@ -1040,7 +1052,7 @@ The existing `reactive`, `effect`, `watch`, `register`, `create`, and `mount` AP
 
 ## Testing, query, and forms foundations
 
-OneKit 3.1.19 includes a small DOM-first testing foundation from `onekit-js/testing`. `renderTest()` mounts a VNode into an isolated container and provides `rerender()` and `unmount()`; `cleanup()` removes containers registered by the helper; `fireEvent()`, `flush()`, and `waitFor()` support common synchronous and asynchronous component tests.
+Since 3.1.19, OneKit includes a small DOM-first testing foundation from `onekit-js/testing`. `renderTest()` mounts a VNode into an isolated container and provides `rerender()` and `unmount()`; `cleanup()` removes containers registered by the helper; `fireEvent()`, `flush()`, and `waitFor()` support common synchronous and asynchronous component tests.
 
 ```ts
 import { h } from "onekit-js";
@@ -1152,6 +1164,8 @@ await pages.revalidateTag("docs");
 The memory cache is a reference implementation only. Applications own authorization, persistence, distributed locking, webhook verification, eviction, observability, response headers, and deployment policy. ISR does not create RSC/Flight payloads or replace a deployment adapter.
 
 ## Secure SSR route-data handoff
+
+> **Stability: Experimental transport; unified route-data lifecycle RFC deferred.** The existing router loaders and one-shot snapshot handoff are the Stable baseline, and the signed transport below is Experimental. The RFC that would unify route data, typed navigation, failure boundaries, and SSR payload reuse is deferred pending owner approval — no RFC-dependent API is Stable, so do not build on RFC proposals.
 
 `Router.dehydrate()` and `QueryClient.dehydrate()` are local snapshot APIs. For an application-owned server-to-browser handoff, use `createRouteDataPayload()` to apply strict JSON-safe filtering, size/depth/string limits, optional redaction, expiry, URL binding, and optional Web Crypto HMAC signing. Use a request-scoped signing key on the server and never embed that secret in the client bundle.
 
