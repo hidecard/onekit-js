@@ -33,6 +33,16 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
+      # npm trusted publishing (OIDC) requires npm CLI >= 11.5.1 and
+      # Node >= 22.14.0. Node 22.x latest satisfies the Node floor, but its
+      # bundled npm is 10.x, which never performs the OIDC token exchange
+      # and fails publish with E404 on PUT. Upgrade npm before any publish.
+      - name: Upgrade npm for trusted publishing
+        run: |
+          npm install -g 'npm@^11.5.1'
+          node --version
+          npm --version
+
       - name: Install workspace dependencies
         run: npm ci
 
