@@ -28,12 +28,22 @@ export interface HydrationMismatch {
     kind: 'tag' | 'text' | 'missing' | 'unexpected' | 'attribute';
     expected: string;
     actual: string;
+    /** Key of the VNode that produced this mismatch, when it was keyed. */
+    key?: string | number;
 }
 export interface HydrationOptions {
     /** Receive each mismatch as soon as the hydration walk completes. */
     onMismatch?: (mismatch: HydrationMismatch) => void;
     /** Throw after collecting mismatches instead of continuing silently. */
     throwOnMismatch?: boolean;
+    /**
+     * Also report server attributes the client VNode does not declare.
+     * Off by default because server markup commonly carries mount ids and
+     * framework attributes the VNode does not own.
+     */
+    reportUnexpectedAttributes?: boolean;
+    /** Cap collected mismatches (events/refs still attach); see `truncated`. */
+    maxMismatches?: number;
 }
 export declare class HydrationMismatchError extends Error {
     readonly mismatches: readonly HydrationMismatch[];
@@ -43,6 +53,8 @@ export interface HydrationResult {
     mismatches: HydrationMismatch[];
     hasMismatch: boolean;
     firstMismatch?: HydrationMismatch;
+    /** True when `maxMismatches` capped the collected diagnostics. */
+    truncated: boolean;
     dispose: () => void;
 }
 export declare function hydrate(rootElement: Element, vnode: VNode, options?: HydrationOptions): HydrationResult;
@@ -71,8 +83,10 @@ export declare class StreamingRenderer {
     constructor(context?: SSRContext);
     renderToStream(vnode: AsyncVNode, options?: StreamingRenderOptions): Promise<ReadableStream<string>>;
     private renderAsync;
+    private collectAsync;
     private renderVNodeAsync;
-    private renderVNodeToStringAsync;
+    /** Stream a full document: merged head, then progressively streamed body. */
+    private renderHtmlAsync;
     getContext(): SSRContext;
 }
 /** Apply a resolved boundary payload emitted by `StreamingRenderer` to a hydrated shell. */
@@ -86,8 +100,11 @@ export interface StreamingPayloadSnapshot {
 export declare function readStreamingPayloads(root: ParentNode, options?: Pick<StreamingPayloadOptions, 'routeDataId' | 'rscPayloadId'>): StreamingPayloadSnapshot;
 export declare function resumeStreamingBoundaryChunk(root: ParentNode, chunk: string): boolean;
 export declare function createSSRContext(): SSRContext;
+/** Append trusted, developer-authored markup to the document head. */
 export declare function addToHead(context: SSRContext, content: string): void;
+/** Append trusted, developer-authored markup to the end of the document body. */
 export declare function addToBody(context: SSRContext, content: string): void;
+/** Add CSS rendered in a head `<style>` element; closing-tag breakouts are neutralized. */
 export declare function addStyle(context: SSRContext, css: string): void;
 export declare function addScript(context: SSRContext, src?: string, content?: string): void;
 export declare function setMeta(context: SSRContext, name: string, content: string): void;
