@@ -2,6 +2,7 @@
 // Re-exports exactly the ./jsx-runtime declaration surface from the shared root bundle.
 export {
   Fragment,
+  createJSXElement,
   jsxRuntime as default,
   h,
   jsxRuntime as jsx,

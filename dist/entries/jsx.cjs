@@ -4,6 +4,7 @@ const root = require('../onekit.cjs');
 module.exports = {
   Fragment: root.Fragment,
   component: root.component,
+  createJSXElement: root.createJSXElement,
   h: root.h,
   jsx: root.jsx,
   jsxDEV: root.jsxDEV,

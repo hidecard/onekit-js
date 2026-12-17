@@ -3,6 +3,8 @@
 const root = require('../onekit.cjs');
 module.exports = {
   compileTemplate: root.compileTemplate,
+  hasDirective: root.hasDirective,
   initTemplateEngine: root.initTemplateEngine,
   registerDirective: root.registerDirective,
+  unregisterDirective: root.unregisterDirective,
 };

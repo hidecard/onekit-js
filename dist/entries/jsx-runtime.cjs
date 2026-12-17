@@ -3,6 +3,7 @@
 const root = require('../onekit.cjs');
 module.exports = {
   Fragment: root.Fragment,
+  createJSXElement: root.createJSXElement,
   default: root.jsxRuntime,
   h: root.h,
   jsx: root.jsxRuntime,

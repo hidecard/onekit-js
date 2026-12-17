@@ -2,8 +2,11 @@
 'use strict';
 const root = require('../onekit.cjs');
 module.exports = {
+  DEVTOOLS_MAX_HISTORY_SIZE: root.DEVTOOLS_MAX_HISTORY_SIZE,
+  DEVTOOLS_SNAPSHOT_DEFAULTS: root.DEVTOOLS_SNAPSHOT_DEFAULTS,
   OneKit: root.OneKit,
   clearDevToolsDependencies: root.clearDevToolsDependencies,
+  clearDevToolsProfiler: root.clearDevToolsProfiler,
   createErrorBoundary: root.createErrorBoundary,
   createErrorReport: root.createErrorReport,
   createLoadingBoundary: root.createLoadingBoundary,
@@ -21,6 +24,7 @@ module.exports = {
   getCurrentScope: root.getCurrentScope,
   getDependencyGraph: root.getDependencyGraph,
   getDevToolsEffectId: root.getDevToolsEffectId,
+  getDevToolsProfilerSummary: root.getDevToolsProfilerSummary,
   getDevToolsScopeId: root.getDevToolsScopeId,
   getDevToolsTargetId: root.getDevToolsTargetId,
   getResourceGraph: root.getResourceGraph,

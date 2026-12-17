@@ -3,6 +3,7 @@
 export {
   Fragment,
   component,
+  createJSXElement,
   h,
   jsx,
   jsxDEV,

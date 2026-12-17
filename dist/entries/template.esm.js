@@ -2,6 +2,8 @@
 // Re-exports exactly the ./template declaration surface from the shared root bundle.
 export {
   compileTemplate,
+  hasDirective,
   initTemplateEngine,
   registerDirective,
+  unregisterDirective,
 } from '../onekit.esm.js';
