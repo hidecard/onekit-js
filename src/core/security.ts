@@ -73,7 +73,7 @@ export function sanitizeHTML(html: string): string {
 
         const isDangerous = dangerousAttrPatterns.some(pattern => pattern.test(attrName) || pattern.test(attrValue));
 
-        const isDirective = attrName.startsWith('ok-') && /^ok-[a-z][a-z0-9]*(?:\.[a-z0-9_-]+)*$/i.test(attrName);
+        const isDirective = attrName.startsWith('ok-') && /^ok-[a-z][a-z0-9-]*(?:\.[a-z0-9_-]+)*$/i.test(attrName);
         const isAllowed = isDirective || securityConfig.ALLOWED_ATTRIBUTES.some(allowed => {
           if (allowed.endsWith('*')) {
             return attrName.startsWith(allowed.slice(0, -1));
