@@ -84,6 +84,10 @@ OneKit should not currently claim to be a drop-in React replacement, a Next.js r
 
 Teams can use the current release for documentation sites, interactive pages, internal tools, prototypes, and small browser-first applications after pinning the exact version and keeping an escape hatch to standard DOM APIs. For high-risk production applications, wait until async/streaming SSR semantics, the complete CLI workflow, renderer benchmarks, and clean-install release checks are complete.
 
+## Latest audit
+
+See [PRODUCTION_AUDIT.md](./PRODUCTION_AUDIT.md) for the 2026-12-17 production-readiness audit: probe-reproduced findings, the fixed batch, and the remaining confirmed gaps (including publish-blocking subpath type/runtime mismatches) that need owner decisions before 3.2.0.
+
 ## References
 
 [1]: https://react.dev/reference/react React API Reference, React documentation.
