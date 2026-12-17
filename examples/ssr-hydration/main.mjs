@@ -15,7 +15,7 @@ import {
   hydrate,
   renderToString,
   setMeta,
-} from '../../dist/onekit.esm.js';
+} from 'onekit-js';
 
 function App(props) {
   return h('main', { id: 'app' },
