@@ -41,6 +41,12 @@
       "maxDurationMs": 350,
       "warningRatio": 0.8
     },
+    "controlled-inputs": {
+      "size": 200,
+      "rounds": 4,
+      "maxDurationMs": 300,
+      "warningRatio": 0.8
+    },
     "lifecycle-heap": {
       "cycles": 25,
       "updates": 3,
