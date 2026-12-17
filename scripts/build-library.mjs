@@ -14,3 +14,6 @@ try {
 } finally {
   await bundle.close();
 }
+
+// Per-subpath runtime entries + NodeNext-ready declarations (.d.ts/.d.cts).
+await import('./build-package-entries.mjs');

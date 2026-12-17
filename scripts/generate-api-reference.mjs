@@ -32,7 +32,7 @@ function collectDeclarations(file, seen = new Set()) {
     }
     const star = line.match(EXPORT_STAR_RE);
     if (star) {
-      const target = path.resolve(path.dirname(resolved), `${star[1]}.d.ts`);
+      const target = path.resolve(path.dirname(resolved), `${star[1].replace(/\.js$/, '')}.d.ts`);
       for (const [name, entry] of collectDeclarations(target, seen)) names.set(name, entry);
       continue;
     }
@@ -68,7 +68,8 @@ const sections = [];
 let totalExports = 0;
 for (const [name, target] of entries) {
   const specifier = name === '.' ? pkg.name : `${pkg.name}/${name.slice(2)}`;
-  const typesPath = typeof target === 'object' && target.types ? path.resolve(repo, target.types) : null;
+  const typesRel = typeof target === 'object' ? (target.types ?? target.import?.types) : null;
+  const typesPath = typesRel ? path.resolve(repo, typesRel) : null;
   const typeNames = typesPath ? collectDeclarations(typesPath) : new Map();
   let runtimeNames = [];
   try {
@@ -76,8 +77,8 @@ for (const [name, target] of entries) {
   } catch {
     runtimeNames = [];
   }
-  // Subpaths resolve to the shared bundle at runtime, so the declared
-  // module surface (not the bundle namespace) defines each entrypoint.
+  // The declared module surface defines each entrypoint; verify:api-contract
+  // proves the runtime namespace matches it exactly.
   const all = [...typeNames.keys()].sort((a, b) => a.localeCompare(b));
   const runtimeCount = all.filter((name) => runtimeNames.includes(name)).length;
   totalExports += all.length;

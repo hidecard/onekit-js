@@ -34,7 +34,7 @@ function declaredNames(file, seen = new Set(), names = new Set()) {
     const decl = line.match(DECL_RE);
     if (decl) { names.add(decl[1]); continue; }
     const star = line.match(EXPORT_STAR_RE);
-    if (star) { declaredNames(path.resolve(path.dirname(resolved), `${star[1]}.d.ts`), seen, names); continue; }
+    if (star) { declaredNames(path.resolve(path.dirname(resolved), `${star[1].replace(/\.js$/, '')}.d.ts`), seen, names); continue; }
     const list = line.match(EXPORT_LIST_RE);
     if (list) {
       for (const part of list[1].split(',')) {
@@ -52,12 +52,13 @@ async function namesFor(specifier) {
   const subpath = specifier === pkg.name ? '.' : `./${specifier.slice(pkg.name.length + 1)}`;
   const target = pkg.exports?.[subpath];
   const names = new Set();
-  if (target && typeof target === 'object' && target.types) {
-    declaredNames(path.resolve(repo, target.types), new Set(), names);
+  const typesPath = target && typeof target === 'object' ? (target.types ?? target.import?.types) : null;
+  if (typesPath) {
+    declaredNames(path.resolve(repo, typesPath), new Set(), names);
   }
   try {
-    // Subpaths resolve to the shared bundle; only names declared for the
-    // entrypoint count, so samples cannot import another module's API.
+    // Only names declared for the entrypoint count, so samples cannot
+    // import another module's API.
     for (const name of Object.keys(await import(specifier))) {
       if (names.size === 0 || names.has(name)) names.add(name);
     }
