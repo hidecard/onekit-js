@@ -131,6 +131,10 @@ If an example is copied into an application, replace placeholder values such as 
 
 ## Quick start in five minutes
 
+> **Node versions:** the `onekit-js` library and CLI support Node.js 18+.
+> The generated starter uses Vite 7, so starter projects require
+> Node.js 20.19+ or 22.12+ (declared in the starter's `engines` field).
+
 ### Option A: create a new project
 
 The current starter generator is version `1.0.8`:
