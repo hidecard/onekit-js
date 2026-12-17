@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Publish workflows no longer pass `registry-url` to setup-node and `unset NODE_AUTH_TOKEN` before `npm publish`: setup-node's `registry-url` writes an `.npmrc` with `_authToken=${NODE_AUTH_TOKEN}` (unset/empty here), which can make npm skip the OIDC trusted-publishing exchange and fail with E404 on PUT (hypothesis after workflow #6 still E404'd with npm upgraded). `npm publish` defaults to `registry.npmjs.org` via package `publishConfig`; `id-token: write` and the npm `^11.5.1` upgrade stay. If this still fails, the trusted-publisher values on npmjs.com must be checked (owner `hidecard`, repository `onekit-js`, workflow `publish-onekit.yml`, environment blank).
 - Publish workflows now upgrade npm to `^11.5.1` after setup-node: npm trusted publishing (OIDC) requires npm CLI >= 11.5.1 and Node >= 22.14.0; Node 22.x latest meets the Node floor but bundles npm 10.x, which never performs the OIDC exchange and failed publish with E404 on PUT even after the trusted publisher was configured. Applied to `publish-onekit.yml`, `publish-create-onekit.yml`, and `publish-integrations.yml` (`id-token: write` already present in all three).
 
 ### Added
