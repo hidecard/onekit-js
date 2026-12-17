@@ -126,6 +126,8 @@ export declare class Router<AppContext = unknown> {
     private navigationToken;
     private activeNavigation?;
     private hydratedRouteData?;
+    private startPromise?;
+    private lazyPromises;
     private readonly options;
     private readonly popstateHandler;
     constructor(routes?: readonly Route[], options?: RouterOptions<AppContext>);
@@ -151,7 +153,7 @@ export declare class Router<AppContext = unknown> {
     prefetch(path: string): Promise<MatchedRoute | null>;
     back(): void;
     forward(): void;
-    resolve(input: string, push?: boolean): Promise<MatchedRoute | null>;
+    resolve(input: string, push?: boolean, redirectDepth?: number): Promise<MatchedRoute | null>;
     private match;
     private recordsFor;
     private consumeHydratedData;
@@ -159,6 +161,7 @@ export declare class Router<AppContext = unknown> {
     private resolveQueryKey;
     private runGuard;
     private ensureLazyComponent;
+    private followRedirect;
     private updateHead;
     private notify;
     private applyBase;
