@@ -2,14 +2,14 @@
 
 **OneKit JS V3** is a compact, TypeScript-first reactive framework for browser applications. It gives developers explicit building blocks for state, components, templates, JSX/VDOM, routing, stores, forms, data fetching, SSR/hydration, security, testing, and production tooling without forcing a large application architecture.
 
-> **Current release candidate:** `3.2.0`
-> **Starter CLI candidate:** `create-onekit@1.0.10`
+> **Published stable on npm:** `onekit-js@3.1.19` · `create-onekit@1.0.9`
+> **Release candidates in this repository (not yet published):** `onekit-js@3.2.0` · `create-onekit@1.0.10`
 > **License:** MIT
 > **Runtime:** Browser-first JavaScript and TypeScript
 
 OneKit is designed for developers who want a framework that is easy to learn but does not become restrictive as an application grows. You can begin with one reactive object and progressively adopt components, routes, stores, SSR, and typed tooling when the project needs them.
 
-[![TypeScript-first](https://img.shields.io/badge/TypeScript-first-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-3.2.0-0f766e)](CHANGELOG.md)
+[![TypeScript-first](https://img.shields.io/badge/TypeScript-first-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Version](https://img.shields.io/badge/stable-3.1.19-0f766e)](CHANGELOG.md)
 
 ## Documentation navigation
 
@@ -54,11 +54,18 @@ OneKit does not try to hide the browser. DOM elements, events, selectors, reques
 
 V3 keeps these capabilities composable. An application can use only the reactive core, or combine components, routes, stores, SSR, testing, and tooling as it grows.
 
-### Latest production-parity additions
+### Production status and limitations
+
+- **Published stable:** `onekit-js@3.1.19` on npm (`npm install onekit-js` installs this until the candidate is published) and `create-onekit@1.0.9`.
+- **Release candidates (not yet published to npm):** `onekit-js@3.2.0` and `create-onekit@1.0.10`. This repository documents the candidate, so an API described here may not exist in the published `3.1.19` package; pin the exact version you tested.
+- **Node.js floor (split):** the `onekit-js` library and CLI support Node.js 18+ (`engines: >=18`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line, or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
+- **Stability labels matter:** streaming SSR, the secure route-data transport, prerender/SSG, ISR, file-route composition, RSC-style records, edge adapters, and the official provider integrations are **Experimental** (see the [API stability matrix](docs/API_STABILITY.md)). The unified route-data lifecycle RFC is **deferred pending owner approval** — no RFC-dependent API is Stable, and applications should build only on the existing router loaders, one-shot snapshot handoff, and the Experimental transport as documented.
+- **Known limitations:** a guard-cancelled browser back/forward navigation can leave the URL and current route diverged; the query client has no `gcTime`/max-size eviction or mutation-queue API; CLI library-mode output copies the source `exports` map unchanged; and the Windows delegated-command fix is unit-tested with simulated `win32` spawning but still awaits real-Windows CI verification. Deployment, secrets, authorization, distributed cache/lock correctness, and vendor drivers remain application-owned. OneKit is not a drop-in React, Next.js, or NestJS replacement, and its RSC-style records are not React Flight compatibility.
+- **Security helpers are exported** from the root entry point (`sanitizeHTML`, `sanitizeInput`, `sanitizeURL`, `isSafeURL`, `validateJSON`, `validateSelector`, `validateStorageKey`, `generateCSPHeader`, `updateSecurityConfig`, `getSecurityConfig`); they reduce risk but do not replace server-side authorization, CSRF protection, or output encoding.
 
 ### V3.2.0 roadmap
 
-V3.1.19 is the current stable V3 release. The next planned milestone is documented in [V3.2.0 Roadmap](docs/V3.2.0_ROADMAP.md), with a focus on route-level data loading, SSR payload reuse, cancellation and cache contracts, loading/error/not-found boundaries, typed navigation, optional file-based routes, and explicit CSR/SSR/prerender/hybrid rendering modes. These are roadmap commitments under planning and are not presented as stable V3.1.19 APIs.
+V3.1.19 is the current stable, published V3 release; 3.2.0 is the unpublished release candidate in this repository. The candidate milestone is documented in [V3.2.0 Roadmap](docs/V3.2.0_ROADMAP.md), with a focus on route-level data loading, SSR payload reuse, cancellation and cache contracts, loading/error/not-found boundaries, typed navigation, optional file-based routes, and explicit CSR/SSR/prerender/hybrid rendering modes. Candidate-only capabilities are not presented as stable V3.1.19 APIs, and the route-data lifecycle RFC remains deferred (not Stable) pending owner approval.
 
 The current V3 branch also hardens failure handling and teardown behavior for production applications. `createErrorReport(error, context)` converts unknown failures into a normalized `{ context, error: { name, message, stack? } }` payload. Applications can register an optional reporter with `setErrorReporter(reporter)`; reporter failures are isolated and cannot interrupt the application. When the opt-in DevTools bridge is enabled, runtime failures appear as `runtime:error` events. The browser `onekit-error` event remains available for integrations, but applications should review and redact their own messages and stack traces before sending them to an external service.
 
@@ -109,9 +116,9 @@ const edge = createEdgeHandler(app, { requireStreaming: true });
 export default { fetch: (request, env, executionContext) => edge.fetch(request, { env, executionContext }) };
 ```
 
-### Verified V3.1.19 contract
+### Verified V3.1.19 contract (published) and 3.2.0 candidate
 
-The examples in this README are written against the published V3.1.19 package surface. The following table maps the main documented commands and entrypoints to the repository checks that verify them:
+The published-package examples in this README are written against the V3.1.19 surface; sections describing candidate additions apply to the unpublished 3.2.0 candidate and are labelled as such above. The following table maps the main documented commands and entrypoints to the repository checks that verify them:
 
 | Concern | Documented command or import | Verification source |
 |---|---|---|
@@ -125,22 +132,23 @@ The examples in this README are written against the published V3.1.19 package su
 | Clean package verification | `npm run verify:package` | Clean install, CLI smoke check, and published-package export verification |
 | API export-map verification | `npm run verify:api-contract` | Every advertised runtime target plus ESM/CJS subpath import resolution |
 
-The published V3.1.19 validation passes strict TypeScript checking, **35 Jest suites / 195 tests**, production build, declaration verification, clean package verification, real-browser smoke tests (**48 tests across Chromium, Firefox, WebKit, and Microsoft Edge**), and a Chromium CDP lifecycle heap test (**1 passed, 3 intentionally skipped in non-Chromium projects**), including keyed-reorder identity, interaction, large-list timing, DOM-heavy timing, SSR hydration, slot-heavy hydration/update/reorder, and repeated mount/update/unmount coverage, and `git diff --check`. The current V3 continuation additionally validates secure route-data, cache tags, generated route declarations, explicit file-route composition, and transitive component-boundary diagnostics; its release count is finalized at the next release gate. The current benchmark baseline is documented in [Performance Benchmarks](docs/PERFORMANCE_BENCHMARKS.md). Run `npm run benchmark` for runtime measurements, `npm run benchmark:memory` for forced-GC memory measurements, `npm run test:browser` for the Playwright browser matrix, `npm run test:browser:heap` for lifecycle heap snapshots, or `npm run verify:api-contract` for the public ESM/CJS export-map contract. Browser budgets are versioned in `scripts/browser-performance-budgets.json`: keyed-list is 150 ms, DOM-heavy is 200 ms, SSR hydration is 300 ms, slot-heavy hydration is 250 ms, slot-heavy updates are 300 ms, slot-heavy reorders are 350 ms, and lifecycle retained post-GC heap growth is 8 MiB, with workload-specific warnings. The heap test writes before/after Chromium `.heapsnapshot` artifacts and fails when retained heap growth exceeds its hard budget. GitHub Actions runs this check through `.github/workflows/browser-heap-snapshot.yml` on V3 pushes and pull requests, with a manual `workflow_dispatch` option and 14-day diagnostic artifacts. The workflow also restores cache-backed lifecycle heap history, compares the current retained-heap result with the previous Chromium run, and emits a warning for regressions above 25%; the 8 MiB retained-heap budget remains the hard gate. A hard-budget violation fails the CI browser job; warnings create GitHub Actions annotations and reports are retained as artifacts. Runtime and memory reports are emitted under `benchmark-results/`; browser traces and HTML reports are retained by CI on failure. The Vite plugin build may print non-fatal externalization notices for `node:fs`, `node:path`, and `typescript`; these are expected tooling/server externals and do not indicate a failed build.
+The published V3.1.19 validation passes strict TypeScript checking, **35 Jest suites / 195 tests**, production build, declaration verification, clean package verification, real-browser smoke tests (**48 tests across Chromium, Firefox, WebKit, and Microsoft Edge**), and a Chromium CDP lifecycle heap test (**1 passed, 3 intentionally skipped in non-Chromium projects**), including keyed-reorder identity, interaction, large-list timing, DOM-heavy timing, SSR hydration, slot-heavy hydration/update/reorder, and repeated mount/update/unmount coverage, and `git diff --check`. Those suite/test counts are the historical published-3.1.19 figures, not the candidate's: the 3.2.0 candidate additionally validates secure route-data, cache tags, generated route declarations, explicit file-route composition, transitive component-boundary diagnostics, and the 2026-12-17 production-audit regressions (see [Production Audit](docs/PRODUCTION_AUDIT.md)); its final release count is regenerated at the publish gate rather than quoted here. The current benchmark baseline is documented in [Performance Benchmarks](docs/PERFORMANCE_BENCHMARKS.md). Run `npm run benchmark` for runtime measurements, `npm run benchmark:memory` for forced-GC memory measurements, `npm run test:browser` for the Playwright browser matrix, `npm run test:browser:heap` for lifecycle heap snapshots, or `npm run verify:api-contract` for the public ESM/CJS export-map contract. Browser budgets are versioned in `scripts/browser-performance-budgets.json`: keyed-list is 150 ms, DOM-heavy is 200 ms, SSR hydration is 300 ms, slot-heavy hydration is 250 ms, slot-heavy updates are 300 ms, slot-heavy reorders are 350 ms, and lifecycle retained post-GC heap growth is 8 MiB, with workload-specific warnings. The heap test writes before/after Chromium `.heapsnapshot` artifacts and fails when retained heap growth exceeds its hard budget. GitHub Actions runs this check through `.github/workflows/browser-heap-snapshot.yml` on `main`/`V3` pushes and pull requests, with a manual `workflow_dispatch` option and 14-day diagnostic artifacts. The workflow also restores cache-backed lifecycle heap history, compares the current retained-heap result with the previous Chromium run, and emits a warning for regressions above 25%; the 8 MiB retained-heap budget remains the hard gate. A hard-budget violation fails the CI browser job; warnings create GitHub Actions annotations and reports are retained as artifacts. Runtime and memory reports are emitted under `benchmark-results/`; browser traces and HTML reports are retained by CI on failure. The Vite plugin build may print non-fatal externalization notices for `node:fs`, `node:path`, and `typescript`; these are expected tooling/server externals and do not indicate a failed build.
 
 If an example is copied into an application, replace placeholder values such as `HomePage`, `loadReports`, and `createProject` with application-owned implementations. The framework APIs and signatures shown here are the verified part of each example.
 
 ## Quick start in five minutes
 
-> **Node versions:** the `onekit-js` library and CLI support Node.js 18+.
-> The generated starter uses Vite 7, so starter projects require
-> Node.js 20.19+ or 22.12+ (declared in the starter's `engines` field).
+> **Node versions (split floor):** the `onekit-js` library and CLI support Node.js 18+ (`engines: >=18`).
+> The generated starter uses Vite 7 and declares `engines: ^20.19.0 || >=22.12.0`,
+> so starter development/build requires Node.js 20.19+ on the 20 line or 22.12+
+> (Node 18/21 and 22.0–22.11 are not supported for the starter toolchain).
 
 ### Option A: create a new project
 
-The current starter generator is version `1.0.8`:
+The currently published starter generator is version `1.0.9` (`1.0.10` is the unpublished candidate in this repository):
 
 ```bash
-npm create onekit@1.0.8 my-app
+npm create onekit@1.0.9 my-app
 cd my-app
 npm install
 npm run dev
@@ -931,7 +939,7 @@ OneKit includes filtering and regression coverage for common renderer and SSR at
 | SSR leakage | Keep secrets and request-specific values on the server; use route-data redaction/exclusion hooks, bounded parsing, expiry, and optional signing before hydration. |
 | Supply-chain risk | Pin and audit dependencies, review lockfile changes, and run package verification before release. |
 
-Security hardening in the framework reduces risk; it does not make unsafe application input safe automatically.
+The root entry point exports the security helpers `sanitizeHTML`, `sanitizeInput`, `sanitizeURL`, `isSafeURL`, `validateJSON`, `validateSelector`, `validateStorageKey`, `generateCSPHeader`, `updateSecurityConfig`, and `getSecurityConfig`. Security hardening in the framework reduces risk; it does not make unsafe application input safe automatically and does not replace server-side authorization, CSRF protection, secure cookies, or context-appropriate output encoding.
 
 ## Testing and production verification
 
@@ -996,9 +1004,9 @@ import { renderTest, waitFor } from "onekit-js/testing";
 import { oneKitVitePlugin } from "onekit-js/vite";
 ```
 
-The package also exposes `core`, `components`, `ssr`, `head`, `template`, `jsx`, `jsx-runtime`, `animation`, `api`, `a11y`, `storage`, `ergonomics`, `web-components`, `okjs`, `router`, `query`, `forms`, `testing`, and `vite` feature paths. Use only documented public exports; do not import internal files from `src/`.
+The package also exposes `core`, `components`, `reactive`, `store`, `query`, `forms`, `ssr`, `prerender`, `isr`, `rsc`, `edge`, `head`, `template`, `testing`, `okjs`, `jsx`, `jsx-runtime`, `router`, `animation`, `api`, `a11y`, `storage`, `ergonomics`, `web-components`, and `vite` feature paths. Use only documented public exports; do not import internal files from `src/`.
 
-A feature subpath normally shares the main browser bundle while exposing a focused declaration entrypoint. The `vite` subpath is the exception: it exposes the Vite plugin build and should be used only from Vite configuration files.
+Each feature subpath has a generated per-subpath runtime entry (`dist/entries/*`) re-exporting exactly its declared surface, with matching ESM/CJS declarations (`verify:api-contract` proves runtime and types agree). The `vite` subpath is the exception: it exposes the Vite plugin build and should be used only from Vite configuration files.
 
 ## Troubleshooting
 
@@ -1062,7 +1070,7 @@ If a check fails, fix the underlying issue rather than hiding the failure or wea
 
 ### 5. Open a pull request
 
-Push the branch and open a pull request against `V3`. A useful pull request description contains the problem, the design decision, files changed, tests run, security considerations, compatibility notes, and any follow-up work. Reviewers should be able to understand the change without reconstructing the entire conversation.
+Push the branch and open a pull request against `main`. A useful pull request description contains the problem, the design decision, files changed, tests run, security considerations, compatibility notes, and any follow-up work. Reviewers should be able to understand the change without reconstructing the entire conversation.
 
 ## Documentation map
 
@@ -1083,7 +1091,7 @@ Push the branch and open a pull request against `V3`. A useful pull request desc
 
 ## Versioning and release notes
 
-The current framework release is **OneKit JS `3.1.19`**. The current starter CLI release documented here is **`create-onekit@1.0.9`**. The framework package and starter CLI may release independently; always check the command and package name when pinning versions. For upgrade steps and compatibility notes, read the [V3 Migration Guide](MIGRATION_GUIDE.md) and [V3.1.19 Release Notes](docs/V3_RELEASE_NOTES.md).
+The current published framework release is **OneKit JS `3.1.19`**; **`3.2.0` is a release candidate in this repository and is not yet published to npm**. The current published starter CLI release is **`create-onekit@1.0.9`**; **`1.0.10` is its unpublished candidate**. The framework package and starter CLI may release independently; always check the command and package name when pinning versions, and do not pin a candidate version expecting it to resolve from npm before publication. For upgrade steps and compatibility notes, read the [V3 Migration Guide](MIGRATION_GUIDE.md) and [V3.1.19 Release Notes](docs/V3_RELEASE_NOTES.md).
 
 OneKit follows semantic versioning. Additive APIs and fixes should remain compatible within a major version. Breaking changes require migration notes, updated examples, regression coverage, and an explicit changelog entry.
 

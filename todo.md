@@ -134,7 +134,8 @@
   - [x] Production-readiness audit 2026-12-17 (`docs/PRODUCTION_AUDIT.md`): all findings probe-reproduced; fixed batch covers reactive queue/delete/identity/watch batching, router optional segments/redirects/query safety/base root, boundary fallback mounting, query mutation/cancel/hydrate races, server-data invalidation resurrection, SSR fragment/attribute safety, CLI empty-option and create parsing. Regression suite `tests/production-audit-regressions.test.ts` (18 tests). Remaining confirmed gaps documented in the audit doc (publish-blocking subpath type/runtime mismatches, NodeNext types, component update/lifecycle, hydrated reactivity, scheduler diamond/array semantics, Node 18 starter floor, Windows delegated commands) — several need owner decisions before 3.2.0 publish.
   - [x] Production-audit follow-up batch: per-subpath runtime entries (runtime==types for all 26 subpaths, ESM+CJS), NodeNext/Node16 declarations (.d.ts/.d.cts, consumer-verified), component update/lifecycle/destroy guards, hydrated stateful reactivity via server-DOM adoption, DOM-free SSR of stateful components, scheduler diamond/unchanged-computed/array-mutator/self-trigger/nested-effect semantics. Regression suites `tests/production-audit2-regressions.test.ts` + `tests/subpath-entries.test.ts`. Remaining audit gaps: Node 18 starter floor (owner decision), Windows npm.cmd check, router/query and CLI mediums.
 - [x] Add production-focused tests, benchmarks, and release checks for identified critical gaps.
-- [ ] Synchronize production guidance and limitations across README, V3 usage docs, and the permanent website.
+- [x] Synchronize production guidance and limitations across README, V3 usage docs, and the permanent website.
+  - [x] 2026-12-17: publish state (stable 3.1.19/1.0.9, candidates unpublished), split Node floor, deferred route-data RFC, exported security helpers, canonical limitations, stale counts/pins synchronized across README, V3_USAGE, API_STABILITY, PRODUCTION_READINESS and examples/docs website; verify:docs pass, website headless 390/1280 overflow 0.
 - [x] Document remaining roadmap items that cannot be safely completed without architectural scope or user decisions.
 
 ## M1-M3 implementation
@@ -174,19 +175,29 @@
 
 ## Published package verification and next milestone
 
-- [ ] Verify npm registry version, tarball metadata, CLI binary, CJS import, ESM import, and clean temporary-project installation.
-- [ ] Identify the next highest-priority production gap after M1-M3.
-- [ ] Implement the selected production improvement with regression tests.
-- [ ] Synchronize release documentation and validate the new package workflow.
-- [ ] Verify the 3.1.11 and 1.0.0 tarballs in an isolated clean-install project.
+- [x] Verify npm registry version, tarball metadata, CLI binary, CJS import, ESM import, and clean temporary-project installation.
+  - [x] 2026-12-17 registry-verified for published onekit-js@3.1.19 + create-onekit@1.0.9 (bin/engines/tarball integrity, clean install, CJS+ESM+subpath, CLI help, signatures). Candidates 3.2.0/1.0.10 confirmed unpublished (E404); re-run after publish (separate approval).
+- [x] Identify the next highest-priority production gap after M1-M3.
+  - [x] 2026-12-17: SSR render/hydration parity + context isolation identified and implemented in this batch; route-data RFC remains the deferred owner decision.
+- [x] Implement the selected production improvement with regression tests.
+  - [x] SSR parity/hydration batch with tests/ssr-parity-hydration.test.ts (25 tests; 22/22 failed before fix).
+- [x] Synchronize release documentation and validate the new package workflow.
+  - [x] Registry state + recovery/publish instructions recorded in docs/PRODUCTION_READINESS.md; publish itself still owner-gated.
+- [x] Verify the 3.1.11 and 1.0.0 tarballs in an isolated clean-install project.
+  - [x] 2026-12-17: registry tarballs shasum-verified, isolated clean install, CJS/ESM/CLI pass; historic defect noted (3.1.11 runtime VERSION reports 3.1.10).
 
 ## npm CLI resolution incident
 
-- [ ] Inspect npm metadata for 3.1.9 and verify whether the `bin` field was removed during publish.
-- [ ] Verify 3.1.10 local package metadata and identify whether it is published to npm.
-- [ ] Validate `npx onekit create my-app` from a clean temporary project.
-- [ ] Confirm generated starter files and its install/build workflow.
-- [ ] Deliver exact recovery and publish instructions.
+- [x] Inspect npm metadata for 3.1.9 and verify whether the `bin` field was removed during publish.
+  - [x] 2026-12-17: bin was NOT removed — registry metadata and tarball both contain bin.onekit + bin/onekit.js.
+- [x] Verify 3.1.10 local package metadata and identify whether it is published to npm.
+  - [x] 2026-12-17: 3.1.10 IS published with bin/engines; registry tarball package.json is the surviving metadata record.
+- [x] Validate `npx onekit create my-app` from a clean temporary project.
+  - [x] 2026-12-17: reproduced failure; root cause is unrelated onekit@0.0.1 package (no bin) — invocation is invalid and must not appear in docs. Correct forms validated: npm create onekit@latest, npx --package=onekit-js onekit create.
+- [x] Confirm generated starter files and its install/build workflow.
+  - [x] 2026-12-17: published starter files confirmed; install/test/type-check/build pass in clean temp project.
+- [x] Deliver exact recovery and publish instructions.
+  - [x] Recorded in docs/PRODUCTION_READINESS.md (Registry state): recovery is invocation/docs only; publish sequence owner-gated with registry re-verification before any published claim.
 
 ## Vite-style project scaffolder
 
@@ -200,13 +211,17 @@
 
 ## M4 and next M-series milestones
 
-- [ ] Audit SSR render contracts, escaping, request context isolation, head/body output, async rendering, and hydration API behavior.
+- [x] Audit SSR render contracts, escaping, request context isolation, head/body output, async rendering, and hydration API behavior.
+  - [x] 2026-12-17 audit + fixes: per-render cloned context, styles/scripts head/body injection, duplicate/missing head/body merge/synthesis, canonical attr names, boolean vs "true", sanitized styles, raw-text script/style, unsafe URL dropping, DOM-free sanitizeHTML, bounded withCache, clear async renderToString error.
   - [x] Streaming error ownership, original error propagation, AbortSignal cancellation, and deterministic Promise root/child scheduling are covered by regression tests.
-- [ ] Add hydration mismatch detection and diagnostics without mutating the server DOM incorrectly.
-- [ ] Add SSR/client parity tests for text, attributes, boolean props, events, keyed nodes, fragments, and nested components.
+- [x] Add hydration mismatch detection and diagnostics without mutating the server DOM incorrectly.
+  - [x] Flatten-then-walk hydration; additive diagnostics (mismatch key, opt-in reportUnexpectedAttributes, maxMismatches + truncated); server DOM never rewritten; listener cleanup on throw/dispose.
+- [x] Add SSR/client parity tests for text, attributes, boolean props, events, keyed nodes, fragments, and nested components.
+  - [x] tests/ssr-parity-hydration.test.ts: 25 tests covering parity matrix, diagnostics, context isolation, async/streaming concurrency.
 - [x] Add framework-level error boundaries and loading boundary contracts for render, effect, route, loader, and SSR failures.
   - [x] Async error/loading boundaries now ignore stale completions after a newer run or reset.
-- [ ] Add M4 examples, regression tests, and documentation.
+- [x] Add M4 examples, regression tests, and documentation.
+  - [x] examples/ssr-hydration/main.mjs added and run-verified; V3_USAGE documents diagnostics options, context contract, streaming, trusted-markup and withCache warnings.
   - [x] Added streaming failure/cancellation regression tests and updated production-readiness documentation.
 - [x] Define and implement the next CLI/release milestone after the scaffolder.
 - [x] Run full validation, update changelog/docs, and publish-ready the next M-series release.
@@ -229,7 +244,8 @@
 - [x] Install both tarballs into a clean temporary project without repository source paths.
 - [x] Verify root, ESM, CommonJS, SSR, store, and CLI entrypoints from the installed package.
 - [x] Run `npm create onekit@latest` or equivalent tarball scaffolding, then install, test, build, dev, and preview.
-- [ ] Record registry/publish state separately from local tarball validation; never claim publication without registry confirmation.
+- [x] Record registry/publish state separately from local tarball validation; never claim publication without registry confirmation.
+  - [x] docs/PRODUCTION_READINESS.md Registry state section (2026-12-17): latest 3.1.19/1.0.9, candidates unpublished E404, evidence from registry packages only.
 
 ## M7 DevTools foundation
 
