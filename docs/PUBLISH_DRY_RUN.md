@@ -1,6 +1,6 @@
 # Publish Dry-Run Checklist — onekit-js 3.2.0 release line
 
-Status: **SUPERSEDED BY 3.2.1 — Smith approved "Publish 3.2.0" 2026-12-17; the v3.2.0 GitHub release was created but npm publish FAILED E404 (trusted publishing not configured), registry latest stayed 3.1.19, and Smith chose 3.2.1. Auth blocker unchanged: configure npm trusted publisher (hidecard/onekit-js, publish-onekit.yml) or token before tagging v3.2.1. Historical 3.2.0 evidence below; re-run pack counts for 3.2.1. Nothing has
+Status: **SUPERSEDED BY 3.2.1 — Smith approved "Publish 3.2.0" 2026-12-17; the v3.2.0 GitHub release was created but npm publish FAILED E404 (trusted publishing not configured), registry latest stayed 3.1.19, and Smith chose 3.2.1. Auth blocker unchanged: configure npm trusted publisher (hidecard/onekit-js, publish-onekit.yml) or token before tagging v3.2.1. Historical 3.2.0 evidence below; re-run pack counts for 3.2.1. Nothing has Update 2026-12-17 (later): Smith configured the trusted publisher and 3.2.1 publish still failed E404 — root cause: trusted publishing requires npm CLI >= 11.5.1 (Node >= 22.14.0); the workflows used Node 22.x bundled npm 10.x with no upgrade, so no OIDC exchange happened. All three publish workflows now run `npm install -g 'npm@^11.5.1'` after setup-node. Re-tag/re-run after this fix lands on main.
 been published or tagged yet**; this document is now the live publish plan.
 Publish/tag steps run via the Browser/GitHub web UI route (parent), in the
 exact tag order in Phase 4. The route-data lifecycle RFC remains deferred and
