@@ -1,6 +1,6 @@
 # Publish Dry-Run Checklist — onekit-js 3.2.0 release line
 
-Status: **APPROVED 2026-12-17 — Smith approved "Publish 3.2.0". Nothing has
+Status: **SUPERSEDED BY 3.2.1 — Smith approved "Publish 3.2.0" 2026-12-17; the v3.2.0 GitHub release was created but npm publish FAILED E404 (trusted publishing not configured), registry latest stayed 3.1.19, and Smith chose 3.2.1. Auth blocker unchanged: configure npm trusted publisher (hidecard/onekit-js, publish-onekit.yml) or token before tagging v3.2.1. Historical 3.2.0 evidence below; re-run pack counts for 3.2.1. Nothing has
 been published or tagged yet**; this document is now the live publish plan.
 Publish/tag steps run via the Browser/GitHub web UI route (parent), in the
 exact tag order in Phase 4. The route-data lifecycle RFC remains deferred and

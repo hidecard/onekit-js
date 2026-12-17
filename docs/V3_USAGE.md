@@ -1,13 +1,13 @@
 # OneKit JS V3 Usage Guide
 
 **Published stable on npm:** `onekit-js@3.1.19` · `create-onekit@1.0.9`
-**Release candidates in this repository (not yet published):** `onekit-js@3.2.0` · `create-onekit@1.0.10`
+**Release candidates in this repository (not yet published):** `onekit-js@3.2.1` · `create-onekit@1.0.10`
 **License:** MIT  
 **Runtime:** Browser-first JavaScript and TypeScript
 
 OneKit is a compact reactive JavaScript framework for building component-based browser applications without requiring a large runtime or a prescribed application architecture. The V3 package exposes reactive state, components, templates, JSX helpers, routing, stores, SSR utilities, HTTP helpers, storage, accessibility utilities, security helpers, plugins, dependency injection, animations, and Web Components from one tree-shakeable entry point.
 
-> The examples in this guide use the public package entry point. They are intentionally small and can be copied into a Vite or OneKit CLI project. This guide documents the 3.2.0 candidate; until it is published, `npm install onekit-js` installs the stable 3.1.19 package, which may not contain candidate-only APIs described here. Pin the exact version you tested.
+> The examples in this guide use the public package entry point. They are intentionally small and can be copied into a Vite or OneKit CLI project. This guide documents the 3.2.1 candidate; until it is published, `npm install onekit-js` installs the stable 3.1.19 package, which may not contain candidate-only APIs described here. Pin the exact version you tested.
 
 ## Production status and limitations
 
@@ -961,15 +961,15 @@ npm pack --dry-run
 `npm run verify:package` creates an isolated temporary project, installs the packed tarball, and checks the root, ESM, CJS, SSR, and CLI entrypoints. Then inspect the tarball contents and verify that the package version, declaration paths, CLI files, README, documentation, and license are present. Pull requests and pushes to the `main` branch also run the same checks through GitHub Actions. Documentation samples are validated against the built package API with `npm run verify:docs`, and the generated [API reference](API_REFERENCE.md) is refreshed with `npm run docs:api`. For the main package, publication is handled by `.github/workflows/publish-onekit.yml`. After validation passes, bump the package version, commit the release metadata, and push a matching tag:
 
 ```bash
-npm version 3.2.0 --no-git-tag-version
+npm version 3.2.1 --no-git-tag-version
 git add package.json package-lock.json src/index.ts CHANGELOG.md README.md docs
-git commit -m "chore(release): prepare onekit 3.2.0"
+git commit -m "chore(release): prepare onekit 3.2.1"
 git push origin main
-git tag v3.2.0
-git push origin v3.2.0
+git tag v3.2.1
+git push origin v3.2.1
 ```
 
-The creator package is published independently through `create-onekit-v1.0.10`. Its dependency remains `onekit-js@^3.1.19`, which is compatible with and resolves the newest 3.x release, including `3.2.0`, after it is published. Publish `onekit-js@3.2.0` before the creator package if you want clean-install verification to resolve the new framework release explicitly. A manual `npm publish --access public` remains possible for an authenticated npm session, but the tag workflow is preferred because it provides repeatable validation and npm provenance.
+The creator package is published independently through `create-onekit-v1.0.10`. Its dependency remains `onekit-js@^3.1.19`, which is compatible with and resolves the newest 3.x release, including `3.2.1`, after it is published. Publish `onekit-js@3.2.1` before the creator package if you want clean-install verification to resolve the new framework release explicitly. A manual `npm publish --access public` remains possible for an authenticated npm session, but the tag workflow is preferred because it provides repeatable validation and npm provenance.
 
 Never place an npm access token in source files, commit history, chat messages, or public documentation.
 

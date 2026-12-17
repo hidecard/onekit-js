@@ -8,7 +8,7 @@
 ## Status snapshot (2026-12-17)
 
 - `main` is the default branch (not `V3`).
-- `3.2.0` is a release candidate and is **not yet published**; the latest stable published release remains `3.1.19`. Nothing in this document should be read as claiming `3.2.0` is available to install.
+- `3.2.1` is a release candidate and is **not yet published**; the latest stable published release remains `3.1.19`. Nothing in this document should be read as claiming `3.2.1` is available to install.
 - CI is green, including the required four-browser Playwright matrix (Chromium, Firefox, WebKit, Microsoft Edge).
 - Nested typed layouts (`defineLayoutRoute()` / `LayoutRoute`) are implemented.
 - The security-related public exports have been fixed.
@@ -68,7 +68,7 @@ Ranking weighs production impact first, then implementation cost (cheaper high-i
 
 Sequenced; no dates are committed, and each milestone is done only when its CI/verification evidence exists, not when code lands.
 
-1. **Ship the `3.2.0` candidate from `main`.** Release validation, publish decision, and post-publish registry/tarball/clean-install checks. Until then `3.1.19` remains the stable release and docs must keep saying so. Release tags (`v*`) also produce release-tagged lifecycle-heap and performance-history records for per-release percentile comparison.
+1. **Ship the `3.2.1` candidate from `main`.** Release validation, publish decision, and post-publish registry/tarball/clean-install checks. Until then `3.1.19` remains the stable release and docs must keep saying so. Release tags (`v*`) also produce release-tagged lifecycle-heap and performance-history records for per-release percentile comparison.
 2. **Production hardening pack (gaps 1 and 3).** Official deployment adapters/examples, structured logging/OpenTelemetry integration, and optional static/compression/upload/session middleware adapters.
 3. **Routing runtime composition (gaps 2 and 6).** Automatic runtime layout/middleware composition from file-route metadata, then richer route-specific generated types.
 4. **Scale-out caching (gap 4).** Durable distributed ISR and a framework-owned server cache policy, behind the existing adapter boundaries.
@@ -126,7 +126,7 @@ Express 5 documents synchronous error capture and automatic forwarding of reject
 | Server/API foundation | **Implemented baseline** | Third-party middleware adapters, production observability, deployment examples, and provider-specific packages. |
 | Store lifecycle | **Implemented baseline** | Explicit `createStoreRegistry()` now supports per-request isolation; persistence policy and framework-managed SSR integration remain future work. |
 | SSR and hydration | **Implemented/experimental mix** | Server/client component runtime, route-payload adapter integration, high-concurrency streaming/back-pressure, replay policy, and more platform coverage. |
-| Tooling/release | **Implemented baseline** | `main` is the default branch; `3.2.0` is an unpublished candidate (stable: `3.1.19`) — run release validation and make the publish decision before claiming it. |
+| Tooling/release | **Implemented baseline** | `main` is the default branch; `3.2.1` is an unpublished candidate (stable: `3.1.19`) — run release validation and make the publish decision before claiming it. |
 
 ## Prioritized work plan
 
@@ -148,7 +148,7 @@ OneKit should add official examples or companion adapters for static files, comp
 
 ## Recommendation
 
-The project is suitable for **small-to-medium production applications that accept explicit composition and adapter ownership**. It is not yet equivalent to the integrated developer experience of Next.js or the breadth of the Express ecosystem. The best next milestone is not to copy every React or Next.js feature; it is to ship the `3.2.0` candidate from `main`, then close the production-packaging gaps (deployment adapters, observability, middleware adapters, runtime layout/middleware composition). Route-data lifecycle integration stays deferred until the owner reopens that RFC, and a full Server Component-style compiler remains a separate go/no-go decision.
+The project is suitable for **small-to-medium production applications that accept explicit composition and adapter ownership**. It is not yet equivalent to the integrated developer experience of Next.js or the breadth of the Express ecosystem. The best next milestone is not to copy every React or Next.js feature; it is to ship the `3.2.1` candidate from `main`, then close the production-packaging gaps (deployment adapters, observability, middleware adapters, runtime layout/middleware composition). Route-data lifecycle integration stays deferred until the owner reopens that RFC, and a full Server Component-style compiler remains a separate go/no-go decision.
 
 ## Comparative strengths and tradeoffs
 
