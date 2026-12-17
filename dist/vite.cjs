@@ -252,7 +252,7 @@ function sanitizeHTML(html) {
                     /Function\s*\(/i
                 ];
                 const isDangerous = dangerousAttrPatterns.some(pattern => pattern.test(attrName) || pattern.test(attrValue));
-                const isDirective = attrName.startsWith('ok-') && /^ok-[a-z][a-z0-9]*(?:\.[a-z0-9_-]+)*$/i.test(attrName);
+                const isDirective = attrName.startsWith('ok-') && /^ok-[a-z][a-z0-9-]*(?:\.[a-z0-9_-]+)*$/i.test(attrName);
                 const isAllowed = isDirective || securityConfig.ALLOWED_ATTRIBUTES.some(allowed => {
                     if (allowed.endsWith('*')) {
                         return attrName.startsWith(allowed.slice(0, -1));
@@ -848,6 +848,13 @@ function patchElement(element, next, previous) {
 }
 
 // OneKit DevTools foundation: opt-in, browser/SSR-safe event inspection.
+//
+// Everything that leaves this module (history, listener events, inspector
+// snapshots) passes through `devToolsSnapshot`: cycles become markers,
+// secret-looking keys are redacted, and depth/breadth/string size are
+// bounded, so inspecting app state can neither leak credentials nor blow
+// up on huge or self-referential values.
+let enabled = false;
 let nextTargetId = 1;
 let nextEffectId = 1;
 const targetIds = new WeakMap();
@@ -883,9 +890,20 @@ function getDevToolsScopeId(scope) {
     scopeIds.set(scope, id);
     return id;
 }
+/**
+ * Register a named inspector provider shown by `bridge.getInspectors()`.
+ * Inspectors registered while DevTools is enabled are session inspectors
+ * and are removed by `dispose()`; ones registered while disabled (the
+ * built-in component/store inspectors) persist across dispose/re-enable.
+ * Returns an unregister function for this provider.
+ */
 function registerDevToolsInspector(name, provider) {
-    inspectors.set(name, provider);
-    return () => inspectors.delete(name);
+    const existing = inspectors.get(name);
+    inspectors.set(name, { provider, session: existing ? existing.session : enabled });
+    return () => {
+        if (inspectors.get(name)?.provider === provider)
+            inspectors.delete(name);
+    };
 }
 function getDevToolsEffectId(effect) {
     const existing = effectIds.get(effect);
@@ -1578,13 +1596,24 @@ function evaluateSafeExpression(expression, context) {
 
 // Template Engine Module with Directives
 const directives = {};
-// Register a directive
+/**
+ * Register (or replace) a directive usable as `ok-<name>` in templates.
+ * Returns an unregister function that removes this handler only if it is
+ * still the registered one, so a later replacement is never clobbered.
+ * Existing callers that ignore the return value are unaffected.
+ */
 function registerDirective(name, handler) {
     directives[name] = handler;
+    return () => {
+        if (directives[name] === handler) {
+            delete directives[name];
+        }
+    };
 }
 // Parse directive from attribute name
 function parseDirective(attrName) {
-    const directiveRegex = /^ok-([a-zA-Z_][a-zA-Z0-9_]*)(?:\.(.*))?$/;
+    // Directive names may be kebab-case (ok-my-directive); modifiers follow a dot.
+    const directiveRegex = /^ok-([a-zA-Z_][a-zA-Z0-9_-]*?)(?:\.(.*))?$/;
     const match = attrName.match(directiveRegex);
     if (!match)
         return null;

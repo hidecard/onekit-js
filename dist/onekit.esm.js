@@ -1,4 +1,17 @@
 // OneKit DevTools foundation: opt-in, browser/SSR-safe event inspection.
+//
+// Everything that leaves this module (history, listener events, inspector
+// snapshots) passes through `devToolsSnapshot`: cycles become markers,
+// secret-looking keys are redacted, and depth/breadth/string size are
+// bounded, so inspecting app state can neither leak credentials nor blow
+// up on huge or self-referential values.
+const DEVTOOLS_SNAPSHOT_DEFAULTS = {
+    maxDepth: 8,
+    maxEntries: 100,
+    maxStringLength: 1024,
+};
+/** Upper bound for `historySize`, however large a value is requested. */
+const DEVTOOLS_MAX_HISTORY_SIZE = 10000;
 const DEFAULT_HISTORY_SIZE = 100;
 const DEFAULT_GLOBAL_NAME = '__ONEKIT_DEVTOOLS__';
 let enabled = false;
@@ -6,6 +19,7 @@ let historySize = DEFAULT_HISTORY_SIZE;
 let nextTargetId = 1;
 let nextEffectId = 1;
 let installedGlobalName = null;
+let snapshotOptions;
 const targetIds = new WeakMap();
 const effectIds = new WeakMap();
 const listeners = new Set();
@@ -13,24 +27,40 @@ const history = [];
 const inspectors = new Map();
 const resources = new Map();
 const dependencies = new Map();
+const profiler = new Map();
 const scopeIds = new WeakMap();
 let nextScopeId = 1;
+function clampHistorySize(value) {
+    if (value === undefined || !Number.isFinite(value))
+        return DEFAULT_HISTORY_SIZE;
+    return Math.min(DEVTOOLS_MAX_HISTORY_SIZE, Math.max(1, Math.floor(value)));
+}
+function addListener(listener, options) {
+    const record = {
+        listener,
+        types: options?.types && options.types.length > 0 ? new Set(options.types) : null,
+    };
+    listeners.add(record);
+    return () => { listeners.delete(record); };
+}
 function isDevToolsEnabled() {
     return enabled;
 }
 function enableDevTools(options = {}) {
     enabled = true;
-    historySize = Math.max(1, Math.floor(options.historySize ?? DEFAULT_HISTORY_SIZE));
+    historySize = clampHistorySize(options.historySize);
+    snapshotOptions = options.snapshot;
     while (history.length > historySize)
         history.shift();
     const bridge = {
         get enabled() { return enabled; },
-        subscribe(listener) {
-            listeners.add(listener);
-            return () => listeners.delete(listener);
+        subscribe(listener, subscribeOptions) {
+            return addListener(listener, subscribeOptions);
         },
         getHistory() {
-            return history.map(event => devToolsSnapshot(event));
+            // History is already sanitized; clone it exactly so callers cannot
+            // mutate stored events (and strings are not truncated twice).
+            return history.map(event => cloneSanitized(event));
         },
         clearHistory() {
             history.length = 0;
@@ -40,14 +70,16 @@ function enableDevTools(options = {}) {
                 enabled,
                 historySize,
                 eventCount: history.length,
-                listenerCount: listeners.size
+                listenerCount: listeners.size,
+                inspectorCount: inspectors.size,
+                profilerEntryCount: profiler.size
             };
         },
         getInspectors() {
             const result = {};
-            inspectors.forEach((provider, name) => {
+            inspectors.forEach((record, name) => {
                 try {
-                    result[name] = devToolsSnapshot(provider());
+                    result[name] = devToolsSnapshot(record.provider(), snapshotOptions);
                 }
                 catch {
                     result[name] = { error: 'inspector failed' };
@@ -58,10 +90,16 @@ function enableDevTools(options = {}) {
             return result;
         },
         getResourceGraph() {
-            return Array.from(resources.values(), resource => devToolsSnapshot(resource));
+            return getResourceGraph();
         },
         getDependencyGraph() {
             return getDependencyGraph();
+        },
+        getProfilerSummary() {
+            return getDevToolsProfilerSummary();
+        },
+        clearProfiler() {
+            clearDevToolsProfiler();
         },
         measure(name, task) {
             return measureDevTools(name, task);
@@ -72,6 +110,12 @@ function enableDevTools(options = {}) {
             history.length = 0;
             resources.clear();
             dependencies.clear();
+            profiler.clear();
+            snapshotOptions = undefined;
+            inspectors.forEach((record, name) => {
+                if (record.session)
+                    inspectors.delete(name);
+            });
             if (installedGlobalName && typeof window !== 'undefined') {
                 delete window[installedGlobalName];
             }
@@ -80,6 +124,9 @@ function enableDevTools(options = {}) {
     };
     if (options.installGlobal && typeof window !== 'undefined') {
         const globalName = options.globalName ?? DEFAULT_GLOBAL_NAME;
+        if (installedGlobalName && installedGlobalName !== globalName) {
+            delete window[installedGlobalName];
+        }
         window[globalName] = bridge;
         installedGlobalName = globalName;
     }
@@ -107,6 +154,48 @@ function measureDevTools(name, task) {
         throw error;
     }
 }
+/**
+ * Profiler aggregates for measures recorded while DevTools was enabled,
+ * in first-seen name order. Returns detached copies.
+ */
+function getDevToolsProfilerSummary() {
+    return Array.from(profiler.values(), entry => ({ ...entry }));
+}
+function clearDevToolsProfiler() {
+    profiler.clear();
+}
+function recordProfilerMeasure(name, duration, status) {
+    if (!Number.isFinite(duration) || duration < 0)
+        return;
+    const safeName = name.length > 256 ? `${name.slice(0, 256)}…[truncated]` : name;
+    const existing = profiler.get(safeName);
+    if (!existing) {
+        profiler.set(safeName, {
+            name: safeName,
+            count: 1,
+            totalDuration: duration,
+            minDuration: duration,
+            maxDuration: duration,
+            averageDuration: duration,
+            lastDuration: duration,
+            successCount: status === 'success' ? 1 : 0,
+            errorCount: status === 'error' ? 1 : 0,
+            lastStatus: status,
+        });
+        return;
+    }
+    existing.count += 1;
+    existing.totalDuration += duration;
+    existing.minDuration = Math.min(existing.minDuration, duration);
+    existing.maxDuration = Math.max(existing.maxDuration, duration);
+    existing.averageDuration = existing.totalDuration / existing.count;
+    existing.lastDuration = duration;
+    if (status === 'success')
+        existing.successCount += 1;
+    else
+        existing.errorCount += 1;
+    existing.lastStatus = status;
+}
 function recordDevToolsError(error, context = 'Unknown') {
     const normalized = error instanceof Error ? error : new Error(String(error));
     emitDevToolsEvent({
@@ -119,9 +208,8 @@ function recordDevToolsError(error, context = 'Unknown') {
         }
     });
 }
-function onDevToolsEvent(listener) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
+function onDevToolsEvent(listener, options) {
+    return addListener(listener, options);
 }
 function getDevToolsTargetId(target) {
     const existing = targetIds.get(target);
@@ -139,9 +227,20 @@ function getDevToolsScopeId(scope) {
     scopeIds.set(scope, id);
     return id;
 }
+/**
+ * Register a named inspector provider shown by `bridge.getInspectors()`.
+ * Inspectors registered while DevTools is enabled are session inspectors
+ * and are removed by `dispose()`; ones registered while disabled (the
+ * built-in component/store inspectors) persist across dispose/re-enable.
+ * Returns an unregister function for this provider.
+ */
 function registerDevToolsInspector(name, provider) {
-    inspectors.set(name, provider);
-    return () => inspectors.delete(name);
+    const existing = inspectors.get(name);
+    inspectors.set(name, { provider, session: existing ? existing.session : enabled });
+    return () => {
+        if (inspectors.get(name)?.provider === provider)
+            inspectors.delete(name);
+    };
 }
 function getDevToolsEffectId(effect) {
     const existing = effectIds.get(effect);
@@ -172,39 +271,260 @@ function clearDevToolsDependencies(effectId) {
     dependencies.delete(effectId);
 }
 function getDependencyGraph() {
-    return Array.from(dependencies.values()).flatMap(items => Array.from(items.values(), item => devToolsSnapshot(item)));
+    return Array.from(dependencies.values()).flatMap(items => Array.from(items.values(), item => devToolsSnapshot(item, snapshotOptions)));
 }
 function getResourceGraph() {
-    return Array.from(resources.values(), resource => devToolsSnapshot(resource));
+    return Array.from(resources.values(), resource => devToolsSnapshot(resource, snapshotOptions));
 }
-function devToolsSnapshot(value, seen = new WeakMap()) {
+/* ------------------------------------------------------------------ */
+/* Safe snapshot                                                       */
+/* ------------------------------------------------------------------ */
+const SECRET_KEY_PARTS = [
+    'password', 'passwd', 'secret', 'token', 'apikey', 'authorization',
+    'cookie', 'credential', 'privatekey', 'sessionkey', 'sessionid',
+    'accesskey', 'clientsecret', 'refreshtoken', 'accesstoken', 'authkey',
+];
+function normalizeKey$1(key) {
+    return key.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+function isSecretKey(key, extra) {
+    const normalized = normalizeKey$1(key);
+    if (!normalized)
+        return false;
+    if (extra.has(normalized))
+        return true;
+    if (normalized === 'auth' || normalized === 'pwd')
+        return true;
+    return SECRET_KEY_PARTS.some(part => normalized.includes(part));
+}
+function resolveSnapshotOptions(options) {
+    const bound = (value, fallback) => value === undefined || !Number.isFinite(value) ? fallback : Math.max(0, Math.floor(value));
+    return {
+        maxDepth: bound(options?.maxDepth, DEVTOOLS_SNAPSHOT_DEFAULTS.maxDepth),
+        maxEntries: bound(options?.maxEntries, DEVTOOLS_SNAPSHOT_DEFAULTS.maxEntries),
+        maxStringLength: bound(options?.maxStringLength, DEVTOOLS_SNAPSHOT_DEFAULTS.maxStringLength),
+        redactKeys: new Set((options?.redactKeys ?? []).map(normalizeKey$1)),
+        disableRedaction: options?.disableRedaction === true,
+    };
+}
+function truncateString(value, maxLength) {
+    if (value.length <= maxLength)
+        return value;
+    return `${value.slice(0, maxLength)}…[truncated ${value.length - maxLength} chars]`;
+}
+function setOwn(target, key, value) {
+    // defineProperty so '__proto__' & friends become plain data properties
+    // instead of mutating the snapshot's prototype.
+    Object.defineProperty(target, key, {
+        value, enumerable: true, writable: true, configurable: true,
+    });
+}
+function sanitize$2(value, options, depth, ancestors) {
+    if (typeof value === 'string')
+        return truncateString(value, options.maxStringLength);
+    if (typeof value === 'number') {
+        if (Number.isNaN(value))
+            return '[NaN]';
+        if (value === Number.POSITIVE_INFINITY)
+            return '[Infinity]';
+        if (value === Number.NEGATIVE_INFINITY)
+            return '[-Infinity]';
+        return value;
+    }
+    if (typeof value === 'bigint')
+        return { __onekitType: 'BigInt', value: String(value) };
+    if (typeof value === 'symbol')
+        return `[${String(value)}]`;
+    if (typeof value === 'function') {
+        return `[Function ${value.name || 'anonymous'}]`;
+    }
     if (value === null || typeof value !== 'object')
         return value;
-    const existing = seen.get(value);
-    if (existing)
-        return existing;
-    if (Array.isArray(value)) {
-        const result = [];
-        seen.set(value, result);
-        value.forEach(item => result.push(devToolsSnapshot(item, seen)));
+    if (ancestors.has(value))
+        return '[Circular]';
+    if (depth >= options.maxDepth)
+        return '[MaxDepth]';
+    if (value instanceof Date) {
+        const time = value.getTime();
+        return { __onekitType: 'Date', value: Number.isNaN(time) ? 'Invalid Date' : value.toISOString() };
+    }
+    if (value instanceof RegExp)
+        return { __onekitType: 'RegExp', value: String(value) };
+    if (value instanceof Error) {
+        return {
+            __onekitType: 'Error',
+            name: value.name || 'Error',
+            message: truncateString(value.message, options.maxStringLength),
+            ...(value.stack ? { stack: truncateString(value.stack, options.maxStringLength) } : {}),
+        };
+    }
+    if (typeof Promise !== 'undefined' && value instanceof Promise) {
+        return { __onekitType: 'Promise' };
+    }
+    if (value instanceof WeakMap)
+        return { __onekitType: 'WeakMap' };
+    if (value instanceof WeakSet)
+        return { __onekitType: 'WeakSet' };
+    if (typeof Node !== 'undefined' && value instanceof Node) {
+        const node = value;
+        return {
+            __onekitType: node.nodeType === 1 ? 'Element' : 'Node',
+            nodeName: node.nodeName,
+            ...(node.tagName ? { tagName: node.tagName } : {}),
+            ...(node.id ? { id: truncateString(node.id, options.maxStringLength) } : {}),
+            ...(typeof node.className === 'string' && node.className
+                ? { className: truncateString(node.className, options.maxStringLength) }
+                : {}),
+        };
+    }
+    if (value instanceof ArrayBuffer) {
+        return { __onekitType: 'ArrayBuffer', byteLength: value.byteLength };
+    }
+    if (ArrayBuffer.isView(value)) {
+        const view = value;
+        const result = {
+            __onekitType: value.constructor?.name || 'TypedArray',
+            byteLength: value.byteLength,
+        };
+        if (typeof view.length === 'number') {
+            result.length = view.length;
+            result.values = Array.from(value, item => sanitize$2(item, options, depth + 1, ancestors)).slice(0, options.maxEntries);
+        }
         return result;
     }
-    const result = {};
-    seen.set(value, result);
-    Object.keys(value).forEach(key => {
-        result[key] = devToolsSnapshot(value[key], seen);
-    });
-    return result;
+    ancestors.add(value);
+    try {
+        if (Array.isArray(value)) {
+            const result = [];
+            const kept = Math.min(value.length, options.maxEntries);
+            for (let index = 0; index < kept; index += 1) {
+                let item;
+                try {
+                    item = value[index];
+                }
+                catch {
+                    result.push('[Unreadable]');
+                    continue;
+                }
+                result.push(sanitize$2(item, options, depth + 1, ancestors));
+            }
+            if (value.length > kept)
+                result.push(`[Truncated ${value.length - kept} more]`);
+            return result;
+        }
+        if (value instanceof Map) {
+            const entries = [];
+            let seen = 0;
+            value.forEach((entryValue, entryKey) => {
+                if (seen >= options.maxEntries)
+                    return;
+                seen += 1;
+                const redacted = !options.disableRedaction
+                    && typeof entryKey === 'string'
+                    && isSecretKey(entryKey, options.redactKeys);
+                entries.push([
+                    sanitize$2(entryKey, options, depth + 1, ancestors),
+                    redacted ? '[Redacted]' : sanitize$2(entryValue, options, depth + 1, ancestors),
+                ]);
+            });
+            if (value.size > seen)
+                entries.push(`[Truncated ${value.size - seen} more]`);
+            return { __onekitType: 'Map', entries };
+        }
+        if (value instanceof Set) {
+            const values = [];
+            let seen = 0;
+            value.forEach(item => {
+                if (seen >= options.maxEntries)
+                    return;
+                seen += 1;
+                values.push(sanitize$2(item, options, depth + 1, ancestors));
+            });
+            if (value.size > seen)
+                values.push(`[Truncated ${value.size - seen} more]`);
+            return { __onekitType: 'Set', values };
+        }
+        const result = {};
+        const prototype = Object.getPrototypeOf(value);
+        if (prototype !== null && prototype !== Object.prototype) {
+            const typeName = value.constructor?.name;
+            if (typeName && typeName !== 'Object')
+                setOwn(result, '__onekitType', typeName);
+        }
+        const keys = Object.keys(value);
+        const kept = keys.slice(0, options.maxEntries);
+        kept.forEach(key => {
+            if (!options.disableRedaction && isSecretKey(key, options.redactKeys)) {
+                setOwn(result, key, '[Redacted]');
+                return;
+            }
+            let property;
+            try {
+                property = value[key];
+            }
+            catch {
+                setOwn(result, key, '[Unreadable]');
+                return;
+            }
+            setOwn(result, key, sanitize$2(property, options, depth + 1, ancestors));
+        });
+        if (keys.length > kept.length) {
+            setOwn(result, '__onekitTruncated', `[Truncated ${keys.length - kept.length} more]`);
+        }
+        return result;
+    }
+    finally {
+        ancestors.delete(value);
+    }
+}
+/**
+ * Detached, JSON-safe snapshot of a value for inspection: cycles become
+ * `'[Circular]'`, secret-looking keys are `'[Redacted]'`, depth/breadth/
+ * string length are bounded (see {@link DevToolsSnapshotOptions}), and
+ * non-plain values (Date, Map, Set, Error, BigInt, functions, DOM nodes,
+ * class instances, ...) get tagged representations instead of `{}`.
+ * Shared non-circular references are duplicated, never aliased.
+ *
+ * The legacy second argument (a `WeakMap` of seen objects) is still
+ * accepted for compatibility but no longer needed.
+ */
+function devToolsSnapshot(value, options) {
+    const resolved = resolveSnapshotOptions(options instanceof WeakMap ? undefined : options);
+    return sanitize$2(value, resolved, 0, new Set());
+}
+function cloneSanitized(value) {
+    return sanitize$2(value, {
+        maxDepth: Number.MAX_SAFE_INTEGER,
+        maxEntries: Number.MAX_SAFE_INTEGER,
+        maxStringLength: Number.MAX_SAFE_INTEGER,
+        redactKeys: new Set(),
+        disableRedaction: true,
+    }, 0, new Set());
 }
 function emitDevToolsEvent(event) {
     if (!enabled)
         return;
-    history.push(devToolsSnapshot(event));
+    if (event.type === 'performance:measure') {
+        recordProfilerMeasure(event.name, event.duration, event.status);
+    }
+    // A trigger on a secret-named property must not leak its values even
+    // though the event's own keys (`oldValue`/`newValue`) look harmless.
+    const resolved = resolveSnapshotOptions(snapshotOptions);
+    const source = event.type === 'reactive:trigger'
+        && !resolved.disableRedaction
+        && isSecretKey(event.key, resolved.redactKeys)
+        ? { ...event, oldValue: '[Redacted]', newValue: '[Redacted]' }
+        : event;
+    history.push(sanitize$2(source, resolved, 0, new Set()));
     while (history.length > historySize)
         history.shift();
-    listeners.forEach(listener => {
+    // Each listener receives its own sanitized copy: raw values never reach
+    // listeners, and one listener mutating its event affects nobody else.
+    Array.from(listeners).forEach(record => {
+        if (record.types && !record.types.has(event.type))
+            return;
         try {
-            listener(event);
+            record.listener(sanitize$2(source, resolved, 0, new Set()));
         }
         catch {
             // DevTools must never break application execution.
@@ -537,7 +857,7 @@ function sanitizeHTML(html) {
                     /Function\s*\(/i
                 ];
                 const isDangerous = dangerousAttrPatterns.some(pattern => pattern.test(attrName) || pattern.test(attrValue));
-                const isDirective = attrName.startsWith('ok-') && /^ok-[a-z][a-z0-9]*(?:\.[a-z0-9_-]+)*$/i.test(attrName);
+                const isDirective = attrName.startsWith('ok-') && /^ok-[a-z][a-z0-9-]*(?:\.[a-z0-9_-]+)*$/i.test(attrName);
                 const isAllowed = isDirective || securityConfig.ALLOWED_ATTRIBUTES.some(allowed => {
                     if (allowed.endsWith('*')) {
                         return attrName.startsWith(allowed.slice(0, -1));
@@ -2159,13 +2479,35 @@ function evaluateSafeExpression(expression, context) {
 
 // Template Engine Module with Directives
 const directives = {};
-// Register a directive
+/**
+ * Register (or replace) a directive usable as `ok-<name>` in templates.
+ * Returns an unregister function that removes this handler only if it is
+ * still the registered one, so a later replacement is never clobbered.
+ * Existing callers that ignore the return value are unaffected.
+ */
 function registerDirective(name, handler) {
     directives[name] = handler;
+    return () => {
+        if (directives[name] === handler) {
+            delete directives[name];
+        }
+    };
+}
+/** Remove a directive by name. Returns whether one was registered. */
+function unregisterDirective(name) {
+    if (!(name in directives))
+        return false;
+    delete directives[name];
+    return true;
+}
+/** Whether a directive is currently registered under `name`. */
+function hasDirective(name) {
+    return name in directives;
 }
 // Parse directive from attribute name
 function parseDirective(attrName) {
-    const directiveRegex = /^ok-([a-zA-Z_][a-zA-Z0-9_]*)(?:\.(.*))?$/;
+    // Directive names may be kebab-case (ok-my-directive); modifiers follow a dot.
+    const directiveRegex = /^ok-([a-zA-Z_][a-zA-Z0-9_-]*?)(?:\.(.*))?$/;
     const match = attrName.match(directiveRegex);
     if (!match)
         return null;
@@ -11158,28 +11500,65 @@ function component(definition) {
     factory.__onekitName = name;
     return factory;
 }
-// JSX/hyperscript helper: support both tagged OKJS templates and h(tag, props, children).
+function isValidKey(key) {
+    return typeof key === 'string' || typeof key === 'number';
+}
+function createJSXElement(type, props, key) {
+    const { children, ...rest } = props ?? {};
+    if (isValidKey(key))
+        rest.key = key;
+    else if (!isValidKey(rest.key))
+        delete rest.key;
+    const childList = children === undefined ? [] : Array.isArray(children) ? children : [children];
+    return createElement(type, rest, ...childList);
+}
 function h(tagOrTemplate, propsOrValue, ...children) {
     if (Array.isArray(tagOrTemplate) && 'raw' in tagOrTemplate) {
         return okjs(tagOrTemplate, propsOrValue, ...children);
     }
-    return createElement(tagOrTemplate, (propsOrValue && typeof propsOrValue === 'object' && !Array.isArray(propsOrValue) ? propsOrValue : {}), ...(propsOrValue && typeof propsOrValue !== 'object' ? [propsOrValue] : []), ...children);
+    const isProps = propsOrValue !== null
+        && typeof propsOrValue === 'object'
+        && !Array.isArray(propsOrValue)
+        && !('tag' in propsOrValue && 'children' in propsOrValue);
+    if (!isProps) {
+        // Legacy h(tag, child, ...children); null/undefined mean "no props".
+        const leading = propsOrValue === null || propsOrValue === undefined ? [] : [propsOrValue];
+        return createElement(tagOrTemplate, {}, ...leading, ...children);
+    }
+    const props = propsOrValue;
+    if (children.length === 0 && props.children !== undefined) {
+        // Runtime-style props: children live in props, not in varargs.
+        return createJSXElement(tagOrTemplate, props);
+    }
+    if (!isValidKey(props.key) && props.key !== undefined) {
+        const { key: _dropped, children: _ignored, ...rest } = props;
+        return createElement(tagOrTemplate, rest, ...children);
+    }
+    if (props.children !== undefined) {
+        const { children: _ignored, ...rest } = props;
+        return createElement(tagOrTemplate, rest, ...children);
+    }
+    return createElement(tagOrTemplate, props, ...children);
 }
-const jsx$1 = h;
-const jsxDEV$1 = h;
+function jsx$1(type, props, ...childrenOrKey) {
+    if (props && typeof props === 'object' && 'children' in props) {
+        const key = childrenOrKey.length === 1 && isValidKey(childrenOrKey[0]) ? childrenOrKey[0] : undefined;
+        return createJSXElement(type, props, key);
+    }
+    return h(type, props, ...childrenOrKey);
+}
+function jsxDEV$1(type, props, key, _isStaticChildren, _source, _self) {
+    return createJSXElement(type, props, isValidKey(key) ? key : undefined);
+}
 
-function createJSXElement(type, props, key) {
-    const { children, ...rest } = props ?? {};
-    if (key !== undefined)
-        rest.key = key;
-    const childList = children === undefined ? [] : Array.isArray(children) ? children : [children];
-    return createElement(type, rest, ...childList);
-}
 function jsx(type, props, key) {
-    return createJSXElement(type, props, key);
+    return createJSXElement(type, props, typeof key === 'string' || typeof key === 'number' ? key : undefined);
 }
+/** Static-children variant emitted for elements with multiple children. */
 const jsxs = jsx;
-const jsxDEV = jsx;
+function jsxDEV(type, props, key, _isStaticChildren, _source, _self) {
+    return createJSXElement(type, props, typeof key === 'string' || typeof key === 'number' ? key : undefined);
+}
 
 // OneKit - Modern JavaScript Framework
 // Main entry point with tree-shaking friendly exports
@@ -11187,5 +11566,5 @@ const jsxDEV = jsx;
 // Version info
 const VERSION = '3.2.0';
 
-export { API, DependencyInjector, EdgeRuntimeError, Fragment, HydrationMismatchError, ISRLockUnavailableError, ISRRenderer, ONEKIT_RSC_PROTOCOL_VERSION, OneKit, OneKitWebComponent, QueryClient, RouteDataTransportError, Router, ServerError, StreamingRenderer, VERSION, activate, addScript, addStorePlugin, addStyle, addToBody, addToHead, animations, announce, patch as apiPatch, applyHead, applyRouteDataPayload, assertClient, assertEdgeRuntime, assertServer, autorun, batch, bind, bindHydratedComponent, cache, cleanup, clearDevToolsDependencies, clientOnly, compileOkjs, compileTemplate, component, composeFileRouteInfrastructure, computed, create, createApi, createApp, createEdgeHandler, createEdgeRequestContext, createElement, createErrorBoundary, createErrorReport, createFileRouteAssociations, createFileRouteManifest, createFileRoutes, createForm, createHeadManager, createHmacSha256Signer, createISRRenderer, createIndexedDBQueryStorage, createLandmarks, createLoadingBoundary, createMemoryISRCache, createMemoryRateLimitStore, createMemoryServerDataCache, createMongoDBAdapter, createMySQLAdapter, createNodeHandler, createPostgreSQLAdapter, createQueryBroadcastSync, createQueryClient, createRSCClientReference, createRSCFlightRecord, createRSCFlightStream, createRedisRateLimitStore, createRouteDataPayload, createRouteManifest, createRouter, createRouterView, createSQLiteAdapter, createSSRContext, createSerializedISRCache, createServerApp, createServerData, createServerError, createSkipLink, createStorage, createStore, createStoreRegistry, createStreamingBoundary, debounce, decodeRSCFlight, deepClone, deepCloneSafe, defineComponent, defineController, defineHandler, defineLayoutRoute, defineMiddleware, defineModule, defineRoute, defineStore, del, derive, destroy, detectEdgeRuntime, devToolsSnapshot, di, disableScopeLeakWarnings, disposeDevToolsResource, effect, effectScope, emitDevToolsEvent, enableDevTools, enableScopeLeakWarnings, encodeRSCFlight, errorHandler, filePathToRoutePath, findFileRouteConflicts, fireEvent, flush, generateCSPHeader, generateId, get, getActiveScopeDiagnostics, getAllStores, getCurrentScope, getDependencyGraph, getDevToolsEffectId, getDevToolsScopeId, getDevToolsTargetId, getInstance, getResourceGraph, getRuntimeEnvironment, getSecurityConfig, h, hotUpdateComponent, hydrate, initTemplateEngine, isClient, isClientRuntime, isDevToolsEnabled, isSafeURL, isServer, isServerRuntime, jsonResponse, jsx$1 as jsx, jsxDEV$1 as jsxDEV, jsx as jsxRuntime, jsxDEV as jsxRuntimeDEV, jsxs, localStorage, makeFocusable, makeUnfocusable, manageTabOrder, measureDevTools, mount, nextTick, normalizeSlots, ok, okjs, onDestroyed, onDevToolsEvent, onMounted, onPropsChanged, onScopeDispose, onUpdated, parseOkjs, parseRouteDataPayload, patch$1 as patch, pluginManager, post, preloadModule, preloadScript, preloadStyle, prerenderRoutes, put, reactive, readStreamingPayloads, recordDevToolsDependency, recordDevToolsError, register, registerDevToolsInspector, registerDevToolsResource, registerDirective, registerDisposable, registerWebComponent, removeStore, render, renderHead, renderMeta$1 as renderMeta, renderOpenGraph, renderStatefulComponentToString, renderTest, renderTitle, renderToString, request, resolveRSCFlight, resolveSlot, resumeStreamingBoundary, resumeStreamingBoundaryChunk, routeHref, router, safeMethod, sanitizeHTML, sanitizeInput, sanitizeStyleValue, sanitizeURL, securityMiddleware, serverErrorResponse, serverMiddleware, serverOnly, sessionStorage, setAriaAttributes, setErrorReporter, setMeta, setupComponent, skipToContent, snapshot, state, stop, textResponse, throttle, trapFocus, unbindHydratedComponent, unmount, updateComponentProps, updateSecurityConfig, useStore, validateAccessibility, validateBody, validateJSON, validateSelector, validateStorageKey, patch$1 as vdomPatch, waitFor, watch, watchEffect, withCache, withScope };
+export { API, DEVTOOLS_MAX_HISTORY_SIZE, DEVTOOLS_SNAPSHOT_DEFAULTS, DependencyInjector, EdgeRuntimeError, Fragment, HydrationMismatchError, ISRLockUnavailableError, ISRRenderer, ONEKIT_RSC_PROTOCOL_VERSION, OneKit, OneKitWebComponent, QueryClient, RouteDataTransportError, Router, ServerError, StreamingRenderer, VERSION, activate, addScript, addStorePlugin, addStyle, addToBody, addToHead, animations, announce, patch as apiPatch, applyHead, applyRouteDataPayload, assertClient, assertEdgeRuntime, assertServer, autorun, batch, bind, bindHydratedComponent, cache, cleanup, clearDevToolsDependencies, clearDevToolsProfiler, clientOnly, compileOkjs, compileTemplate, component, composeFileRouteInfrastructure, computed, create, createApi, createApp, createEdgeHandler, createEdgeRequestContext, createElement, createErrorBoundary, createErrorReport, createFileRouteAssociations, createFileRouteManifest, createFileRoutes, createForm, createHeadManager, createHmacSha256Signer, createISRRenderer, createIndexedDBQueryStorage, createJSXElement, createLandmarks, createLoadingBoundary, createMemoryISRCache, createMemoryRateLimitStore, createMemoryServerDataCache, createMongoDBAdapter, createMySQLAdapter, createNodeHandler, createPostgreSQLAdapter, createQueryBroadcastSync, createQueryClient, createRSCClientReference, createRSCFlightRecord, createRSCFlightStream, createRedisRateLimitStore, createRouteDataPayload, createRouteManifest, createRouter, createRouterView, createSQLiteAdapter, createSSRContext, createSerializedISRCache, createServerApp, createServerData, createServerError, createSkipLink, createStorage, createStore, createStoreRegistry, createStreamingBoundary, debounce, decodeRSCFlight, deepClone, deepCloneSafe, defineComponent, defineController, defineHandler, defineLayoutRoute, defineMiddleware, defineModule, defineRoute, defineStore, del, derive, destroy, detectEdgeRuntime, devToolsSnapshot, di, disableScopeLeakWarnings, disposeDevToolsResource, effect, effectScope, emitDevToolsEvent, enableDevTools, enableScopeLeakWarnings, encodeRSCFlight, errorHandler, filePathToRoutePath, findFileRouteConflicts, fireEvent, flush, generateCSPHeader, generateId, get, getActiveScopeDiagnostics, getAllStores, getCurrentScope, getDependencyGraph, getDevToolsEffectId, getDevToolsProfilerSummary, getDevToolsScopeId, getDevToolsTargetId, getInstance, getResourceGraph, getRuntimeEnvironment, getSecurityConfig, h, hasDirective, hotUpdateComponent, hydrate, initTemplateEngine, isClient, isClientRuntime, isDevToolsEnabled, isSafeURL, isServer, isServerRuntime, jsonResponse, jsx$1 as jsx, jsxDEV$1 as jsxDEV, jsx as jsxRuntime, jsxDEV as jsxRuntimeDEV, jsxs, localStorage, makeFocusable, makeUnfocusable, manageTabOrder, measureDevTools, mount, nextTick, normalizeSlots, ok, okjs, onDestroyed, onDevToolsEvent, onMounted, onPropsChanged, onScopeDispose, onUpdated, parseOkjs, parseRouteDataPayload, patch$1 as patch, pluginManager, post, preloadModule, preloadScript, preloadStyle, prerenderRoutes, put, reactive, readStreamingPayloads, recordDevToolsDependency, recordDevToolsError, register, registerDevToolsInspector, registerDevToolsResource, registerDirective, registerDisposable, registerWebComponent, removeStore, render, renderHead, renderMeta$1 as renderMeta, renderOpenGraph, renderStatefulComponentToString, renderTest, renderTitle, renderToString, request, resolveRSCFlight, resolveSlot, resumeStreamingBoundary, resumeStreamingBoundaryChunk, routeHref, router, safeMethod, sanitizeHTML, sanitizeInput, sanitizeStyleValue, sanitizeURL, securityMiddleware, serverErrorResponse, serverMiddleware, serverOnly, sessionStorage, setAriaAttributes, setErrorReporter, setMeta, setupComponent, skipToContent, snapshot, state, stop, textResponse, throttle, trapFocus, unbindHydratedComponent, unmount, unregisterDirective, updateComponentProps, updateSecurityConfig, useStore, validateAccessibility, validateBody, validateJSON, validateSelector, validateStorageKey, patch$1 as vdomPatch, waitFor, watch, watchEffect, withCache, withScope };
 //# sourceMappingURL=onekit.esm.js.map
