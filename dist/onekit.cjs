@@ -1383,6 +1383,9 @@ const watchers = {};
 // Dependency tracking
 const targetMap = new WeakMap();
 const proxyCache = new WeakMap();
+const proxySet = new WeakSet();
+const rawMap = new WeakMap();
+const ITERATE_KEY = Symbol('onekit.iterate');
 let activeEffect = null;
 const effectStack = [];
 // Batch updates
@@ -1399,9 +1402,27 @@ function queueJob(job) {
     }
 }
 function flushJobs() {
-    updateQueue.forEach(job => job());
+    if (isFlushing && updateQueue.size === 0) {
+        isFlushing = false;
+        return;
+    }
+    const jobs = Array.from(updateQueue);
     updateQueue.clear();
+    let firstError;
+    for (const job of jobs) {
+        if (job.stopped)
+            continue;
+        try {
+            job();
+        }
+        catch (error) {
+            if (firstError === undefined)
+                firstError = error;
+        }
+    }
     isFlushing = false;
+    if (firstError !== undefined)
+        throw firstError;
 }
 function runCleanups(effectFn) {
     const callbacks = effectFn.cleanups.splice(0);
@@ -1472,6 +1493,8 @@ function trigger(target, key, oldValue, newValue) {
     if (effectsToRun.size === 0)
         return;
     effectsToRun.forEach(effect => {
+        if (effect.stopped)
+            return;
         if (effect.options?.scheduler) {
             effect.options.scheduler(effect);
         }
@@ -1485,7 +1508,17 @@ function trigger(target, key, oldValue, newValue) {
         }
     });
 }
+function isPlainObjectOrArray(value) {
+    if (Array.isArray(value))
+        return true;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
 function reactive(obj) {
+    if (proxySet.has(obj))
+        return obj;
+    if (!isPlainObjectOrArray(obj))
+        return obj;
     const cached = proxyCache.get(obj);
     if (cached)
         return cached;
@@ -1499,21 +1532,50 @@ function reactive(obj) {
             return result;
         },
         set(target, key, value, receiver) {
+            const rawValue = (typeof value === 'object' && value !== null && rawMap.has(value))
+                ? rawMap.get(value) : value;
+            const hadKey = Object.prototype.hasOwnProperty.call(target, key);
             const oldValue = Reflect.get(target, key, receiver);
-            const result = Reflect.set(target, key, value, receiver);
-            if (oldValue !== value) {
-                trigger(target, key, oldValue, value);
-                // Also trigger watchers for backward compatibility
+            const result = Reflect.set(target, key, rawValue, receiver);
+            if (!Object.is(oldValue, rawValue)) {
+                trigger(target, key, oldValue, rawValue);
+                if (!hadKey)
+                    trigger(target, ITERATE_KEY);
                 if (watchers[key]) {
                     watchers[key].forEach(watcher => {
-                        watcher.callback(value, oldValue, watcher.property);
+                        watcher.callback(rawValue, oldValue, watcher.property);
                     });
                 }
             }
+            else if (!hadKey) {
+                trigger(target, ITERATE_KEY);
+            }
             return result;
+        },
+        deleteProperty(target, key) {
+            const hadKey = Object.prototype.hasOwnProperty.call(target, key);
+            const oldValue = Reflect.get(target, key);
+            const result = Reflect.deleteProperty(target, key);
+            if (result && hadKey) {
+                trigger(target, key, oldValue, undefined);
+                trigger(target, ITERATE_KEY);
+                if (Array.isArray(target) && isArrayIndex(key))
+                    trigger(target, 'length');
+            }
+            return result;
+        },
+        has(target, key) {
+            track(target, key);
+            return Reflect.has(target, key);
+        },
+        ownKeys(target) {
+            track(target, ITERATE_KEY);
+            return Reflect.ownKeys(target);
         }
     });
     proxyCache.set(obj, proxy);
+    proxySet.add(proxy);
+    rawMap.set(proxy, obj);
     return proxy;
 }
 function computed(getter) {
@@ -1626,22 +1688,48 @@ function watch(source, callback, options = {}) {
         };
     }
     else if (typeof source === 'function') {
-        getter = source;
+        const sourceGetter = source;
+        getter = () => {
+            const value = sourceGetter();
+            return options.deep ? traverse(value, true) : value;
+        };
     }
     else if (typeof source === 'object' && source !== null) {
-        getter = () => traverse(source, options.deep ?? true);
+        getter = () => {
+            if (options.deep ?? true)
+                return traverse(source, true);
+            // Shallow: track the object's own keys without descending.
+            for (const key of Object.keys(source)) {
+                void source[key];
+            }
+            return source;
+        };
     }
     else {
         throw new Error('Invalid watch source');
     }
+    let stopped = false;
     const job = () => {
+        if (stopped)
+            return;
         const newValue = runner();
-        callback(newValue, oldValue);
+        const previousValue = oldValue;
         oldValue = newValue;
+        callback(newValue, previousValue);
     };
+    const queuedJob = (() => job());
+    queuedJob.deps = [];
+    queuedJob.cleanups = [];
     const runner = effect(getter, {
         lazy: true,
-        scheduler: job
+        scheduler: () => {
+            if (stopped)
+                return;
+            if (batchDepth > 0)
+                queueJob(queuedJob);
+            else
+                job();
+        }
     });
     if (options.immediate) {
         job();
@@ -1650,6 +1738,8 @@ function watch(source, callback, options = {}) {
         oldValue = runner();
     }
     return () => {
+        stopped = true;
+        queuedJob.stopped = true;
         stop(runner);
     };
 }
@@ -3051,25 +3141,32 @@ function create(name, props = {}, slots = {}) {
             return fallback;
         },
     });
-    instance.scope.run(() => renderBoundary.render(() => {
-        if (definition.template) {
-            instance.element = renderTemplate();
-        }
-        else if (definition.render) {
-            const rendered = definition.render.call(instance);
-            if (typeof rendered === 'string') {
-                const html = sanitizeHTML(rendered);
-                const tempDiv = document.createElement('div');
-                tempDiv.innerHTML = html;
-                instance.element = tempDiv.firstElementChild;
+    instance.scope.run(() => {
+        const boundaryResult = renderBoundary.render(() => {
+            if (definition.template) {
+                instance.element = renderTemplate();
             }
-            else {
-                const renderedNode = render(rendered);
-                instance.element = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode : null;
+            else if (definition.render) {
+                const rendered = definition.render.call(instance);
+                if (typeof rendered === 'string') {
+                    const html = sanitizeHTML(rendered);
+                    const tempDiv = document.createElement('div');
+                    tempDiv.innerHTML = html;
+                    instance.element = tempDiv.firstElementChild;
+                }
+                else {
+                    const renderedNode = render(rendered);
+                    instance.element = renderedNode.nodeType === Node.ELEMENT_NODE ? renderedNode : null;
+                }
             }
+            return instance.element ?? document.createElement('div');
+        });
+        // If render() threw, the boundary fallback is the element to mount;
+        // discarding it left an empty host with a null element.
+        if (!instance.element && boundaryResult instanceof Element) {
+            instance.element = boundaryResult;
         }
-        return instance.element ?? document.createElement('div');
-    }));
+    });
     // Add lifecycle hooks
     definition.beforeCreate?.call(instance);
     definition.created?.call(instance);
@@ -3676,8 +3773,8 @@ function createRouteManifest(routes = []) {
                 ? `${parentPath.replace(/\/$/, '')}/${route.path.replace(/^\//, '')}`
                 : route.path;
             const entry = {
-                path: normalizePath$2(path),
-                ...(parentPath ? { parentPath: normalizePath$2(parentPath) } : {}),
+                path: normalizePatternPath(path),
+                ...(parentPath ? { parentPath: normalizePatternPath(parentPath) } : {}),
                 hasLoader: typeof route.loader === 'function',
                 hasLazyComponent: typeof route.lazy === 'function',
                 ...(route.queryKey !== undefined && typeof route.queryKey !== 'function' ? { queryKey: route.queryKey } : {}),
@@ -3699,6 +3796,15 @@ function normalizePath$2(path) {
         return normalized.slice(0, -1);
     return normalized.startsWith('/') ? normalized : `/${normalized}`;
 }
+// Route patterns may contain optional-segment markers (`:tab?`, `*?`), so
+// they must not go through normalizePath, which strips `?` as a query string.
+function normalizePatternPath(path) {
+    const withoutHash = path.split('#')[0];
+    const normalized = withoutHash.replace(/\\+/g, '/').replace(/\/+/g, '/');
+    if (normalized.length > 1 && normalized.endsWith('/'))
+        return normalized.slice(0, -1);
+    return normalized.startsWith('/') ? normalized : `/${normalized}`;
+}
 function parseLocation(input) {
     const raw = input || '/';
     const hashIndex = raw.indexOf('#');
@@ -3706,7 +3812,7 @@ function parseLocation(input) {
     const hash = hashIndex >= 0 ? raw.slice(hashIndex) : '';
     const queryIndex = beforeHash.indexOf('?');
     const path = normalizePath$2(queryIndex >= 0 ? beforeHash.slice(0, queryIndex) : beforeHash);
-    const query = {};
+    const query = Object.create(null);
     if (queryIndex >= 0) {
         const params = new URLSearchParams(beforeHash.slice(queryIndex + 1));
         params.forEach((value, key) => {
@@ -3721,10 +3827,10 @@ function parseLocation(input) {
 }
 function compilePath$1(pattern) {
     const keys = [];
-    const segments = normalizePath$2(pattern).split('/').filter(Boolean);
+    const segments = normalizePatternPath(pattern).split('/').filter(Boolean);
     const source = segments.map(segment => {
         if (segment.startsWith(':')) {
-            keys.push(segment.slice(1).replace(/\\?$/, ''));
+            keys.push(segment.slice(1).replace(/\?$/, ''));
             return segment.endsWith('?') ? '(?:/([^/]+))?' : '/([^/]+)';
         }
         if (segment === '*?') {
@@ -3754,17 +3860,32 @@ function matchRoute(route, location) {
     if (!match)
         return null;
     return keys.reduce((params, key, index) => {
-        params[key] = decodeURIComponent(match[index + 1] || '');
+        const raw = match[index + 1] || '';
+        try {
+            params[key] = decodeURIComponent(raw);
+        }
+        catch {
+            // Malformed percent-encoding in a user-supplied URL must not crash
+            // navigation; keep the raw segment as the param value.
+            params[key] = raw;
+        }
         return params;
-    }, {});
+    }, Object.create(null));
 }
 function matchRoutePrefix(route, location) {
-    const patternSegments = normalizePath$2(route.path).split('/').filter(Boolean);
+    const patternSegments = normalizePatternPath(route.path).split('/').filter(Boolean);
     const locationSegments = normalizePath$2(location.path).split('/').filter(Boolean);
     if (locationSegments.length < patternSegments.length)
         return null;
     const prefixLocation = { ...location, path: `/${locationSegments.slice(0, patternSegments.length).join('/')}` };
     return matchRoute(route, prefixLocation);
+}
+function redirectTarget(result) {
+    if (typeof result === 'string')
+        return result;
+    if (result && typeof result === 'object')
+        return result.fullPath || result.path || null;
+    return null;
 }
 class Router {
     routes = [];
@@ -3776,6 +3897,8 @@ class Router {
     navigationToken = 0;
     activeNavigation;
     hydratedRouteData;
+    startPromise;
+    lazyPromises = new WeakMap();
     options;
     popstateHandler = () => { void this.resolve(this.readBrowserPath(), false); };
     constructor(routes = [], options = {}) {
@@ -3838,11 +3961,13 @@ class Router {
     }
     start() {
         if (this.started)
-            return Promise.resolve(this.currentMatch);
+            return this.startPromise ?? Promise.resolve(this.currentMatch);
         this.started = true;
         if (typeof window !== 'undefined' && this.options.mode !== 'memory')
             window.addEventListener('popstate', this.popstateHandler);
-        return this.resolve(this.options.initialPath ?? this.readBrowserPath(), false);
+        this.startPromise = this.resolve(this.options.initialPath ?? this.readBrowserPath(), false)
+            .finally(() => { this.startPromise = undefined; });
+        return this.startPromise;
     }
     stop() {
         if (typeof window !== 'undefined')
@@ -3851,6 +3976,7 @@ class Router {
         this.activeNavigation?.abort();
         this.activeNavigation = undefined;
         this.started = false;
+        this.startPromise = undefined;
     }
     navigate(path) {
         return this.resolve(path, true);
@@ -3895,7 +4021,7 @@ class Router {
         window.history.back(); }
     forward() { if (typeof window !== 'undefined' && this.options.mode !== 'memory')
         window.history.forward(); }
-    async resolve(input, push = false) {
+    async resolve(input, push = false, redirectDepth = 0) {
         const navigationToken = ++this.navigationToken;
         this.activeNavigation?.abort();
         const controller = new AbortController();
@@ -3913,8 +4039,9 @@ class Router {
             return null;
         if (guardResult === false)
             return null;
-        if (typeof guardResult === 'string' && guardResult !== to.fullPath)
-            return this.resolve(guardResult, true);
+        const globalRedirect = redirectTarget(guardResult);
+        if (globalRedirect && globalRedirect !== to.fullPath)
+            return this.followRedirect(globalRedirect, redirectDepth);
         if (!route) {
             this.current = to;
             this.currentMatch = null;
@@ -3929,8 +4056,9 @@ class Router {
                 return null;
             if (routeGuard === false)
                 return null;
-            if (typeof routeGuard === 'string' && routeGuard !== to.fullPath)
-                return this.resolve(routeGuard, true);
+            const routeRedirect = redirectTarget(routeGuard);
+            if (routeRedirect && routeRedirect !== to.fullPath)
+                return this.followRedirect(routeRedirect, redirectDepth);
         }
         for (const record of records) {
             await this.ensureLazyComponent(record.route);
@@ -3997,7 +4125,7 @@ class Router {
                 const prefixParams = route.children ? matchRoutePrefix(routeWithFullPath, location) : null;
                 if (prefixParams && route.children) {
                     const parentLocation = { ...location, params: { ...prefixParams } };
-                    const childMatch = search(route.children, normalizePath$2(fullPattern), [
+                    const childMatch = search(route.children, normalizePatternPath(fullPattern), [
                         ...parentMatches,
                         { route, location: parentLocation },
                     ]);
@@ -4032,7 +4160,12 @@ class Router {
     }
     consumeHydratedData(location, records) {
         const snapshot = this.hydratedRouteData;
-        if (!snapshot || snapshot.fullPath !== location.fullPath || snapshot.routes.length !== records.length)
+        if (!snapshot)
+            return undefined;
+        // One-shot: a snapshot is only for the next navigation. If it does not
+        // match, drop it instead of applying stale data to a later visit.
+        this.hydratedRouteData = undefined;
+        if (snapshot.fullPath !== location.fullPath || snapshot.routes.length !== records.length)
             return undefined;
         if (snapshot.routes.some((entry, index) => entry.path !== records[index]?.route.path))
             return undefined;
@@ -4062,10 +4195,23 @@ class Router {
     async ensureLazyComponent(route) {
         if (!route.lazy || route.component !== undefined)
             return;
-        const loaded = await route.lazy();
-        route.component = loaded && typeof loaded === 'object' && 'default' in loaded
-            ? loaded.default
-            : loaded;
+        let pending = this.lazyPromises.get(route);
+        if (!pending) {
+            pending = (async () => {
+                const loaded = await route.lazy();
+                route.component = loaded && typeof loaded === 'object' && 'default' in loaded
+                    ? loaded.default
+                    : loaded;
+            })().finally(() => { this.lazyPromises.delete(route); });
+            this.lazyPromises.set(route, pending);
+        }
+        await pending;
+    }
+    followRedirect(target, redirectDepth) {
+        if (redirectDepth >= 10) {
+            throw new Error(`OneKit router: redirect loop detected (more than 10 guard redirects, last target ${target})`);
+        }
+        return this.resolve(target, true, redirectDepth + 1);
     }
     updateHead(records) {
         if (!this.options.head)
@@ -4086,8 +4232,24 @@ class Router {
         this.options.head.set(metadata);
     }
     notify(to, from, matched) {
-        this.listeners.forEach(listener => listener(to, from));
-        this.matchedListeners.forEach(listener => listener(matched, from));
+        // Isolate listeners: one throwing subscriber must not block the rest or
+        // leave the committed navigation half-notified.
+        this.listeners.forEach(listener => {
+            try {
+                listener(to, from);
+            }
+            catch (error) {
+                console.error('OneKit router listener failed:', error);
+            }
+        });
+        this.matchedListeners.forEach(listener => {
+            try {
+                listener(matched, from);
+            }
+            catch (error) {
+                console.error('OneKit router matched listener failed:', error);
+            }
+        });
     }
     applyBase(path) {
         const rawBase = this.options.base?.trim() ?? '';
@@ -4103,6 +4265,8 @@ class Router {
             return path;
         if (path === base)
             return '/';
+        if (path.startsWith(`${base}?`) || path.startsWith(`${base}#`))
+            return `/${path.slice(base.length)}`;
         if (path.startsWith(`${base}/`))
             return path.slice(base.length) || '/';
         return path;
@@ -5095,6 +5259,7 @@ class QueryClient {
         let record = this.records.get(normalized);
         if (!record) {
             record = {
+                generation: 0,
                 state: {
                     status: options.initialData === undefined ? 'idle' : 'success',
                     data: options.initialData,
@@ -5123,14 +5288,21 @@ class QueryClient {
         const record = this.record(key, options);
         record.loader = loader;
         record.options = options;
-        if (record.promise)
+        if (record.promise) {
+            // A cancelled/aborted in-flight fetch must not poison the next caller:
+            // wait for it to settle, then start fresh.
+            if (record.controller?.signal.aborted) {
+                return record.promise.catch(() => undefined).then(() => this.fetch(key, loader, options));
+            }
             return record.promise;
+        }
         const freshness = options.staleTime ?? options.revalidate;
         const isFresh = record.state.status === 'success' && freshness !== undefined
             && Date.now() - record.state.updatedAt < freshness;
         if (isFresh)
             return record.state.data;
         const controller = createController(options.signal);
+        const generation = ++record.generation;
         record.controller = controller;
         record.state = { ...record.state, status: 'pending', error: undefined };
         this.notify(record);
@@ -5144,9 +5316,11 @@ class QueryClient {
                     if (controller.signal.aborted)
                         throw controller.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
                     const data = await loader({ signal: controller.signal });
-                    record.state = { status: 'success', data, updatedAt: Date.now() };
-                    this.notify(record);
-                    this.schedulePersist();
+                    if (record.generation === generation) {
+                        record.state = { status: 'success', data, updatedAt: Date.now() };
+                        this.notify(record);
+                        this.schedulePersist();
+                    }
                     return data;
                 }
                 catch (error) {
@@ -5157,15 +5331,19 @@ class QueryClient {
                         await sleep(wait, controller.signal);
                         continue;
                     }
-                    record.state = { ...record.state, status: 'error', error, updatedAt: Date.now() };
-                    this.notify(record);
-                    this.schedulePersist();
+                    if (record.generation === generation) {
+                        record.state = { ...record.state, status: 'error', error, updatedAt: Date.now() };
+                        this.notify(record);
+                        this.schedulePersist();
+                    }
                     throw error;
                 }
             }
         })().finally(() => {
-            record.promise = undefined;
-            record.controller = undefined;
+            if (record.generation === generation) {
+                record.promise = undefined;
+                record.controller = undefined;
+            }
         });
         return record.promise;
     }
@@ -5224,13 +5402,15 @@ class QueryClient {
     async mutate(variables, options) {
         const controller = createController(options.signal);
         const optimistic = options.optimistic;
-        const previous = optimistic ? this.getData(optimistic.key) : undefined;
-        const context = await options.onMutate?.(variables);
-        if (optimistic)
-            this.setData(optimistic.key, optimistic.update(previous, variables));
+        const previousState = optimistic ? this.getState(optimistic.key) : undefined;
+        const previous = previousState?.data;
+        let context;
         let data;
         let error;
         try {
+            context = await options.onMutate?.(variables);
+            if (optimistic)
+                this.setData(optimistic.key, optimistic.update(previous, variables));
             const retry = options.retry;
             const maxRetries = typeof retry === 'number' ? Math.max(0, retry) : 0;
             let attempt = 0;
@@ -5239,8 +5419,7 @@ class QueryClient {
                     if (controller.signal.aborted)
                         throw controller.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
                     data = await options.mutationFn(variables, { signal: controller.signal });
-                    await options.onSuccess?.(data, variables, context);
-                    return data;
+                    break;
                 }
                 catch (caught) {
                     error = caught;
@@ -5252,15 +5431,34 @@ class QueryClient {
                         continue;
                     }
                     if (optimistic) {
-                        const rolledBack = optimistic.rollback
-                            ? optimistic.rollback(this.getData(optimistic.key), context, variables)
-                            : previous;
-                        this.setData(optimistic.key, rolledBack);
+                        if (optimistic.rollback) {
+                            this.setData(optimistic.key, optimistic.rollback(this.getData(optimistic.key), context, variables));
+                        }
+                        else if (previousState && previousState.status === 'success') {
+                            this.setData(optimistic.key, previous);
+                        }
+                        else {
+                            // No previous data: restore idle instead of a fake success
+                            // holding undefined, which staleTime fetches would serve.
+                            const record = this.record(optimistic.key);
+                            record.state = { status: 'idle', data: undefined, updatedAt: 0 };
+                            this.notify(record);
+                        }
                     }
                     await options.onError?.(caught, variables, context);
                     throw caught;
                 }
             }
+            error = undefined;
+            // onSuccess is a post-success hook: its failure must not retry or
+            // roll back the already-committed mutation.
+            await options.onSuccess?.(data, variables, context);
+            return data;
+        }
+        catch (caught) {
+            if (error === undefined)
+                error = caught;
+            throw caught;
         }
         finally {
             await options.onSettled?.(data, error, variables, context);
@@ -5323,10 +5521,12 @@ class QueryClient {
             if (!['idle', 'pending', 'success', 'error'].includes(state.status))
                 continue;
             const record = this.records.get(entry.key) ?? {
+                generation: 0,
                 state: { status: 'idle', updatedAt: 0 },
                 tags: new Set(),
                 listeners: new Set(),
             };
+            record.generation = (record.generation ?? 0) + 1;
             record.state = { ...state };
             if (Array.isArray(entry.tags))
                 for (const tag of entry.tags)
@@ -5390,8 +5590,14 @@ class QueryClient {
         }
     }
     notify(record) {
-        for (const listener of record.listeners)
-            listener(record.state);
+        for (const listener of record.listeners) {
+            try {
+                listener(record.state);
+            }
+            catch (error) {
+                console.error('OneKit query listener failed:', error);
+            }
+        }
     }
 }
 /**
@@ -5549,12 +5755,17 @@ function renderToString(vnode, context = {}) {
         if (tag === 'body') {
             return renderBodyTag(node, ctx);
         }
+        if (tag === 'fragment') {
+            return children.map(renderVNode).join('');
+        }
         // Handle component rendering (simplified for SSR)
         if (typeof tag === 'function') {
             // For functional components, call them to get vnode
             const componentResult = tag(props);
             return renderVNode(componentResult);
         }
+        if (!isSafeTagName(tag))
+            return children.map(renderVNode).join('');
         // Regular HTML element
         const attrs = renderAttributes(props);
         const childrenHtml = children.map(renderVNode).join('');
@@ -5610,12 +5821,17 @@ function renderVNode(node, context = createSSRContext()) {
     if (tag === 'body') {
         return renderBodyTag(node, context);
     }
+    if (tag === 'fragment') {
+        return children.map(child => renderVNode(child, context)).join('');
+    }
     // Handle component rendering (simplified for SSR)
     if (typeof tag === 'function') {
         // For functional components, call them to get vnode
         const componentResult = tag(props);
         return renderVNode(componentResult, context);
     }
+    if (!isSafeTagName(tag))
+        return children.map(child => renderVNode(child, context)).join('');
     // Regular HTML element
     const attrs = renderAttributes(props);
     const childrenHtml = children.map(child => renderVNode(child, context)).join('');
@@ -5666,19 +5882,30 @@ function renderBodyTag(node, context) {
     }
     return `<body${attrs}>${content}</body>`;
 }
+const SAFE_ATTR_NAME = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
+function isSafeTagName(tag) {
+    return typeof tag === 'string' && /^[A-Za-z][A-Za-z0-9-]*$/.test(tag);
+}
+function hyphenateStyleKey(key) {
+    if (key.startsWith('--'))
+        return key;
+    return key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+}
 function renderAttributes(props) {
     const attrs = [];
-    for (const [key, value] of Object.entries(props)) {
-        if (key === 'key' || key === 'children')
+    for (const [key, value] of Object.entries(props ?? {})) {
+        if (key === 'key' || key === 'children' || key === 'ref')
             continue;
-        if (key === 'className') {
-            attrs.push(`class="${escapeHtml$1(String(value))}"`);
-        }
-        else if (key === 'style' && typeof value === 'object') {
+        if (value === null || value === undefined)
+            continue;
+        const attrName = key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key;
+        if (!SAFE_ATTR_NAME.test(attrName))
+            continue;
+        if (key === 'style' && typeof value === 'object') {
             const styleStr = Object.entries(value)
                 .map(([k, v]) => {
                 const safeValue = sanitizeStyleValue(String(v));
-                return safeValue ? `${k}:${safeValue}` : '';
+                return safeValue ? `${hyphenateStyleKey(k)}:${safeValue}` : '';
             })
                 .filter(Boolean)
                 .join(';');
@@ -5686,7 +5913,6 @@ function renderAttributes(props) {
                 attrs.push(`style="${escapeHtml$1(styleStr)}"`);
         }
         else if (/^on/i.test(key)) {
-            // Never serialize event-handler props, including attacker-controlled strings.
             continue;
         }
         else if (['href', 'src', 'action', 'formaction', 'poster'].includes(key.toLowerCase()) && !isSafeURL(String(value))) {
@@ -5694,10 +5920,10 @@ function renderAttributes(props) {
         }
         else if (typeof value === 'boolean') {
             if (value)
-                attrs.push(key);
+                attrs.push(attrName);
         }
-        else if (value !== null && value !== undefined) {
-            attrs.push(`${key}="${escapeHtml$1(String(value))}"`);
+        else if (typeof value !== 'function' && typeof value !== 'object') {
+            attrs.push(`${attrName}="${escapeHtml$1(String(value))}"`);
         }
     }
     return attrs.length > 0 ? ' ' + attrs.join(' ') : '';
@@ -6037,6 +6263,15 @@ class StreamingRenderer {
             return;
         }
         const { tag, props, children } = resolved;
+        if (tag === 'fragment' || (typeof tag !== 'function' && !isSafeTagName(tag))) {
+            for (const child of children) {
+                if (typeof child === 'string')
+                    await writer.write(escapeHtml$1(child));
+                else
+                    await this.renderVNodeAsync(child, writer, signal, pendingBoundaries, scheduleBoundary);
+            }
+            return;
+        }
         // Handle async components
         if (typeof tag === 'function') {
             const componentResult = await tag(props);
@@ -6068,6 +6303,9 @@ class StreamingRenderer {
         if (typeof resolved === 'string')
             return escapeHtml$1(resolved);
         const { tag, props, children } = resolved;
+        if (tag === 'fragment' || (typeof tag !== 'function' && !isSafeTagName(tag))) {
+            return (await Promise.all(children.map(child => this.renderVNodeToStringAsync(child, signal)))).join('');
+        }
         if (typeof tag === 'function') {
             return this.renderVNodeToStringAsync(await tag(props), signal);
         }
@@ -7500,6 +7738,8 @@ function createAbortSignal(signal) {
 function createServerData(options) {
     const keyFor = options.key ?? defaultKey;
     const pending = new Map();
+    const generations = new Map();
+    let clearGeneration = 0;
     const localCache = new Map();
     const cache = options.cache;
     const get = async (key) => {
@@ -7517,6 +7757,8 @@ function createServerData(options) {
     return {
         async load(input, requestOptions = {}) {
             const key = keyFor(input);
+            const generationAtStart = generations.get(key) ?? 0;
+            const clearedAtStart = clearGeneration;
             const cached = await get(key);
             if (cached && (options.staleTime === undefined || Date.now() - cached.updatedAt < options.staleTime))
                 return cached.data;
@@ -7524,8 +7766,14 @@ function createServerData(options) {
             if (existing)
                 return existing;
             const { signal, dispose } = createAbortSignal(requestOptions.signal);
+            const generation = generationAtStart;
+            const clearedAt = clearedAtStart;
             const promise = Promise.resolve(options.load(input, { request: requestOptions.request, signal }))
                 .then(async (data) => {
+                // Invalidated/cleared while loading: return the value to this
+                // caller but do not resurrect it into the cache.
+                if ((generations.get(key) ?? 0) !== generation || clearGeneration !== clearedAt)
+                    return data;
                 const updatedAt = Date.now();
                 const entry = {
                     data,
@@ -7538,22 +7786,28 @@ function createServerData(options) {
             })
                 .finally(() => {
                 dispose();
-                pending.delete(key);
+                if (pending.get(key) === promise)
+                    pending.delete(key);
             });
             pending.set(key, promise);
             return promise;
         },
         async invalidate(input) {
             if (input === undefined) {
+                clearGeneration += 1;
+                pending.clear();
                 localCache.clear();
                 await cache?.clear?.();
                 return;
             }
             const key = keyFor(input);
+            generations.set(key, (generations.get(key) ?? 0) + 1);
+            pending.delete(key);
             localCache.delete(key);
             await cache?.delete?.(key);
         },
         async clear() {
+            clearGeneration += 1;
             pending.clear();
             localCache.clear();
             await cache?.clear?.();

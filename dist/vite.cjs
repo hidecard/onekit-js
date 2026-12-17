@@ -455,6 +455,9 @@ const watchers = {};
 // Dependency tracking
 const targetMap = new WeakMap();
 const proxyCache = new WeakMap();
+const proxySet = new WeakSet();
+const rawMap = new WeakMap();
+const ITERATE_KEY = Symbol('onekit.iterate');
 let activeEffect = null;
 const effectStack = [];
 function runCleanups(effectFn) {
@@ -521,6 +524,8 @@ function trigger(target, key, oldValue, newValue) {
     if (effectsToRun.size === 0)
         return;
     effectsToRun.forEach(effect => {
+        if (effect.stopped)
+            return;
         if (effect.options?.scheduler) {
             effect.options.scheduler(effect);
         }
@@ -531,7 +536,17 @@ function trigger(target, key, oldValue, newValue) {
         }
     });
 }
+function isPlainObjectOrArray(value) {
+    if (Array.isArray(value))
+        return true;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
 function reactive(obj) {
+    if (proxySet.has(obj))
+        return obj;
+    if (!isPlainObjectOrArray(obj))
+        return obj;
     const cached = proxyCache.get(obj);
     if (cached)
         return cached;
@@ -545,21 +560,50 @@ function reactive(obj) {
             return result;
         },
         set(target, key, value, receiver) {
+            const rawValue = (typeof value === 'object' && value !== null && rawMap.has(value))
+                ? rawMap.get(value) : value;
+            const hadKey = Object.prototype.hasOwnProperty.call(target, key);
             const oldValue = Reflect.get(target, key, receiver);
-            const result = Reflect.set(target, key, value, receiver);
-            if (oldValue !== value) {
-                trigger(target, key, oldValue, value);
-                // Also trigger watchers for backward compatibility
+            const result = Reflect.set(target, key, rawValue, receiver);
+            if (!Object.is(oldValue, rawValue)) {
+                trigger(target, key, oldValue, rawValue);
+                if (!hadKey)
+                    trigger(target, ITERATE_KEY);
                 if (watchers[key]) {
                     watchers[key].forEach(watcher => {
-                        watcher.callback(value, oldValue, watcher.property);
+                        watcher.callback(rawValue, oldValue, watcher.property);
                     });
                 }
             }
+            else if (!hadKey) {
+                trigger(target, ITERATE_KEY);
+            }
             return result;
+        },
+        deleteProperty(target, key) {
+            const hadKey = Object.prototype.hasOwnProperty.call(target, key);
+            const oldValue = Reflect.get(target, key);
+            const result = Reflect.deleteProperty(target, key);
+            if (result && hadKey) {
+                trigger(target, key, oldValue, undefined);
+                trigger(target, ITERATE_KEY);
+                if (Array.isArray(target) && isArrayIndex(key))
+                    trigger(target, 'length');
+            }
+            return result;
+        },
+        has(target, key) {
+            track(target, key);
+            return Reflect.has(target, key);
+        },
+        ownKeys(target) {
+            track(target, ITERATE_KEY);
+            return Reflect.ownKeys(target);
         }
     });
     proxyCache.set(obj, proxy);
+    proxySet.add(proxy);
+    rawMap.set(proxy, obj);
     return proxy;
 }
 function effect(fn, options = {}) {
@@ -1260,12 +1304,17 @@ function renderToString(vnode, context = {}) {
         if (tag === 'body') {
             return renderBodyTag(node, ctx);
         }
+        if (tag === 'fragment') {
+            return children.map(renderVNode).join('');
+        }
         // Handle component rendering (simplified for SSR)
         if (typeof tag === 'function') {
             // For functional components, call them to get vnode
             const componentResult = tag(props);
             return renderVNode(componentResult);
         }
+        if (!isSafeTagName(tag))
+            return children.map(renderVNode).join('');
         // Regular HTML element
         const attrs = renderAttributes(props);
         const childrenHtml = children.map(renderVNode).join('');
@@ -1321,12 +1370,17 @@ function renderVNode(node, context = createSSRContext()) {
     if (tag === 'body') {
         return renderBodyTag(node, context);
     }
+    if (tag === 'fragment') {
+        return children.map(child => renderVNode(child, context)).join('');
+    }
     // Handle component rendering (simplified for SSR)
     if (typeof tag === 'function') {
         // For functional components, call them to get vnode
         const componentResult = tag(props);
         return renderVNode(componentResult, context);
     }
+    if (!isSafeTagName(tag))
+        return children.map(child => renderVNode(child, context)).join('');
     // Regular HTML element
     const attrs = renderAttributes(props);
     const childrenHtml = children.map(child => renderVNode(child, context)).join('');
@@ -1377,19 +1431,30 @@ function renderBodyTag(node, context) {
     }
     return `<body${attrs}>${content}</body>`;
 }
+const SAFE_ATTR_NAME = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
+function isSafeTagName(tag) {
+    return typeof tag === 'string' && /^[A-Za-z][A-Za-z0-9-]*$/.test(tag);
+}
+function hyphenateStyleKey(key) {
+    if (key.startsWith('--'))
+        return key;
+    return key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+}
 function renderAttributes(props) {
     const attrs = [];
-    for (const [key, value] of Object.entries(props)) {
-        if (key === 'key' || key === 'children')
+    for (const [key, value] of Object.entries(props ?? {})) {
+        if (key === 'key' || key === 'children' || key === 'ref')
             continue;
-        if (key === 'className') {
-            attrs.push(`class="${escapeHtml(String(value))}"`);
-        }
-        else if (key === 'style' && typeof value === 'object') {
+        if (value === null || value === undefined)
+            continue;
+        const attrName = key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key;
+        if (!SAFE_ATTR_NAME.test(attrName))
+            continue;
+        if (key === 'style' && typeof value === 'object') {
             const styleStr = Object.entries(value)
                 .map(([k, v]) => {
                 const safeValue = sanitizeStyleValue(String(v));
-                return safeValue ? `${k}:${safeValue}` : '';
+                return safeValue ? `${hyphenateStyleKey(k)}:${safeValue}` : '';
             })
                 .filter(Boolean)
                 .join(';');
@@ -1397,7 +1462,6 @@ function renderAttributes(props) {
                 attrs.push(`style="${escapeHtml(styleStr)}"`);
         }
         else if (/^on/i.test(key)) {
-            // Never serialize event-handler props, including attacker-controlled strings.
             continue;
         }
         else if (['href', 'src', 'action', 'formaction', 'poster'].includes(key.toLowerCase()) && !isSafeURL(String(value))) {
@@ -1405,10 +1469,10 @@ function renderAttributes(props) {
         }
         else if (typeof value === 'boolean') {
             if (value)
-                attrs.push(key);
+                attrs.push(attrName);
         }
-        else if (value !== null && value !== undefined) {
-            attrs.push(`${key}="${escapeHtml(String(value))}"`);
+        else if (typeof value !== 'function' && typeof value !== 'object') {
+            attrs.push(`${attrName}="${escapeHtml(String(value))}"`);
         }
     }
     return attrs.length > 0 ? ' ' + attrs.join(' ') : '';
