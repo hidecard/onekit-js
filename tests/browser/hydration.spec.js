@@ -189,6 +189,30 @@ test.describe('OneKit V3 real-browser hydration contracts', () => {
     });
   });
 
+  test('records controlled-input hydration, patch, and input-event timing baseline', async ({ page }, testInfo) => {
+    await page.goto('/tests/browser/fixture.html');
+    const result = await page.evaluate(() => window.OneKitBrowserSmoke.runControlledInputBenchmark(200, 4));
+
+    const budget = performanceBudgets.workloads['controlled-inputs'];
+    expect(result.inputCount).toBe(budget.size);
+    expect(result.rounds).toBe(budget.rounds);
+    expect(result.mismatches).toBe(0);
+    expect(result.updated).toBe(true);
+    expect(result.durationMs).toBeGreaterThanOrEqual(0);
+    if (result.durationMs > budget.maxDurationMs * budget.warningRatio) {
+      const warning = { ...result, budgetMs: budget.maxDurationMs };
+      console.warn(`[browser-performance-warning] controlled-inputs ${JSON.stringify(warning)}`);
+      process.stdout.write(`::warning title=OneKit browser performance budget::controlled-inputs exceeded warning threshold: ${JSON.stringify(warning)}\n`);
+    }
+    expect(result.durationMs).toBeLessThanOrEqual(budget.maxDurationMs);
+    const report = { ...result, budgetMs: budget.maxDurationMs, warningThresholdMs: budget.maxDurationMs * budget.warningRatio };
+    console.log(`[browser-performance] controlled-inputs ${JSON.stringify(report)}`);
+    await testInfo.attach('controlled-inputs-performance.json', {
+      body: Buffer.from(JSON.stringify(report, null, 2)),
+      contentType: 'application/json',
+    });
+  });
+
   test('records slot-heavy keyed reorder timing and preserves projected node identity', async ({ page }, testInfo) => {
     await page.goto('/tests/browser/fixture.html');
     const result = await page.evaluate(() => window.OneKitBrowserSmoke.runSlotReorderBenchmark(120, 4));

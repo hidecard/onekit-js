@@ -155,6 +155,55 @@
         host.remove();
         return result;
       };
+      const buildControlledFormMarkup = size => `<form data-controlled-form="true">${Array.from({ length: size }, (_, index) => `<div data-controlled-row="${index}"><label for="controlled-field-${index}">Field ${index}</label><input id="controlled-field-${index}" data-controlled-input="${index}" value="value-${index}-v0"><output id="controlled-output-${index}" data-controlled-output="${index}">value-${index}-v0</output></div>`).join('')}</form>`;
+      const buildControlledFormVNode = (size, variant, handlers) => h('form', { 'data-controlled-form': 'true' }, ...Array.from({ length: size }, (_, index) => h('div', { key: index, 'data-controlled-row': String(index) },
+        h('label', { for: `controlled-field-${index}` }, `Field ${index}`),
+        h('input', {
+          id: `controlled-field-${index}`,
+          'data-controlled-input': String(index),
+          value: `value-${index}-v${variant}`,
+          onInput: handlers[index],
+        }),
+        h('output', { id: `controlled-output-${index}`, 'data-controlled-output': String(index) }, `value-${index}-v${variant}`),
+      )));
+      const runControlledInputBenchmark = (size = 200, rounds = 4) => {
+        const host = document.createElement('div');
+        host.innerHTML = buildControlledFormMarkup(size);
+        document.body.appendChild(host);
+        const target = host.firstElementChild;
+        const outputs = [];
+        // Stable per-field handlers: the same function identity is reused in
+        // every patched vnode, so rounds measure controlled value/output
+        // updates and input-event handling rather than listener churn.
+        const handlers = Array.from({ length: size }, (_, index) => event => {
+          const value = event.currentTarget.value;
+          if (outputs[index]) outputs[index].textContent = value;
+        });
+        let previous = buildControlledFormVNode(size, 0, handlers);
+        const start = performance.now();
+        const hydration = hydrate(target, previous);
+        outputs.push(...host.querySelectorAll('[data-controlled-output]'));
+        const inputs = Array.from(host.querySelectorAll('[data-controlled-input]'));
+        for (let round = 1; round <= rounds; round += 1) {
+          // Programmatic controlled update: patch every field to the new
+          // variant value (overwriting whatever the previous round typed).
+          const next = buildControlledFormVNode(size, round, handlers);
+          patch(host, next, previous);
+          previous = next;
+          // User typing: set each value and dispatch a bubbling input event;
+          // the hydrated handler mirrors the typed value into its output.
+          inputs.forEach((input, index) => {
+            input.value = `typed-${index}-v${round}`;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+        }
+        const durationMs = performance.now() - start;
+        const updated = inputs.length === size && inputs.every((input, index) => input.value === `typed-${index}-v${rounds}` && outputs[index]?.textContent === `typed-${index}-v${rounds}`);
+        const result = { size, rounds, durationMs, inputCount: inputs.length, mismatches: hydration?.mismatches?.length || 0, updated };
+        hydration?.dispose();
+        host.remove();
+        return result;
+      };
       const buildHeapProbeVNode = (cycle, variant, nodes) => h('div', { className: 'heap-probe-root', 'data-heap-cycle': String(cycle) }, ...Array.from({ length: nodes }, (_, index) => h('button', { key: index, 'data-heap-node': `${cycle}-${index}`, onClick: () => undefined }, `Cycle ${cycle} node ${index} v${variant}`)));
       const runLifecycleHeapProbe = (cycles = 25, updates = 3, nodes = 40) => {
         let createdNodeCount = 0;
@@ -230,6 +279,7 @@
         runSlotHeavyBenchmark,
         runSlotUpdateBenchmark,
         runSlotReorderBenchmark,
+        runControlledInputBenchmark,
         runLifecycleHeapProbe,
         keyedSnapshot() {
           return Array.from(keyedList.children).map(item => ({
