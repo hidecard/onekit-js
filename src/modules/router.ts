@@ -2,7 +2,7 @@
 
 import { emitDevToolsEvent } from '../core/devtools';
 import { onScopeDispose } from '../core/scope';
-import type { ErrorBoundary, LoadingBoundary } from '../core/error-handler';
+import { errorHandler, type ErrorBoundary, type LoadingBoundary } from '../core/error-handler';
 import type { HeadManager, HeadMetadata } from './head';
 import type { QueryClient, QueryKey, QueryOptions } from './query';
 import { patch, type VNode } from './vdom';
@@ -138,6 +138,17 @@ export interface RouterOptions<AppContext = unknown> {
   head?: HeadManager;
 }
 
+export interface PrefetchOptions {
+  /**
+   * Cancels the prefetch: guards and loaders receive an AbortSignal in their
+   * route context that aborts when this signal aborts (or the router stops),
+   * and the prefetch promise rejects with an `AbortError` even if a guard or
+   * loader ignores the signal. An already-aborted signal rejects before any
+   * guard or loader runs.
+   */
+  signal?: AbortSignal;
+}
+
 type Listener = (to: RouteLocation, from: RouteLocation | null) => void;
 export type MatchedRouteListener = (matched: MatchedRoute | null, from: RouteLocation | null) => void;
 export type RouterViewRender = (matched: MatchedRoute) => VNode | string | null;
@@ -250,6 +261,17 @@ function redirectTarget(result: NavigationResult): string | null {
   return null;
 }
 
+function abortReason(signal: AbortSignal): Error {
+  const reason = signal.reason as unknown;
+  if (reason instanceof Error) return reason;
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted', 'AbortError') as unknown as Error;
+  }
+  const error = new Error('The operation was aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
 export class Router<AppContext = unknown> {
   private routes: Route[] = [];
   private listeners = new Set<Listener>();
@@ -265,8 +287,18 @@ export class Router<AppContext = unknown> {
   /** Memory-mode history stack: committed fullPaths plus the current index. */
   private memoryStack: string[] = [];
   private memoryIndex = -1;
+  /**
+   * A browser-initiated navigation (popstate/hashchange) has moved the URL
+   * ahead of the committed route. Until some navigation commits (syncing the
+   * URL) the router owes a restore of the committed URL if the latest
+   * navigation ends without committing (guard cancel, loader/guard failure).
+   */
+  private pendingBrowserRestore = false;
+  /** Last committed fullPath (base-removed), for restoring the URL. */
+  private committedBrowserPath?: string;
+  private activePrefetches = new Set<AbortController>();
   private readonly options: RouterOptions<AppContext>;
-  private readonly browserNavigationHandler = () => { void this.resolve(this.readBrowserPath(), false); };
+  private readonly browserNavigationHandler = () => { void this.handleBrowserNavigation(); };
 
   constructor(routes: readonly Route[] = [], options: RouterOptions<AppContext> = {}) {
     this.routes = [...routes];
@@ -345,6 +377,9 @@ export class Router<AppContext = unknown> {
       // once; history mode keeps using `popstate`.
       window.addEventListener(this.options.mode === 'hash' ? 'hashchange' : 'popstate', this.browserNavigationHandler);
     }
+    if (this.committedBrowserPath === undefined && typeof window !== 'undefined' && this.options.mode !== 'memory') {
+      this.committedBrowserPath = this.readBrowserPath();
+    }
     this.startPromise = this.resolve(this.options.initialPath ?? this.readBrowserPath(), false)
       .finally(() => { this.startPromise = undefined; });
     return this.startPromise;
@@ -358,6 +393,8 @@ export class Router<AppContext = unknown> {
     this.navigationToken += 1;
     this.activeNavigation?.abort();
     this.activeNavigation = undefined;
+    for (const prefetch of this.activePrefetches) prefetch.abort();
+    this.activePrefetches.clear();
     this.started = false;
     this.startPromise = undefined;
   }
@@ -366,37 +403,98 @@ export class Router<AppContext = unknown> {
     return this.resolve(path, true);
   }
 
-  /** Resolve guards and route data without committing history or changing current state. */
-  async prefetch(path: string): Promise<MatchedRoute | null> {
-    const requested = parseLocation(this.removeBase(path));
-    const matched = this.match(requested);
-    const to = matched?.location ?? requested;
-    const route = matched?.route ?? this.options.notFound;
-    if (!route) return null;
-    const records = this.recordsFor(matched, route, to);
-    const context: RouteContext = { to, from: this.current, matched: records, context: this.options.context as AppContext };
-    const globalGuard = await this.runGuard(this.options.beforeEach, context);
-    if (globalGuard === false || redirectTarget(globalGuard)) return null;
-    for (const record of records) {
-      const guardResult = await this.runGuard(record.route.beforeEnter, { ...context, to: record.location });
-      if (guardResult === false || redirectTarget(guardResult)) return null;
+  /**
+   * Resolve guards and route data without committing history or changing
+   * current state. Guards and loaders receive an AbortSignal in their route
+   * context; pass `options.signal` to cancel the prefetch (the router also
+   * aborts in-flight prefetches on stop()).
+   */
+  async prefetch(path: string, options: PrefetchOptions = {}): Promise<MatchedRoute | null> {
+    const controller = new AbortController();
+    const external = options.signal;
+    const forwardAbort = () => controller.abort(external?.reason);
+    if (external?.aborted) controller.abort(external.reason);
+    else external?.addEventListener('abort', forwardAbort, { once: true });
+    this.activePrefetches.add(controller);
+    try {
+      const { signal } = controller;
+      if (signal.aborted) throw abortReason(signal);
+      const requested = parseLocation(this.removeBase(path));
+      const matched = this.match(requested);
+      const to = matched?.location ?? requested;
+      const route = matched?.route ?? this.options.notFound;
+      if (!route) return null;
+      const records = this.recordsFor(matched, route, to);
+      const context: RouteContext = { to, from: this.current, matched: records, signal, context: this.options.context as AppContext };
+      const globalGuard = await this.awaitPrefetch(this.runGuard(this.options.beforeEach, context), signal);
+      if (signal.aborted) throw abortReason(signal);
+      if (globalGuard === false || redirectTarget(globalGuard)) return null;
+      for (const record of records) {
+        const guardResult = await this.awaitPrefetch(
+          this.runGuard(record.route.beforeEnter, { ...context, to: record.location }),
+          signal,
+        );
+        if (signal.aborted) throw abortReason(signal);
+        if (guardResult === false || redirectTarget(guardResult)) return null;
+      }
+      for (const record of records) await this.awaitPrefetch(this.ensureLazyComponent(record.route), signal);
+      const result: MatchedRoute = matched ?? { route, location: to };
+      result.matched = records;
+      result.components = records.map(record => record.route.component ?? record.route.layout).filter(component => component !== undefined);
+      const data: unknown[] = [];
+      for (const record of records) {
+        if (!record.route.loader) { data.push(undefined); continue; }
+        // Prefetch warms data only: it must not flip the committed route's
+        // loading boundary to pending, overwrite its ready value, or trip
+        // its error boundary. Loader failures reject to the caller instead.
+        const loaded = await this.awaitPrefetch(this.loadRoute(record, context, 'route-prefetch', false), signal);
+        if (signal.aborted) throw abortReason(signal);
+        data.push(loaded);
+      }
+      result.dataByRoute = data;
+      result.data = data[data.length - 1];
+      return result;
+    } finally {
+      this.activePrefetches.delete(controller);
+      external?.removeEventListener('abort', forwardAbort);
     }
-    for (const record of records) await this.ensureLazyComponent(record.route);
-    const result: MatchedRoute = matched ?? { route, location: to };
-    result.matched = records;
-    result.components = records.map(record => record.route.component ?? record.route.layout).filter(component => component !== undefined);
-    const data: unknown[] = [];
-    for (const record of records) {
-      if (!record.route.loader) { data.push(undefined); continue; }
-      // Prefetch warms data only: it must not flip the committed route's
-      // loading boundary to pending, overwrite its ready value, or trip
-      // its error boundary. Loader failures reject to the caller instead.
-      const loaded = await this.loadRoute(record, context, 'route-prefetch', false);
-      data.push(loaded);
+  }
+
+  /**
+   * Await prefetch work, rejecting promptly on abort even when the guard or
+   * loader ignores its signal. The underlying promise keeps a handler so a
+   * late rejection after the abort is never unhandled.
+   */
+  private awaitPrefetch<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+    if (signal.aborted) {
+      work.catch(() => {});
+      return Promise.reject(abortReason(signal));
     }
-    result.dataByRoute = data;
-    result.data = data[data.length - 1];
-    return result;
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(abortReason(signal));
+      signal.addEventListener('abort', onAbort, { once: true });
+      work.then(
+        value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+        error => { signal.removeEventListener('abort', onAbort); reject(error); },
+      );
+    });
+  }
+
+  /**
+   * Browser-initiated navigation (popstate/hashchange): the URL has already
+   * moved, so a non-committing outcome restores the committed URL (see
+   * restoreCommittedUrlIfNeeded) and failures are reported through the
+   * global error handler instead of escaping as unhandled rejections.
+   * Loader failures still go through the configured error boundary first;
+   * with a boundary they commit its fallback and never reach here.
+   */
+  private async handleBrowserNavigation(): Promise<void> {
+    this.pendingBrowserRestore = true;
+    try {
+      await this.resolveInternal(this.readBrowserPath(), false, 0, undefined, true);
+    } catch (error) {
+      errorHandler(error, 'router:browser-navigation');
+    }
   }
 
   back(): void {
@@ -414,7 +512,9 @@ export class Router<AppContext = unknown> {
     if (targetIndex < 0 || targetIndex >= this.memoryStack.length) return;
     // The index only moves when the traversal commits (see commitMemory),
     // so a guard-cancelled or failed back()/forward() can be retried.
-    void this.resolveInternal(this.memoryStack[targetIndex], false, 0, targetIndex);
+    // Failures are reported, not left as unhandled rejections.
+    void this.resolveInternal(this.memoryStack[targetIndex], false, 0, targetIndex)
+      .catch(error => { errorHandler(error, 'router:memory-navigation'); });
   }
 
   /**
@@ -452,11 +552,60 @@ export class Router<AppContext = unknown> {
     push = false,
     redirectDepth = 0,
     memoryTargetIndex?: number,
+    browserInitiated = false,
   ): Promise<MatchedRoute | null> {
     const navigationToken = ++this.navigationToken;
     this.activeNavigation?.abort();
     const controller = new AbortController();
     this.activeNavigation = controller;
+    try {
+      const result = await this.resolveInternalInner(
+        input, push, redirectDepth, memoryTargetIndex, browserInitiated, navigationToken, controller,
+      );
+      // A null result that did not commit (guard cancel) — or a superseding
+      // navigation that itself did not commit — must not leave the browser
+      // URL pointing at a route the router never committed. Commits clear
+      // the obligation in commit(); superseded navigations defer to the
+      // newer navigation, which restores or commits in its turn.
+      if (result === null) this.restoreCommittedUrlIfNeeded(navigationToken);
+      return result;
+    } catch (error) {
+      this.restoreCommittedUrlIfNeeded(navigationToken);
+      throw error;
+    }
+  }
+
+  /**
+   * Restore the committed URL after a browser-initiated navigation failed
+   * to commit, via replaceState so no extra history entry is created (and
+   * no hashchange/popstate fires). Only the latest navigation may restore:
+   * a superseded one leaves the URL to its successor.
+   */
+  private restoreCommittedUrlIfNeeded(navigationToken: number): void {
+    if (!this.pendingBrowserRestore) return;
+    if (navigationToken !== this.navigationToken) return;
+    this.pendingBrowserRestore = false;
+    if (typeof window === 'undefined' || this.options.mode === 'memory') return;
+    const target = this.current?.fullPath ?? this.committedBrowserPath;
+    if (!target || this.readBrowserPath() === target) return;
+    const applied = this.applyBase(target);
+    try {
+      window.history.replaceState({}, '', this.options.mode === 'hash' ? `#${applied}` : applied);
+    } catch {
+      // A URL the browser refuses to replace must not mask the original
+      // navigation outcome.
+    }
+  }
+
+  private async resolveInternalInner(
+    input: string,
+    push: boolean,
+    redirectDepth: number,
+    memoryTargetIndex: number | undefined,
+    browserInitiated: boolean,
+    navigationToken: number,
+    controller: AbortController,
+  ): Promise<MatchedRoute | null> {
     const isCurrentNavigation = () => navigationToken === this.navigationToken && !controller.signal.aborted;
     const requested = parseLocation(this.removeBase(input));
     const matched = this.match(requested);
@@ -469,9 +618,11 @@ export class Router<AppContext = unknown> {
     if (!isCurrentNavigation()) return null;
     if (guardResult === false) return null;
     const globalRedirect = redirectTarget(guardResult);
-    if (globalRedirect && globalRedirect !== to.fullPath) return this.followRedirect(globalRedirect, redirectDepth);
+    if (globalRedirect && globalRedirect !== to.fullPath) {
+      return this.followRedirect(globalRedirect, redirectDepth, push, memoryTargetIndex, browserInitiated);
+    }
     if (!route) {
-      if (push) this.commit(to);
+      this.commit(to, push);
       this.commitMemory(to, push, memoryTargetIndex);
       this.current = to;
       this.currentMatch = null;
@@ -486,7 +637,9 @@ export class Router<AppContext = unknown> {
       if (!isCurrentNavigation()) return null;
       if (routeGuard === false) return null;
       const routeRedirect = redirectTarget(routeGuard);
-      if (routeRedirect && routeRedirect !== to.fullPath) return this.followRedirect(routeRedirect, redirectDepth);
+      if (routeRedirect && routeRedirect !== to.fullPath) {
+        return this.followRedirect(routeRedirect, redirectDepth, push, memoryTargetIndex, browserInitiated);
+      }
     }
     for (const record of records) {
       await this.ensureLazyComponent(record.route);
@@ -532,7 +685,7 @@ export class Router<AppContext = unknown> {
     result.dataByRoute = data;
     result.data = data[data.length - 1];
     if (!isCurrentNavigation()) return null;
-    if (push) this.commit(to);
+    this.commit(to, push);
     this.commitMemory(to, push, memoryTargetIndex);
     this.current = to;
     this.currentMatch = result;
@@ -685,11 +838,21 @@ export class Router<AppContext = unknown> {
     await pending;
   }
 
-  private followRedirect(target: string, redirectDepth: number): Promise<MatchedRoute | null> {
+  private followRedirect(
+    target: string,
+    redirectDepth: number,
+    push: boolean,
+    memoryTargetIndex?: number,
+    browserInitiated = false,
+  ): Promise<MatchedRoute | null> {
     if (redirectDepth >= 10) {
       throw new Error(`OneKit router: redirect loop detected (more than 10 guard redirects, last target ${target})`);
     }
-    return this.resolve(target, true, redirectDepth + 1);
+    // Thread the original navigation's history intent: a redirect reached
+    // from start()/popstate must replace the current entry, not push a new
+    // one (pushing traps Back on the redirecting URL). Only a programmatic
+    // navigate() redirect pushes.
+    return this.resolveInternal(target, push, redirectDepth + 1, memoryTargetIndex, browserInitiated);
   }
 
   private updateHead(records: readonly RouteMatch[]): void {
@@ -741,11 +904,24 @@ export class Router<AppContext = unknown> {
     return this.removeBase(`${window.location.pathname}${window.location.search}${window.location.hash}`);
   }
 
-  private commit(location: RouteLocation): void {
+  /**
+   * Sync the browser URL with a committed navigation. Push navigations
+   * pushState; non-push commits (start, popstate/hashchange, redirects from
+   * either) replaceState when the URL differs — e.g. a guard redirect from
+   * the initial URL — so committed state and URL never desync and Back is
+   * not trapped on a redirecting entry.
+   */
+  private commit(location: RouteLocation, push = false): void {
+    this.pendingBrowserRestore = false;
+    this.committedBrowserPath = location.fullPath;
     if (typeof window === 'undefined' || this.options.mode === 'memory') return;
     const target = this.applyBase(location.fullPath);
-    if (this.options.mode === 'hash') window.history.pushState({}, '', `#${target}`);
-    else window.history.pushState({}, '', target);
+    const url = this.options.mode === 'hash' ? `#${target}` : target;
+    if (push) {
+      window.history.pushState({}, '', url);
+    } else if (this.readBrowserPath() !== location.fullPath) {
+      window.history.replaceState({}, '', url);
+    }
   }
 }
 

@@ -64,15 +64,42 @@ function cloneSSRContext(context: SSRContext = {}): SSRContext {
   };
 }
 
-/** Per-render state: the cloned context plus one-shot head/body injection flags. */
+/** Per-render state: cloned context, one-shot head/body flags, boundary ids. */
 interface RenderState {
   context: SSRContext;
   headInjected: boolean;
   bodyInjected: boolean;
+  /** Boundary ids already emitted by this render (see claimStreamingBoundaryId). */
+  boundaryIds: Set<string>;
 }
 
 function createRenderState(context: SSRContext = {}): RenderState {
-  return { context: cloneSSRContext(context), headInjected: false, bodyInjected: false };
+  return {
+    context: cloneSSRContext(context),
+    headInjected: false,
+    bodyInjected: false,
+    boundaryIds: new Set(),
+  };
+}
+
+/**
+ * Claim a boundary id for one render. The first boundary to use an id keeps
+ * it verbatim; later duplicates in the same render get a numeric suffix
+ * (`id-2`, `id-3`, ... skipping ids already taken, including explicit ones),
+ * so a payload can never resume the wrong placeholder when duplicate-id
+ * boundaries settle out of order. Ids are only deduped within a render:
+ * separate renders/documents may reuse the same id.
+ */
+function claimStreamingBoundaryId(state: RenderState, requestedId: string): string {
+  if (!state.boundaryIds.has(requestedId)) {
+    state.boundaryIds.add(requestedId);
+    return requestedId;
+  }
+  let suffix = 2;
+  while (state.boundaryIds.has(`${requestedId}-${suffix}`)) suffix += 1;
+  const id = `${requestedId}-${suffix}`;
+  state.boundaryIds.add(id);
+  return id;
 }
 
 function contextHeadHtml(state: RenderState): string {
@@ -286,33 +313,44 @@ function attributeNameFor(key: string): string {
 }
 
 function renderAttributes(props: Record<string, unknown>): string {
-  const attrs: string[] = [];
+  // Dedupe by resolved attribute name, last prop wins, mirroring client
+  // rendering where a later setAttribute/removeAttribute overrides an
+  // earlier alias: { class: 'a', className: 'b' } emits one class="b", and
+  // a trailing null/false/unsafe/object value removes the attribute instead
+  // of leaving the earlier alias behind. Updating an existing Map entry
+  // keeps its original position, like setAttribute on a parsed element.
+  const attrs = new Map<string, string>();
 
   for (const [key, value] of Object.entries(props ?? {})) {
     if (key === 'key' || key === 'children' || key === 'ref') continue;
-    if (value === null || value === undefined || value === false) continue;
     if (/^on/i.test(key)) continue;
 
     const attrName = attributeNameFor(key);
     if (!SAFE_ATTR_NAME.test(attrName)) continue;
 
-    if (key === 'style') {
+    if (value === null || value === undefined || value === false) {
+      attrs.delete(attrName);
+    } else if (key === 'style') {
       const declarations = styleDeclarations(value);
       if (declarations.length > 0) {
-        attrs.push(`style="${escapeHtml(declarations.map(([name, item]) => `${name}:${item}`).join(';'))}"`);
+        attrs.set(attrName, `style="${escapeHtml(declarations.map(([name, item]) => `${name}:${item}`).join(';'))}"`);
+      } else {
+        attrs.delete(attrName);
       }
     } else if (urlAttributes.has(attrName) && !isSafeURL(String(value))) {
-      continue;
+      attrs.delete(attrName);
     } else if (value === true) {
       // Boolean attributes serialize bare; other true props need "true" so
       // the parsed DOM matches client rendering and hydration expectations.
-      attrs.push(booleanAttributes.has(attrName) ? attrName : `${attrName}="true"`);
+      attrs.set(attrName, booleanAttributes.has(attrName) ? attrName : `${attrName}="true"`);
     } else if (typeof value !== 'function' && typeof value !== 'object') {
-      attrs.push(`${attrName}="${escapeHtml(String(value))}"`);
+      attrs.set(attrName, `${attrName}="${escapeHtml(String(value))}"`);
+    } else {
+      attrs.delete(attrName);
     }
   }
 
-  return attrs.length > 0 ? ' ' + attrs.join(' ') : '';
+  return attrs.size > 0 ? ' ' + Array.from(attrs.values()).join(' ') : '';
 }
 
 function isSelfClosingTag(tag: string): boolean {
@@ -468,13 +506,49 @@ function attachHydratedListener(element: Element, event: string, listener: Event
   });
 }
 
+// Reference-counted hydrated refs, like hydrated listeners above: the same
+// ref attached by two live hydrations of an element must not be cleared
+// when only the first hydration is disposed. Counts are keyed by element
+// first so detached elements stay collectable.
+const hydratedRefs = new WeakMap<Element, Map<unknown, number>>();
+// Latest element each callback ref was invoked with, so disposing an older
+// hydration cannot null a callback that has since moved to another element.
+// A WeakRef keeps this from pinning detached elements.
+const hydratedCallbackRefElements = new WeakMap<Function, WeakRef<Element>>();
+
 function applyRef(element: Element, ref: unknown, state: HydrationState): void {
+  if (typeof ref !== 'function' && !(ref && typeof ref === 'object')) return;
+
+  let byRef = hydratedRefs.get(element);
+  if (!byRef) { byRef = new Map(); hydratedRefs.set(element, byRef); }
+  byRef.set(ref, (byRef.get(ref) ?? 0) + 1);
+
+  // Register cleanup before invoking the ref so a throwing callback (or a
+  // frozen ref object) still unwinds the count via the hydration error path.
+  state.cleanups.push(() => {
+    const remaining = (byRef!.get(ref) ?? 1) - 1;
+    if (remaining > 0) {
+      byRef!.set(ref, remaining);
+      return;
+    }
+    byRef!.delete(ref);
+    if (typeof ref === 'function') {
+      if (hydratedCallbackRefElements.get(ref)?.deref() === element) {
+        hydratedCallbackRefElements.delete(ref);
+        (ref as (el: Element | null) => void)(null);
+      }
+    } else if ((ref as { current?: Element | null }).current === element) {
+      // Only clear a ref that still points at this element; a ref the app
+      // has since moved elsewhere is not this hydration's to clear.
+      (ref as { current?: Element | null }).current = null;
+    }
+  });
+
   if (typeof ref === 'function') {
+    hydratedCallbackRefElements.set(ref, new WeakRef(element));
     (ref as (el: Element | null) => void)(element);
-    state.cleanups.push(() => (ref as (el: Element | null) => void)(null));
-  } else if (ref && typeof ref === 'object') {
+  } else {
     (ref as { current?: Element | null }).current = element;
-    state.cleanups.push(() => { (ref as { current?: Element | null }).current = null; });
   }
 }
 
@@ -572,11 +646,16 @@ function walkElement(element: Element, vnode: VNode, path: string, key: string |
     });
   }
 
-  const declaredAttributes = new Set<string>();
+  // Aliased props ({ class, className }) resolve to one attribute and the
+  // last one wins, matching SSR emission; checking both would report the
+  // losing alias as a false mismatch against our own server markup.
+  const declaredProps = new Map<string, { prop: string; value: unknown }>();
   for (const [prop, value] of Object.entries(vnode.props ?? {})) {
     if (prop === 'key' || prop === 'children' || prop === 'ref' || /^on/i.test(prop)) continue;
-    const attributeName = attributeNameFor(prop);
-    declaredAttributes.add(attributeName);
+    declaredProps.set(attributeNameFor(prop), { prop, value });
+  }
+  const declaredAttributes = new Set(declaredProps.keys());
+  for (const [attributeName, { prop, value }] of declaredProps) {
     const expected = hydrationExpectedAttribute(prop, value);
     const actual = element.getAttribute(attributeName);
     const matches = prop === 'style' && expected !== null
@@ -634,11 +713,25 @@ function walkChildren(
   inheritedKey?: string | number,
 ): void {
   const flat = preFlattened ?? flattenChildren(children, inheritedKey);
-  const domChildren = Array.from(parent.childNodes);
+  // Comment nodes carry no rendered output (server frameworks commonly emit
+  // them as text separators/markers), so they must not shift the child
+  // indexing. Removing one can leave adjacent text nodes where the VNode
+  // tree has a single merged text child, so merge those runs back together.
+  const domChildren: Array<{ node: ChildNode; text: string }> = [];
+  for (const node of Array.from(parent.childNodes)) {
+    if (node.nodeType === Node.COMMENT_NODE) continue;
+    const previous = domChildren[domChildren.length - 1];
+    if (node.nodeType === Node.TEXT_NODE && previous?.node.nodeType === Node.TEXT_NODE) {
+      previous.text += node.textContent ?? '';
+    } else {
+      domChildren.push({ node, text: node.textContent ?? '' });
+    }
+  }
 
   flat.forEach((child, index) => {
     const childPath = `${path}.${index}`;
-    const domChild = domChildren[index];
+    const domEntry = domChildren[index];
+    const domChild = domEntry?.node;
 
     if (!domChild) {
       reportMismatch(state, {
@@ -653,11 +746,11 @@ function walkChildren(
       const expected = parentTag === 'script' || parentTag === 'style'
         ? escapeRawText(child.text, parentTag)
         : child.text;
-      if (domChild.nodeType !== Node.TEXT_NODE || domChild.textContent !== expected) {
+      if (domChild.nodeType !== Node.TEXT_NODE || domEntry.text !== expected) {
         reportMismatch(state, {
           path: childPath, kind: 'text', expected,
           actual: domChild.nodeType === Node.TEXT_NODE
-            ? (domChild.textContent ?? '')
+            ? domEntry.text
             : domChild.nodeName.toLowerCase(),
           key: child.key,
         });
@@ -688,7 +781,7 @@ function walkChildren(
   for (let index = flat.length; index < domChildren.length; index += 1) {
     reportMismatch(state, {
       path: `${path}.${index}`, kind: 'unexpected', expected: 'none',
-      actual: domChildren[index].textContent || domChildren[index].nodeName.toLowerCase(),
+      actual: domChildren[index].text || domChildren[index].node.nodeName.toLowerCase(),
     });
   }
 }
@@ -858,6 +951,10 @@ export class StreamingRenderer {
     const abortStream = async (error: unknown): Promise<void> => {
       if (terminated) return;
       terminated = true;
+      // Report before aborting the writer, including for a signal abort
+      // that lands while a boundary is still pending: renderAsync may not
+      // settle until that boundary does, but onError must fire once, now.
+      reportError(error);
       try {
         await writer.abort(error);
       } catch {
@@ -950,15 +1047,21 @@ export class StreamingRenderer {
   ): Promise<void> {
     if (signal?.aborted) throw createSSRAbortError();
     if (isStreamingBoundary(vnode)) {
+      // Claim before collecting the fallback so this boundary keeps its id
+      // ahead of any same-id boundary nested inside its own fallback.
+      const boundaryId = claimStreamingBoundaryId(state, vnode.id);
       const fallback = await this.collectAsync(vnode.fallback, streamWriter, signal, pendingBoundaries, scheduleBoundary, state);
-      await writer.write(`<div data-okjs-boundary="${escapeHtml(vnode.id)}">${fallback}</div>`);
+      await writer.write(`<div data-okjs-boundary="${escapeHtml(boundaryId)}">${fallback}</div>`);
       const task: StreamingBoundaryTask = async () => {
         if (signal?.aborted) throw createSSRAbortError();
         const content = await this.collectAsync(vnode.content, streamWriter, signal, pendingBoundaries, scheduleBoundary, state);
-        await streamWriter.write(`<template data-okjs-boundary-content="${escapeHtml(vnode.id)}">${content}</template>`);
+        await streamWriter.write(`<template data-okjs-boundary-content="${escapeHtml(boundaryId)}">${content}</template>`);
       };
       const schedule = scheduleBoundary ?? ((boundaryTask: StreamingBoundaryTask) => boundaryTask());
-      pendingBoundaries.push(Promise.resolve(schedule(task, vnode)));
+      // Schedulers see the id actually emitted for this render; the caller's
+      // boundary object is passed through untouched when no suffix was needed.
+      const scheduledBoundary = boundaryId === vnode.id ? vnode : { ...vnode, id: boundaryId };
+      pendingBoundaries.push(Promise.resolve(schedule(task, scheduledBoundary)));
       return;
     }
 
@@ -1082,8 +1185,7 @@ export class StreamingRenderer {
 }
 
 // SSR utilities and helpers
-/** Apply a resolved boundary payload emitted by `StreamingRenderer` to a hydrated shell. */
-export function resumeStreamingBoundary(root: ParentNode, boundaryId: string, html: string): boolean {
+function applyStreamingBoundary(root: ParentNode, boundaryId: string, html: string): boolean {
   const placeholders = Array.from(root.querySelectorAll('[data-okjs-boundary]'));
   const placeholder = placeholders.find(item => item.getAttribute('data-okjs-boundary') === boundaryId);
   if (!placeholder) return false;
@@ -1092,6 +1194,59 @@ export function resumeStreamingBoundary(root: ParentNode, boundaryId: string, ht
   content.innerHTML = html;
   placeholder.replaceWith(content.content.cloneNode(true));
   return true;
+}
+
+/**
+ * Boundary payloads that arrived before their placeholder existed, kept per
+ * root. A nested boundary can settle while its outer boundary is still
+ * assembling, so its template reaches the client before the outer payload
+ * that contains its placeholder; dropping it would strand the fallback
+ * forever. Retained payloads are retried after every successful resume on
+ * the same root (the outer resume is what inserts the inner placeholder),
+ * looping until a full pass applies nothing, so chains delivered innermost
+ * first still unwind. Callers must resume chunks against one consistent
+ * root for a shell.
+ */
+interface PendingStreamingBoundaries {
+  payloads: Array<{ boundaryId: string; html: string }>;
+  draining: boolean;
+}
+
+const pendingStreamingBoundaries = new WeakMap<ParentNode, PendingStreamingBoundaries>();
+
+function drainPendingStreamingBoundaries(root: ParentNode): void {
+  const pending = pendingStreamingBoundaries.get(root);
+  if (!pending || pending.draining) return;
+  pending.draining = true;
+  try {
+    let progress = true;
+    while (progress) {
+      progress = false;
+      for (let index = 0; index < pending.payloads.length; index += 1) {
+        const payload = pending.payloads[index];
+        if (applyStreamingBoundary(root, payload.boundaryId, payload.html)) {
+          pending.payloads.splice(index, 1);
+          index -= 1;
+          progress = true;
+        }
+      }
+    }
+  } finally {
+    pending.draining = false;
+    if (pending.payloads.length === 0) pendingStreamingBoundaries.delete(root);
+  }
+}
+
+/**
+ * Apply a resolved boundary payload emitted by `StreamingRenderer` to a
+ * hydrated shell. Returns false when no matching placeholder exists (the
+ * caller keeps ownership of `html`); a successful resume also retries any
+ * chunk payloads retained for this root.
+ */
+export function resumeStreamingBoundary(root: ParentNode, boundaryId: string, html: string): boolean {
+  const applied = applyStreamingBoundary(root, boundaryId, html);
+  if (applied) drainPendingStreamingBoundaries(root);
+  return applied;
 }
 
 /** Parse one streamed boundary chunk and continue the matching client shell. */
@@ -1109,6 +1264,16 @@ export function readStreamingPayloads(root: ParentNode, options: Pick<StreamingP
   return { routeDataPayload: find(routeDataId), rscPayload: find(rscPayloadId) };
 }
 
+/**
+ * Parse a streamed boundary chunk and continue the matching client shell.
+ * A chunk may carry several boundary templates (coalesced in transit); each
+ * is applied in order. A payload whose placeholder is not in the DOM yet —
+ * typically a nested boundary that settled before its outer boundary — is
+ * retained for this root and retried after the next successful resume
+ * instead of being lost. Returns true when at least one payload from this
+ * chunk was applied during the call, false when the chunk carried no
+ * payload or every payload had to be retained.
+ */
 export function resumeStreamingBoundaryChunk(root: ParentNode, chunk: string): boolean {
   const ownerDocument = typeof Document !== 'undefined' && root instanceof Document
     ? root
@@ -1116,11 +1281,29 @@ export function resumeStreamingBoundaryChunk(root: ParentNode, chunk: string): b
   if (!ownerDocument) return false;
   const parser = ownerDocument.createElement('template');
   parser.innerHTML = chunk;
-  const payload = parser.content.querySelector('template[data-okjs-boundary-content]');
-  if (!payload) return false;
-  const boundaryId = payload.getAttribute('data-okjs-boundary-content');
-  if (!boundaryId) return false;
-  return resumeStreamingBoundary(root, boundaryId, payload.innerHTML);
+  const payloads = Array.from(parser.content.querySelectorAll('template[data-okjs-boundary-content]'));
+  if (payloads.length === 0) return false;
+
+  let applied = false;
+  for (const payload of payloads) {
+    const boundaryId = payload.getAttribute('data-okjs-boundary-content');
+    if (!boundaryId) continue;
+    const html = payload.innerHTML;
+    if (applyStreamingBoundary(root, boundaryId, html)) {
+      applied = true;
+    } else {
+      let pending = pendingStreamingBoundaries.get(root);
+      if (!pending) {
+        pending = { payloads: [], draining: false };
+        pendingStreamingBoundaries.set(root, pending);
+      }
+      pending.payloads.push({ boundaryId, html });
+    }
+  }
+  // Applying an outer payload inserts placeholders that retained inner
+  // payloads (from this chunk or earlier ones) are waiting for.
+  if (applied) drainPendingStreamingBoundaries(root);
+  return applied;
 }
 
 export function createSSRContext(): SSRContext {
@@ -1208,27 +1391,36 @@ export function isClient(): boolean {
 // Cache for rendered components. Bounded so a long-lived server process
 // cannot grow it without limit; keys must still be application-scoped
 // (never share a key across users/requests with different output).
-const ssrCache = new Map<string, RenderResult>();
+const ssrCache = new Map<string, { value: VNode | string; timestamp: number }>();
 const SSR_CACHE_MAX_ENTRIES = 500;
 
+/**
+ * Cache the value `renderFn` produces under `key` for `ttl` milliseconds.
+ * The declared return type is the contract: a hit returns the same `T`
+ * (VNode or string) the first call returned, never a different shape such
+ * as rendered HTML, so callers can treat both paths identically — e.g.
+ * pass the result to `renderToString` or embed it in a tree. The cached
+ * value is shared between hits, so treat it as immutable.
+ */
 export function withCache<T extends VNode | string>(
   key: string,
   renderFn: () => T,
   ttl: number = 300000 // 5 minutes
 ): T {
   const cached = ssrCache.get(key);
-  if (cached && Date.now() - (cached as any)._timestamp < ttl) {
+  if (cached && Date.now() - cached.timestamp < ttl) {
     // Refresh recency for eviction order.
     ssrCache.delete(key);
     ssrCache.set(key, cached);
-    return cached.html as unknown as T;
+    return cached.value as T;
   }
 
   const result = renderFn();
-  const renderResult = renderToString(result);
-  (renderResult as any)._timestamp = Date.now();
+  // Render once on a miss so an unrenderable tree (e.g. an async component)
+  // fails fast here instead of being cached and failing on every later use.
+  renderToString(result);
   ssrCache.delete(key);
-  ssrCache.set(key, renderResult);
+  ssrCache.set(key, { value: result, timestamp: Date.now() });
   while (ssrCache.size > SSR_CACHE_MAX_ENTRIES) {
     const oldest = ssrCache.keys().next().value;
     if (oldest === undefined) break;
