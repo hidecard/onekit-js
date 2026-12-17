@@ -386,8 +386,9 @@
 ### Phase 3 — Full-stack/browser capabilities
 - [x] Harden SSR streaming, hydration mismatch behavior, router navigation, API retries/timeouts, storage, accessibility, animation, and web components.
   - [x] 2026-12-17 phase-3 hardening: 25 reproduced defects fixed across web-components (reconnect/anonymous/coercion), storage (throwing localStorage, session/cache prefix isolation with legacy migration), a11y (dynamic trapFocus, root validation), animation (token/style-restore/reduced-motion), router (popstate URL restore, redirect replace, prefetch AbortSignal), API (AbortSignal, body pass-through, retry policy/Retry-After), SSR (nested/duplicate boundaries, comment hydration, ref refcount, duplicate attrs, withCache shape).
-- [ ] Add integration tests for browser, SSR, async, cancellation, and failure paths.
-  - [x] 2026-12-17: jsdom integration suites cover SSR stream->resume->hydrate->click, router+API abort/retry/popstate, storage isolation, web-component lifecycle, a11y/animation flows (77 tests). Remaining for honest closure: real-browser history/focus/custom-element spec in CI.
+- [x] Add integration tests for browser, SSR, async, cancellation, and failure paths.
+  - [x] 2026-12-17: jsdom integration suites cover SSR stream->resume->hydrate->click, router+API abort/retry/popstate, storage isolation, web-component lifecycle, a11y/animation flows (77 tests).
+  - [x] 2026-12-17: real-browser `tests/browser/phase3.spec.js` (history back/forward, guard-cancel URL restore, dynamic focus trap, custom-element move/reconnect+coercion) runs in the Playwright matrix; local Chromium 4/4, Firefox/WebKit/Edge verified by CI. Also fixed the browser-smoke annotation root cause (body-only perf attachments never reached disk on non-Chromium, so history recording/cache-save failed under continue-on-error).
 
 ### Phase 4 — Tooling and distribution
 - [x] Improve TypeScript declarations/editor ergonomics, CLI diagnostics/scaffolding, test tooling, build output, package exports, and cross-platform behavior.
@@ -445,7 +446,8 @@
   - [x] 2026-12-17: audited hardening/parity/browser-perf streams in parallel; selected Phase 3 hardening + controlled-input perf + parity roadmap.
 - [x] Improve router 1.0 completeness, renderer lifecycle cleanup, SSR/client parity, and loading/error boundary behavior where gaps are confirmed.
   - [x] 2026-12-17: router popstate/redirect/prefetch, SSR boundary/hydration parity and boundary error/abort contracts fixed with regressions (see Phase 3).
-- [ ] Improve TypeScript/editor ergonomics, CLI scaffolding, test workflow, and production examples where gaps are confirmed.
+- [x] Improve TypeScript/editor ergonomics, CLI scaffolding, test workflow, and production examples where gaps are confirmed.
+  - [x] 2026-12-17: strict CLI parsing with did-you-mean + `[INVALID_PROJECT]` diagnostics, `build --cwd`; JS starter `vite.config.js`/`jsconfig.json`, TS starter type-checked config/build, real smoke tests, editor settings, Windows-reserved name rejection, staged scaffold writes; examples typed via `onekit-js` self-reference with tsconfigs and `allowedHosts: true` removed; `create-onekit` suggestions; Vite plugin `handleHotUpdate` typing assignable without `as any`.
 - [x] Add focused regression/integration tests for each completed improvement.
   - [x] 2026-12-17: tests/phase3-{dom,router-api,ssr}-production.test.ts add 77 tests; full suite 55 suites/457 tests pass.
 - [x] Update API/adoption/production documentation and the parity checklist.
@@ -501,8 +503,9 @@
 - [x] Add typed nested router layouts, lazy routes, and scroll restoration where compatible with the current router contract.
   - [x] Nested typed layouts completed in the Nested Typed Layouts increment; lazy routes/scroll restoration already landed and regression-covered.
   - [x] Added typed lazy route resolution, matched params/query context, route-level scroll behavior, and retained non-committing prefetch semantics; nested typed layouts remain follow-up work.
-- [ ] Improve template/JSX TypeScript ergonomics, accessibility helpers, and DevTools inspection/profiling APIs.
-  - [x] Hardened `trapFocus` for empty containers and focus restoration with regression coverage; template typing and browser profiler remain follow-up work.
+- [x] Improve template/JSX TypeScript ergonomics, accessibility helpers, and DevTools inspection/profiling APIs.
+  - [x] Hardened `trapFocus` for empty containers and focus restoration with regression coverage.
+  - [x] 2026-12-17: typed JSX namespace/intrinsics/events/key/ref + `h`/`jsx`/`jsxDEV` overloads + `createJSXElement`; template context/directive generics, `CompileTemplateOptions`, unregister handles, kebab directive names; DevTools JSON-safe redacted bounded snapshots, sanitized listener copies, finite history clamp, profiler summary/clear, filtered subscriptions (18 new tests).
 - [x] Update official examples, documentation, release notes, validation matrix, and push the verified parity milestone to `origin/V3`.
   - [x] Updated V3 usage and production-readiness docs, CHANGELOG 3.1.16, package exports, and focused/full validation records; latest full run reached 22 suites / 107 tests.
 
@@ -586,11 +589,12 @@
     - [x] Cache-backed history + p50/p95 percentiles, slot update/reorder workloads and Chromium heap snapshots all landed.
   - [x] Added a jsdom cleanup regression covering 100 repeated hydration/dispose cycles, listener cleanup, callback-ref cleanup, and metadata release.
   - [x] Add real-browser scenarios and timing baselines for DOM-heavy workloads, large SSR hydration, and slot-heavy projection.
-  - [ ] Add stable historical trend comparison and browser heap-snapshot collection.
-- [ ] Add a repeated mount/unmount memory-leak harness that releases application references and records browser heap snapshots where supported.
+  - [x] Add stable historical trend comparison and browser heap-snapshot collection. (Cache-backed per-browser history with p50/p95 + release regression warnings; Chromium CDP heap snapshots in CI. Durable cross-run storage remains the separate trend-storage item below; non-Chromium heap has no portable API.)
+- [x] Add a repeated mount/unmount memory-leak harness that releases application references and records browser heap snapshots where supported.
   - [x] Added the forced-GC Node memory benchmark and lifecycle cleanup guard.
   - [x] Add browser heap-snapshot collection for supported browser CI environments.
     - [x] Chromium CDP heap workflow landed; 2026-12-17 added v* tag trigger for release-tagged records.
+    - [x] `tests/browser/heap-snapshot.spec.js` runs repeated mount/update/unmount cycles with before/after CDP heap snapshots and a growth budget (Chromium; cleanup assertions run cross-browser).
 - [x] Expand query persistence with optional IndexedDB storage and application-controlled cross-tab synchronization while keeping the current storage contract backward compatible.
   - [x] createIndexedDBQueryStorage + createQueryBroadcastSync landed with unit coverage; contract unchanged. Real-browser two-page verification remains optional follow-up.
   - [x] Added the optional SSR-safe `createIndexedDBQueryStorage()` adapter and preserved the existing `QueryStorage` contract.
