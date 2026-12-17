@@ -3736,8 +3736,31 @@
             component: namedDefinition,
             mount(target, props = {}) {
                 register(name, namedDefinition);
-                instance = create(name, props);
-                return instance ? mount(instance, target) : null;
+                const next = create(name, props);
+                if (!next)
+                    return null;
+                let mounted;
+                try {
+                    mounted = mount(next, target);
+                }
+                catch (error) {
+                    destroy(next);
+                    throw error;
+                }
+                if (!mounted) {
+                    // A failed mount must not leak the new instance or replace the
+                    // live one; the previous instance stays mounted.
+                    destroy(next);
+                    return null;
+                }
+                // Double-mount replaces: destroy the previous instance instead of
+                // overwriting the only reference to it and leaking its DOM,
+                // listeners and effects.
+                const previous = instance;
+                instance = mounted;
+                if (previous && previous !== mounted)
+                    destroy(previous);
+                return mounted;
             },
             unmount() {
                 if (instance) {
@@ -4233,8 +4256,11 @@
         hydratedRouteData;
         startPromise;
         lazyPromises = new WeakMap();
+        /** Memory-mode history stack: committed fullPaths plus the current index. */
+        memoryStack = [];
+        memoryIndex = -1;
         options;
-        popstateHandler = () => { void this.resolve(this.readBrowserPath(), false); };
+        browserNavigationHandler = () => { void this.resolve(this.readBrowserPath(), false); };
         constructor(routes = [], options = {}) {
             this.routes = [...routes];
             this.options = options;
@@ -4297,15 +4323,22 @@
             if (this.started)
                 return this.startPromise ?? Promise.resolve(this.currentMatch);
             this.started = true;
-            if (typeof window !== 'undefined' && this.options.mode !== 'memory')
-                window.addEventListener('popstate', this.popstateHandler);
+            if (typeof window !== 'undefined' && this.options.mode !== 'memory') {
+                // Hash mode: anchor clicks and manual hash edits fire `hashchange`
+                // without `popstate`, while back/forward across hash entries fires
+                // both. Listening to `hashchange` alone covers every case exactly
+                // once; history mode keeps using `popstate`.
+                window.addEventListener(this.options.mode === 'hash' ? 'hashchange' : 'popstate', this.browserNavigationHandler);
+            }
             this.startPromise = this.resolve(this.options.initialPath ?? this.readBrowserPath(), false)
                 .finally(() => { this.startPromise = undefined; });
             return this.startPromise;
         }
         stop() {
-            if (typeof window !== 'undefined')
-                window.removeEventListener('popstate', this.popstateHandler);
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('popstate', this.browserNavigationHandler);
+                window.removeEventListener('hashchange', this.browserNavigationHandler);
+            }
             this.navigationToken += 1;
             this.activeNavigation?.abort();
             this.activeNavigation = undefined;
@@ -4326,11 +4359,11 @@
             const records = this.recordsFor(matched, route, to);
             const context = { to, from: this.current, matched: records, context: this.options.context };
             const globalGuard = await this.runGuard(this.options.beforeEach, context);
-            if (globalGuard === false || typeof globalGuard === 'string')
+            if (globalGuard === false || redirectTarget(globalGuard))
                 return null;
             for (const record of records) {
                 const guardResult = await this.runGuard(record.route.beforeEnter, { ...context, to: record.location });
-                if (guardResult === false || typeof guardResult === 'string')
+                if (guardResult === false || redirectTarget(guardResult))
                     return null;
             }
             for (const record of records)
@@ -4344,18 +4377,71 @@
                     data.push(undefined);
                     continue;
                 }
-                const loaded = await this.loadRoute(record, context, 'route-prefetch');
+                // Prefetch warms data only: it must not flip the committed route's
+                // loading boundary to pending, overwrite its ready value, or trip
+                // its error boundary. Loader failures reject to the caller instead.
+                const loaded = await this.loadRoute(record, context, 'route-prefetch', false);
                 data.push(loaded);
             }
             result.dataByRoute = data;
             result.data = data[data.length - 1];
             return result;
         }
-        back() { if (typeof window !== 'undefined' && this.options.mode !== 'memory')
-            window.history.back(); }
-        forward() { if (typeof window !== 'undefined' && this.options.mode !== 'memory')
-            window.history.forward(); }
-        async resolve(input, push = false, redirectDepth = 0) {
+        back() {
+            if (this.options.mode === 'memory') {
+                this.traverseMemory(-1);
+                return;
+            }
+            if (typeof window !== 'undefined')
+                window.history.back();
+        }
+        forward() {
+            if (this.options.mode === 'memory') {
+                this.traverseMemory(1);
+                return;
+            }
+            if (typeof window !== 'undefined')
+                window.history.forward();
+        }
+        traverseMemory(delta) {
+            const targetIndex = this.memoryIndex + delta;
+            if (targetIndex < 0 || targetIndex >= this.memoryStack.length)
+                return;
+            // The index only moves when the traversal commits (see commitMemory),
+            // so a guard-cancelled or failed back()/forward() can be retried.
+            void this.resolveInternal(this.memoryStack[targetIndex], false, 0, targetIndex);
+        }
+        /**
+         * Record a committed navigation in the memory stack. A push truncates
+         * forward entries (like pushState); a non-push commit seeds or replaces
+         * the current entry; a traversal moves the index to its target.
+         */
+        commitMemory(location, push, memoryTargetIndex) {
+            if (this.options.mode !== 'memory')
+                return;
+            if (memoryTargetIndex !== undefined) {
+                this.memoryIndex = memoryTargetIndex;
+                this.memoryStack[memoryTargetIndex] = location.fullPath;
+                return;
+            }
+            if (push) {
+                this.memoryStack.length = this.memoryIndex + 1;
+                this.memoryStack.push(location.fullPath);
+                this.memoryIndex += 1;
+                return;
+            }
+            if (this.memoryIndex < 0) {
+                this.memoryStack = [location.fullPath];
+                this.memoryIndex = 0;
+            }
+            else {
+                this.memoryStack[this.memoryIndex] = location.fullPath;
+            }
+        }
+        resolve(input, push = false, redirectDepth = 0) {
+            return this.resolveInternal(input, push, redirectDepth);
+        }
+        async resolveInternal(input, push = false, redirectDepth = 0, memoryTargetIndex) {
             const navigationToken = ++this.navigationToken;
             this.activeNavigation?.abort();
             const controller = new AbortController();
@@ -4377,9 +4463,13 @@
             if (globalRedirect && globalRedirect !== to.fullPath)
                 return this.followRedirect(globalRedirect, redirectDepth);
             if (!route) {
+                if (push)
+                    this.commit(to);
+                this.commitMemory(to, push, memoryTargetIndex);
                 this.current = to;
                 this.currentMatch = null;
                 this.notify(to, from, null);
+                this.runAfterEach(to, from, null, []);
                 return null;
             }
             const records = this.recordsFor(matched, route, to);
@@ -4409,16 +4499,36 @@
                     data.push(...hydratedData);
                 }
                 else {
-                    for (const record of records) {
-                        if (!record.route.loader) {
-                            data.push(undefined);
-                            continue;
+                    // One loading-boundary run for the whole parent-to-leaf sequence:
+                    // wrapping each loader separately dropped `pending` (and exposed
+                    // the parent result as ready) between nested loaders. The run
+                    // resolves to the last loaded value, as the per-loader runs did.
+                    let stale = false;
+                    const runLoaders = async () => {
+                        let lastLoaded;
+                        for (const record of records) {
+                            if (!record.route.loader) {
+                                data.push(undefined);
+                                continue;
+                            }
+                            const loaded = await this.loadRoute(record, context, 'route-loader');
+                            data.push(loaded);
+                            lastLoaded = loaded;
+                            if (!isCurrentNavigation()) {
+                                stale = true;
+                                break;
+                            }
                         }
-                        const loaded = await this.loadRoute(record, context, 'route-loader');
-                        data.push(loaded);
-                        if (!isCurrentNavigation())
-                            return null;
+                        return lastLoaded;
+                    };
+                    if (this.options.loadingBoundary && records.some(record => record.route.loader)) {
+                        await this.options.loadingBoundary.run(runLoaders);
                     }
+                    else {
+                        await runLoaders();
+                    }
+                    if (stale || !isCurrentNavigation())
+                        return null;
                 }
             }
             catch (error) {
@@ -4433,18 +4543,40 @@
                 return null;
             if (push)
                 this.commit(to);
+            this.commitMemory(to, push, memoryTargetIndex);
             this.current = to;
             this.currentMatch = result;
-            this.updateHead(records);
-            if (route.handler)
-                await route.handler({ ...context, to });
+            // Post-commit steps are isolated like listeners already were: the
+            // navigation has committed (history + current state), so a throwing
+            // head/handler/scroll/afterEach callback must not reject the caller,
+            // skip subscriber notification, or leave the view on the old route.
+            // Failures are reported, and the remaining steps still run.
+            try {
+                this.updateHead(records);
+            }
+            catch (error) {
+                console.error('OneKit router head update failed after navigation committed:', error);
+            }
+            if (route.handler) {
+                try {
+                    await route.handler({ ...context, to });
+                }
+                catch (error) {
+                    console.error('OneKit router handler failed after navigation committed:', error);
+                }
+            }
             if (!isCurrentNavigation())
                 return null;
-            await this.options.scrollBehavior?.(to, from);
+            try {
+                await this.options.scrollBehavior?.(to, from);
+            }
+            catch (error) {
+                console.error('OneKit router scrollBehavior failed after navigation committed:', error);
+            }
             if (!isCurrentNavigation())
                 return null;
             this.notify(to, from, result);
-            this.options.afterEach?.({ to: context.to, from: context.from, context: context.context, matched: result, routeMatches: records });
+            this.runAfterEach(context.to, context.from, result, records);
             emitDevToolsEvent({ type: 'router:navigation', phase: 'success', to: to.fullPath, from: from?.fullPath ?? null, route: route.path });
             return result;
         }
@@ -4506,19 +4638,33 @@
             this.hydratedRouteData = undefined;
             return snapshot.routes.map(entry => entry.data);
         }
-        async loadRoute(record, context, boundaryContext) {
+        runAfterEach(to, from, matched, routeMatches) {
+            try {
+                this.options.afterEach?.({
+                    to,
+                    from,
+                    context: this.options.context,
+                    matched,
+                    routeMatches,
+                });
+            }
+            catch (error) {
+                console.error('OneKit router afterEach failed after navigation committed:', error);
+            }
+        }
+        async loadRoute(record, context, boundaryContext, useErrorBoundary = true) {
             const load = async () => {
                 const runLoader = () => record.route.loader({ ...context, to: record.location });
                 return this.options.queryClient && record.route.queryKey !== undefined
                     ? await this.options.queryClient.fetch(this.resolveQueryKey(record.route.queryKey, { ...context, to: record.location }), runLoader, record.route.queryOptions)
                     : await runLoader();
             };
-            const guarded = this.options.errorBoundary
-                ? this.options.errorBoundary.renderAsync(load, boundaryContext)
-                : load();
-            return this.options.loadingBoundary
-                ? await this.options.loadingBoundary.run(async () => await guarded)
-                : await guarded;
+            // The loading boundary is driven once per navigation by the caller;
+            // the error boundary stays per-record so one loader's fallback does
+            // not discard its siblings' data. Prefetch opts out of both.
+            return useErrorBoundary && this.options.errorBoundary
+                ? await this.options.errorBoundary.renderAsync(load, boundaryContext)
+                : await load();
         }
         resolveQueryKey(key, context) {
             return typeof key === 'function' ? key(context) : key;
@@ -5538,15 +5684,157 @@
             },
         };
     }
+    function isPlainRecord$2(value) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value))
+            return false;
+        const prototype = Object.getPrototypeOf(value);
+        return prototype === Object.prototype || prototype === null;
+    }
+    /**
+     * Reversible type-tagged encoding for array key parts JSON cannot represent
+     * distinctly (undefined vs null, NaN, -0, bigint, Date, object key order).
+     */
+    function encodeKeyValue$1(value, seen) {
+        if (value === null)
+            return 'n';
+        if (value === undefined)
+            return 'u';
+        if (typeof value === 'boolean')
+            return value ? 'b1' : 'b0';
+        if (typeof value === 'number') {
+            if (Number.isNaN(value))
+                return 'dNaN';
+            if (value === Infinity)
+                return 'dInf';
+            if (value === -Infinity)
+                return 'd-Inf';
+            if (Object.is(value, -0))
+                return 'd-0';
+            return `d${value}`;
+        }
+        if (typeof value === 'bigint')
+            return `g${value}`;
+        if (typeof value === 'string')
+            return `s${JSON.stringify(value)}`;
+        if (value instanceof Date)
+            return `t${value.getTime()}`;
+        if (Array.isArray(value) || isPlainRecord$2(value)) {
+            if (seen.has(value))
+                throw new TypeError('Query keys must not contain cyclic values');
+            seen.add(value);
+            try {
+                if (Array.isArray(value))
+                    return `a[${value.map(item => encodeKeyValue$1(item, seen)).join(',')}]`;
+                const entries = Object.keys(value).sort()
+                    .map(key => `${JSON.stringify(key)}:${encodeKeyValue$1(value[key], seen)}`);
+                return `o{${entries.join(',')}}`;
+            }
+            finally {
+                seen.delete(value);
+            }
+        }
+        throw new TypeError('Query key values must be strings, numbers, booleans, null, undefined, bigint, Dates, arrays, or plain objects');
+    }
+    function decodeKeyValue(text, start) {
+        const tag = text[start];
+        if (tag === 'n')
+            return [null, start + 1];
+        if (tag === 'u')
+            return [undefined, start + 1];
+        if (tag === 'b')
+            return [text[start + 1] === '1', start + 2];
+        if (tag === 's' || tag === '"') {
+            let index = start + (tag === 's' ? 1 : 0);
+            const quoteStart = index;
+            index += 1;
+            while (index < text.length && text[index] !== '"') {
+                if (text[index] === '\\')
+                    index += 1;
+                index += 1;
+            }
+            return [JSON.parse(text.slice(quoteStart, index + 1)), index + 1];
+        }
+        if (tag === 'a' || tag === 'o') {
+            const isArray = tag === 'a';
+            const close = isArray ? ']' : '}';
+            let index = start + 2;
+            const array = [];
+            const record = {};
+            if (text[index] === close)
+                return [isArray ? array : record, index + 1];
+            while (index < text.length) {
+                if (isArray) {
+                    const [item, next] = decodeKeyValue(text, index);
+                    array.push(item);
+                    index = next;
+                }
+                else {
+                    const [key, afterKey] = decodeKeyValue(text, index);
+                    const [item, next] = decodeKeyValue(text, afterKey + 1);
+                    record[key] = item;
+                    index = next;
+                }
+                if (text[index] === close)
+                    return [isArray ? array : record, index + 1];
+                index += 1; // comma
+            }
+            throw new Error('Malformed encoded query key');
+        }
+        let index = start + 1;
+        while (index < text.length && !',]}'.includes(text[index]))
+            index += 1;
+        const raw = text.slice(start + 1, index);
+        if (tag === 'd') {
+            if (raw === 'NaN')
+                return [Number.NaN, index];
+            if (raw === 'Inf')
+                return [Infinity, index];
+            if (raw === '-Inf')
+                return [-Infinity, index];
+            if (raw === '-0')
+                return [-0, index];
+            return [Number(raw), index];
+        }
+        if (tag === 'g')
+            return [BigInt(raw), index];
+        if (tag === 't')
+            return [new Date(Number(raw)), index];
+        throw new Error('Malformed encoded query key');
+    }
+    function isSimpleJsonKeyValue(value) {
+        if (value === null || typeof value === 'string' || typeof value === 'boolean')
+            return true;
+        if (typeof value === 'number')
+            return Number.isFinite(value) && !Object.is(value, -0);
+        if (Array.isArray(value))
+            return value.every(isSimpleJsonKeyValue);
+        return false;
+    }
     function normalizeKey(key) {
         // Type-tagged so the string '["a"]' never collides with the array ['a'].
-        return typeof key === 'string' ? `s:${key}` : `j:${JSON.stringify(key)}`;
+        // Plain JSON-safe scalar arrays keep the historical `j:` encoding so
+        // snapshots stay readable by older versions; anything JSON would merge or
+        // drop (undefined, NaN, -0, bigint, Date, objects) uses the tagged `x:`
+        // encoding, which legacyKey can decode back to the original key.
+        if (typeof key === 'string')
+            return `s:${key}`;
+        if (key.every(isSimpleJsonKeyValue))
+            return `j:${JSON.stringify(key)}`;
+        return `x:${encodeKeyValue$1(key, new Set())}`;
     }
     function legacyKey(normalized) {
         // Snapshots persisted before type-tagging stored the bare string or the
         // JSON array; migrate array-looking keys back to arrays.
         if (normalized.startsWith('s:'))
             return normalized.slice(2);
+        if (normalized.startsWith('x:')) {
+            try {
+                return decodeKeyValue(normalized.slice(2), 0)[0];
+            }
+            catch {
+                return normalized.slice(2);
+            }
+        }
         if (normalized.startsWith('j:')) {
             try {
                 return JSON.parse(normalized.slice(2));
@@ -5565,15 +5853,100 @@
         }
         return normalized;
     }
+    const SERIALIZED_ERROR_MARKER = '__onekitError';
+    function isJsonSafeValue(value, seen = new Set(), depth = 0) {
+        if (value === null || typeof value === 'string' || typeof value === 'boolean')
+            return true;
+        if (typeof value === 'number')
+            return Number.isFinite(value);
+        if (depth > 20 || (typeof value !== 'object'))
+            return false;
+        if (seen.has(value))
+            return false;
+        if (!Array.isArray(value) && !isPlainRecord$2(value))
+            return false;
+        seen.add(value);
+        try {
+            const items = Array.isArray(value) ? value : Object.values(value);
+            return items.every(item => isJsonSafeValue(item, seen, depth + 1));
+        }
+        finally {
+            seen.delete(value);
+        }
+    }
+    /**
+     * Dehydrated error states must be JSON-safe: a raw Error breaks SSR payload
+     * creation (class instance) and JSON.stringify drops its message. Errors are
+     * stored as a marked plain object and restored as Errors by hydrate.
+     */
+    function serializeQueryError(error, seen = new Set()) {
+        if (error instanceof Error) {
+            if (seen.has(error))
+                return { [SERIALIZED_ERROR_MARKER]: true, name: error.name, message: error.message };
+            seen.add(error);
+            try {
+                const serialized = {
+                    [SERIALIZED_ERROR_MARKER]: true,
+                    name: error.name,
+                    message: error.message,
+                };
+                for (const [key, value] of Object.entries(error)) {
+                    if (key === 'name' || key === 'message' || key === 'stack')
+                        continue;
+                    if (key === 'cause' && value instanceof Error)
+                        serialized.cause = serializeQueryError(value, seen);
+                    else if (isJsonSafeValue(value))
+                        serialized[key] = value;
+                }
+                if (serialized.cause === undefined && error.cause instanceof Error) {
+                    serialized.cause = serializeQueryError(error.cause, seen);
+                }
+                return serialized;
+            }
+            finally {
+                seen.delete(error);
+            }
+        }
+        if (isJsonSafeValue(error))
+            return error;
+        let message = 'Unknown error';
+        if (typeof error !== 'function') {
+            try {
+                message = String(error);
+            }
+            catch { /* keep fallback */ }
+        }
+        return { [SERIALIZED_ERROR_MARKER]: true, name: 'Error', message };
+    }
+    function deserializeQueryError(value) {
+        if (!isPlainRecord$2(value) || value[SERIALIZED_ERROR_MARKER] !== true || typeof value.message !== 'string')
+            return value;
+        const error = new Error(value.message);
+        if (typeof value.name === 'string' && value.name)
+            error.name = value.name;
+        for (const [key, item] of Object.entries(value)) {
+            if (key === SERIALIZED_ERROR_MARKER || key === 'name' || key === 'message')
+                continue;
+            error[key] = key === 'cause' ? deserializeQueryError(item) : item;
+        }
+        return error;
+    }
+    function abortReason$1(signal) {
+        return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+    }
     function sleep(delay, signal) {
-        if (delay <= 0)
-            return Promise.resolve();
+        const wait = Number.isFinite(delay) ? Math.min(Math.max(0, delay), 2_147_483_647) : 0;
+        if (wait <= 0)
+            return signal.aborted ? Promise.reject(abortReason$1(signal)) : Promise.resolve();
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(resolve, delay);
             const abort = () => {
                 clearTimeout(timer);
-                reject(signal.reason ?? new DOMException('The operation was aborted', 'AbortError'));
+                reject(abortReason$1(signal));
             };
+            const timer = setTimeout(() => {
+                signal.removeEventListener('abort', abort);
+                resolve();
+            }, wait);
             if (signal.aborted)
                 abort();
             else
@@ -5582,13 +5955,45 @@
     }
     function createController(signal) {
         const controller = new AbortController();
-        if (signal) {
-            if (signal.aborted)
-                controller.abort(signal.reason);
-            else
-                signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+        if (!signal)
+            return { controller, dispose: () => undefined };
+        if (signal.aborted) {
+            controller.abort(signal.reason);
+            return { controller, dispose: () => undefined };
         }
-        return controller;
+        const abort = () => controller.abort(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        return { controller, dispose: () => signal.removeEventListener('abort', abort) };
+    }
+    /**
+     * Join a shared in-flight load as one waiter. Aborting one waiter's signal
+     * rejects only that waiter; the shared load is cancelled once every waiter
+     * has aborted. A waiter without a signal keeps the load alive.
+     */
+    function joinWaiter$1(waiters, promise, signal, onAllAborted) {
+        const waiter = { signal };
+        waiters.push(waiter);
+        const removeWaiter = () => {
+            const index = waiters.indexOf(waiter);
+            if (index >= 0)
+                waiters.splice(index, 1);
+        };
+        if (!signal) {
+            return promise.then(value => { removeWaiter(); return value; }, error => { removeWaiter(); throw error; });
+        }
+        return new Promise((resolve, reject) => {
+            const abort = () => {
+                if (waiters.every(entry => entry.signal?.aborted))
+                    onAllAborted();
+                reject(abortReason$1(signal));
+            };
+            const settle = () => {
+                signal.removeEventListener('abort', abort);
+                removeWaiter();
+            };
+            signal.addEventListener('abort', abort, { once: true });
+            promise.then(value => { settle(); resolve(value); }, error => { settle(); reject(error); });
+        });
     }
     class QueryClient {
         records = new Map();
@@ -5636,78 +6041,182 @@
             return record;
         }
         getState(key) {
-            return this.record(key).state;
+            // Reading state must not create a cache record (unbounded growth from
+            // probing keys), and callers get a copy they cannot use to corrupt it.
+            const record = this.records.get(normalizeKey(key));
+            return record ? { ...record.state } : { status: 'idle', updatedAt: 0 };
         }
         subscribe(key, listener) {
+            const normalized = normalizeKey(key);
             const record = this.record(key);
             record.listeners.add(listener);
-            return () => record.listeners.delete(listener);
+            return () => {
+                record.listeners.delete(listener);
+                // Observer-created records with no data, loader, or listeners are
+                // garbage; settled cache entries are retained for reuse.
+                if (record.listeners.size === 0 && record.state.status === 'idle'
+                    && !record.loader && !record.promise && this.records.get(normalized) === record) {
+                    this.records.delete(normalized);
+                }
+            };
         }
         async fetch(key, loader, options = {}) {
+            if (options.signal?.aborted)
+                throw abortReason$1(options.signal);
             const record = this.record(key, options);
             record.loader = loader;
-            record.options = options;
-            if (record.promise) {
-                // A cancelled/aborted in-flight fetch must not poison the next caller:
-                // wait for it to settle, then start fresh.
-                if (record.controller?.signal.aborted) {
-                    return record.promise.catch(() => undefined).then(() => this.fetch(key, loader, options));
-                }
-                return record.promise;
+            // The caller's signal belongs to this call only; remembering it would
+            // poison later focus/reconnect revalidation once it aborts.
+            record.options = { ...options, signal: undefined };
+            if (record.promise && record.waiters && record.controller) {
+                const controller = record.controller;
+                return joinWaiter$1(record.waiters, record.promise, options.signal, () => controller.abort());
+            }
+            if (options.initialData !== undefined && record.generation === 0 && record.state.status === 'idle') {
+                // A subscriber/getState may have created the record before the first
+                // fetch supplied initialData; it still counts as the initial value.
+                record.state = { status: 'success', data: options.initialData, updatedAt: Date.now() };
+                this.notify(record);
             }
             const freshness = options.staleTime ?? options.revalidate;
             const isFresh = record.state.status === 'success' && freshness !== undefined
                 && Date.now() - record.state.updatedAt < freshness;
             if (isFresh)
                 return record.state.data;
-            const controller = createController(options.signal);
+            const controller = new AbortController();
             const generation = ++record.generation;
+            const previousState = { ...record.state };
             record.controller = controller;
+            record.previousState = previousState;
+            record.invalidatedDuringFlight = false;
+            const waiters = [];
+            record.waiters = waiters;
+            // Publish the shared promise before notifying, so a listener that
+            // reentrantly fetches the same key joins this load instead of recursing.
+            let resolveShared = () => undefined;
+            let rejectShared = () => undefined;
+            const shared = new Promise((resolve, reject) => { resolveShared = resolve; rejectShared = reject; });
+            record.promise = shared;
+            record.rejectPromise = rejectShared;
+            const joined = joinWaiter$1(waiters, shared, options.signal, () => controller.abort());
             record.state = { ...record.state, status: 'pending', error: undefined };
             this.notify(record);
+            const revert = () => {
+                record.state = {
+                    ...previousState,
+                    updatedAt: record.invalidatedDuringFlight ? 0 : previousState.updatedAt,
+                };
+                this.notify(record);
+                this.schedulePersist();
+            };
+            const commitSuccess = (data) => {
+                if (record.generation !== generation)
+                    return;
+                if (controller.signal.aborted) {
+                    revert();
+                    return;
+                }
+                record.state = {
+                    status: 'success',
+                    data,
+                    updatedAt: record.invalidatedDuringFlight ? 0 : Date.now(),
+                };
+                this.notify(record);
+                this.schedulePersist();
+            };
+            const commitError = (error) => {
+                if (record.generation !== generation)
+                    return;
+                // Cancellation is not a query error: restore the pre-fetch state.
+                if (controller.signal.aborted) {
+                    revert();
+                    return;
+                }
+                record.state = {
+                    ...record.state,
+                    status: 'error',
+                    error,
+                    updatedAt: record.invalidatedDuringFlight ? 0 : Date.now(),
+                };
+                this.notify(record);
+                this.schedulePersist();
+            };
             const maxRetries = typeof options.retry === 'number' ? Math.max(0, options.retry) : 0;
             const retry = options.retry;
             const delay = options.retryDelay ?? 0;
-            record.promise = (async () => {
+            void (async () => {
                 let attempt = 0;
                 while (true) {
                     try {
                         if (controller.signal.aborted)
-                            throw controller.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+                            throw abortReason$1(controller.signal);
                         const data = await loader({ signal: controller.signal });
-                        if (record.generation === generation) {
-                            record.state = { status: 'success', data, updatedAt: Date.now() };
-                            this.notify(record);
-                            this.schedulePersist();
-                        }
+                        commitSuccess(data);
                         return data;
                     }
                     catch (error) {
-                        const canRetry = typeof retry === 'function' ? retry(attempt, error) : attempt < maxRetries;
-                        if (!controller.signal.aborted && canRetry) {
+                        if (controller.signal.aborted) {
+                            commitError(error);
+                            throw error;
+                        }
+                        let canRetry = false;
+                        try {
+                            canRetry = typeof retry === 'function' ? retry(attempt, error) : attempt < maxRetries;
+                        }
+                        catch (predicateError) {
+                            // A broken retry predicate must not strand the query in
+                            // `pending` or mask the loader error.
+                            console.error('OneKit query retry predicate failed:', predicateError);
+                        }
+                        if (canRetry) {
                             attempt += 1;
-                            const wait = typeof delay === 'function' ? delay(attempt, error) : delay;
-                            await sleep(wait, controller.signal);
+                            let wait;
+                            try {
+                                wait = typeof delay === 'function' ? delay(attempt, error) : delay;
+                            }
+                            catch (delayError) {
+                                console.error('OneKit query retryDelay failed:', delayError);
+                                commitError(error);
+                                throw error;
+                            }
+                            try {
+                                await sleep(wait, controller.signal);
+                            }
+                            catch (sleepError) {
+                                // Cancelled during backoff: revert instead of stuck pending.
+                                commitError(sleepError);
+                                throw sleepError;
+                            }
                             continue;
                         }
-                        if (record.generation === generation) {
-                            record.state = { ...record.state, status: 'error', error, updatedAt: Date.now() };
-                            this.notify(record);
-                            this.schedulePersist();
-                        }
+                        commitError(error);
                         throw error;
                     }
                 }
-            })().finally(() => {
-                if (record.generation === generation) {
+            })().then(resolveShared, rejectShared).finally(() => {
+                if (record.promise === shared) {
                     record.promise = undefined;
+                    record.rejectPromise = undefined;
                     record.controller = undefined;
+                    record.waiters = undefined;
+                    record.previousState = undefined;
+                    record.invalidatedDuringFlight = false;
                 }
             });
-            return record.promise;
+            return joined;
         }
         setData(key, data) {
             const record = this.record(key);
+            // A manual write supersedes any in-flight loader commit; the loader's
+            // callers still receive its result, but it cannot overwrite this value
+            // or wedge later fetches behind its settled promise.
+            record.generation += 1;
+            record.promise = undefined;
+            record.rejectPromise = undefined;
+            record.controller = undefined;
+            record.waiters = undefined;
+            record.previousState = undefined;
+            record.invalidatedDuringFlight = false;
             record.state = { status: 'success', data, updatedAt: Date.now() };
             this.notify(record);
             this.schedulePersist();
@@ -5720,6 +6229,10 @@
                 ? Array.from(this.records.values())
                 : [this.records.get(normalizeKey(key))].filter(Boolean);
             for (const record of records) {
+                // Invalidation during a flight must survive the commit: the loaded
+                // value is stored stale so the next staleTime fetch revalidates.
+                if (record.promise)
+                    record.invalidatedDuringFlight = true;
                 record.state = { ...record.state, updatedAt: 0 };
                 this.notify(record);
             }
@@ -5732,6 +6245,8 @@
             for (const record of this.records.values()) {
                 if (!record.tags.has(tag))
                     continue;
+                if (record.promise)
+                    record.invalidatedDuringFlight = true;
                 record.state = { ...record.state, updatedAt: 0 };
                 this.notify(record);
             }
@@ -5751,66 +6266,137 @@
             await Promise.allSettled(jobs);
         }
         cancel(key) {
-            if (key === undefined) {
-                for (const record of this.records.values())
-                    record.controller?.abort();
-                return;
+            const records = key === undefined
+                ? Array.from(this.records.values())
+                : [this.records.get(normalizeKey(key))].filter(Boolean);
+            for (const record of records) {
+                if (!record.promise && !record.controller)
+                    continue;
+                const controller = record.controller;
+                const rejectPromise = record.rejectPromise;
+                const previousState = record.previousState;
+                const invalidated = record.invalidatedDuringFlight;
+                // Bump the generation so a loader that ignores the abort signal
+                // cannot commit after cancellation, and reject waiters promptly.
+                record.generation += 1;
+                record.promise = undefined;
+                record.rejectPromise = undefined;
+                record.controller = undefined;
+                record.waiters = undefined;
+                record.previousState = undefined;
+                record.invalidatedDuringFlight = false;
+                controller?.abort();
+                if (previousState) {
+                    record.state = { ...previousState, updatedAt: invalidated ? 0 : previousState.updatedAt };
+                    this.notify(record);
+                    this.schedulePersist();
+                }
+                rejectPromise?.(controller ? abortReason$1(controller.signal) : new DOMException('The operation was aborted', 'AbortError'));
             }
-            this.records.get(normalizeKey(key))?.controller?.abort();
         }
         async mutate(variables, options) {
-            const controller = createController(options.signal);
+            // A pre-aborted mutation never starts: no hooks, no optimistic write.
+            if (options.signal?.aborted)
+                throw abortReason$1(options.signal);
+            const { controller, dispose } = createController(options.signal);
             const optimistic = options.optimistic;
             const previousState = optimistic ? this.getState(optimistic.key) : undefined;
             const previous = previousState?.data;
             let context;
             let data;
             let error;
+            let optimisticValue;
+            let optimisticApplied = false;
+            // Cleanup/notification hooks (rollback, onError, onSettled) must never
+            // mask the mutation's own outcome; their failures are isolated like
+            // listener failures. onSuccess stays part of the pipeline: its failure
+            // rejects the mutation but never retries or rolls back the commit.
+            const rollback = () => {
+                if (!optimistic || !optimisticApplied)
+                    return;
+                try {
+                    if (optimistic.rollback) {
+                        this.setData(optimistic.key, optimistic.rollback(this.getData(optimistic.key), context, variables));
+                    }
+                    else if (this.getData(optimistic.key) === optimisticValue) {
+                        // Only roll back our own optimistic value; a newer write (another
+                        // mutation, a fetch, setData) must not be clobbered.
+                        if (previousState && previousState.status === 'success') {
+                            this.setData(optimistic.key, previous);
+                        }
+                        else {
+                            // No previous data: restore idle instead of a fake success
+                            // holding undefined, which staleTime fetches would serve.
+                            const record = this.record(optimistic.key);
+                            record.generation += 1;
+                            record.state = { status: 'idle', data: undefined, updatedAt: 0 };
+                            this.notify(record);
+                        }
+                    }
+                }
+                catch (rollbackError) {
+                    console.error('OneKit mutation rollback failed:', rollbackError);
+                }
+            };
+            const fail = async (caught) => {
+                error = caught;
+                rollback();
+                try {
+                    await options.onError?.(caught, variables, context);
+                }
+                catch (onErrorError) {
+                    console.error('OneKit mutation onError failed:', onErrorError);
+                }
+                throw caught;
+            };
             try {
                 context = await options.onMutate?.(variables);
-                if (optimistic)
-                    this.setData(optimistic.key, optimistic.update(previous, variables));
+                if (optimistic) {
+                    optimisticValue = optimistic.update(previous, variables);
+                    optimisticApplied = true;
+                    this.setData(optimistic.key, optimisticValue);
+                }
                 const retry = options.retry;
                 const maxRetries = typeof retry === 'number' ? Math.max(0, retry) : 0;
                 let attempt = 0;
                 while (true) {
                     try {
                         if (controller.signal.aborted)
-                            throw controller.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+                            throw abortReason$1(controller.signal);
                         data = await options.mutationFn(variables, { signal: controller.signal });
                         break;
                     }
                     catch (caught) {
-                        error = caught;
-                        const canRetry = typeof retry === 'function' ? retry(attempt, caught) : attempt < maxRetries;
-                        if (!controller.signal.aborted && canRetry) {
-                            attempt += 1;
-                            const wait = typeof options.retryDelay === 'function' ? options.retryDelay(attempt, caught) : (options.retryDelay ?? 0);
+                        if (controller.signal.aborted)
+                            return await fail(caught);
+                        let canRetry = false;
+                        try {
+                            canRetry = typeof retry === 'function' ? retry(attempt, caught) : attempt < maxRetries;
+                        }
+                        catch (predicateError) {
+                            console.error('OneKit mutation retry predicate failed:', predicateError);
+                        }
+                        if (!canRetry)
+                            return await fail(caught);
+                        attempt += 1;
+                        let wait;
+                        try {
+                            wait = typeof options.retryDelay === 'function' ? options.retryDelay(attempt, caught) : (options.retryDelay ?? 0);
+                        }
+                        catch (delayError) {
+                            console.error('OneKit mutation retryDelay failed:', delayError);
+                            return await fail(caught);
+                        }
+                        try {
                             await sleep(wait, controller.signal);
-                            continue;
                         }
-                        if (optimistic) {
-                            if (optimistic.rollback) {
-                                this.setData(optimistic.key, optimistic.rollback(this.getData(optimistic.key), context, variables));
-                            }
-                            else if (previousState && previousState.status === 'success') {
-                                this.setData(optimistic.key, previous);
-                            }
-                            else {
-                                // No previous data: restore idle instead of a fake success
-                                // holding undefined, which staleTime fetches would serve.
-                                const record = this.record(optimistic.key);
-                                record.state = { status: 'idle', data: undefined, updatedAt: 0 };
-                                this.notify(record);
-                            }
+                        catch (sleepError) {
+                            // Aborted during backoff: still roll back and run onError.
+                            return await fail(sleepError);
                         }
-                        await options.onError?.(caught, variables, context);
-                        throw caught;
                     }
                 }
                 error = undefined;
-                // onSuccess is a post-success hook: its failure must not retry or
-                // roll back the already-committed mutation.
                 await options.onSuccess?.(data, variables, context);
                 return data;
             }
@@ -5820,7 +6406,15 @@
                 throw caught;
             }
             finally {
-                await options.onSettled?.(data, error, variables, context);
+                try {
+                    await options.onSettled?.(data, error, variables, context);
+                }
+                catch (settledError) {
+                    console.error('OneKit mutation onSettled failed:', settledError);
+                }
+                finally {
+                    dispose();
+                }
             }
         }
         remove(key) {
@@ -5838,9 +6432,6 @@
             const jobs = [];
             for (const record of this.records.values()) {
                 if (!record.loader || record.promise)
-                    continue;
-                const options = record.options ?? {};
-                if (options.signal?.aborted)
                     continue;
                 jobs.push(this.fetchFromRecord(record, reason));
             }
@@ -5864,13 +6455,20 @@
                     .filter(([, record]) => record.state.status === 'success' || record.state.status === 'error')
                     .map(([key, record]) => ({
                     key,
-                    state: { ...record.state },
+                    // Error states are serialized JSON-safely (see serializeQueryError)
+                    // so SSR payload creation and persistence never see a raw Error.
+                    state: record.state.status === 'error'
+                        ? { ...record.state, error: serializeQueryError(record.state.error) }
+                        : { ...record.state },
                     ...(record.tags.size ? { tags: [...record.tags] } : {}),
                 })),
             };
         }
         /** Restore dehydrated states without executing loaders or notifying listeners. */
         hydrate(snapshot) {
+            this.hydrateInternal(snapshot, { notify: false, onlyNewer: false });
+        }
+        hydrateInternal(snapshot, options) {
             if (!snapshot || !Array.isArray(snapshot.queries))
                 return;
             for (const entry of snapshot.queries) {
@@ -5881,22 +6479,53 @@
                     continue;
                 const originalKey = legacyKey(entry.key);
                 const normalized = normalizeKey(originalKey);
-                const record = this.records.get(normalized) ?? {
+                const existing = this.records.get(normalized);
+                const updatedAt = typeof state.updatedAt === 'number' && Number.isFinite(state.updatedAt) ? state.updatedAt : 0;
+                if (options.onlyNewer && existing
+                    && (existing.promise || (existing.state.status !== 'idle' && existing.state.updatedAt >= updatedAt))) {
+                    // Async persistence restore must not overwrite fresher local state
+                    // or an in-flight load that started after construction.
+                    continue;
+                }
+                const record = existing ?? {
                     key: originalKey,
                     generation: 0,
                     state: { status: 'idle', updatedAt: 0 },
                     tags: new Set(),
                     listeners: new Set(),
                 };
+                // Hydration supersedes an in-flight load: abort it so its commit (or
+                // its side effects) cannot land after the restored state.
+                const controller = record.controller;
+                const rejectPromise = record.rejectPromise;
                 record.generation = (record.generation ?? 0) + 1;
-                record.state = { ...state };
+                record.promise = undefined;
+                record.rejectPromise = undefined;
+                record.controller = undefined;
+                record.waiters = undefined;
+                record.previousState = undefined;
+                record.invalidatedDuringFlight = false;
+                controller?.abort();
+                if (controller)
+                    rejectPromise?.(abortReason$1(controller.signal));
+                // Dehydrate only emits settled states; a pending entry (hand-built or
+                // legacy) must not strand the query in `pending` with no loader.
+                const status = state.status === 'pending'
+                    ? (state.data === undefined ? 'idle' : 'success')
+                    : state.status;
+                record.state = {
+                    ...state,
+                    status,
+                    updatedAt,
+                    ...(status === 'error' ? { error: deserializeQueryError(state.error) } : {}),
+                };
                 if (Array.isArray(entry.tags))
                     for (const tag of entry.tags)
                         if (typeof tag === 'string' && tag)
                             record.tags.add(tag);
-                record.promise = undefined;
-                record.controller = undefined;
                 this.records.set(normalized, record);
+                if (options.notify)
+                    this.notify(record);
             }
             this.schedulePersist();
         }
@@ -5915,11 +6544,18 @@
                     if (!serialized || this.disposed)
                         return;
                     const snapshot = JSON.parse(serialized);
+                    if (!snapshot || !Array.isArray(snapshot.queries))
+                        return;
                     if (persistence.maxAge !== undefined) {
                         const now = Date.now();
-                        snapshot.queries = snapshot.queries.filter(query => now - query.state.updatedAt <= persistence.maxAge);
+                        snapshot.queries = snapshot.queries.filter(query => query?.state
+                            && typeof query.state.updatedAt === 'number'
+                            && now - query.state.updatedAt <= persistence.maxAge);
                     }
-                    this.hydrate(snapshot);
+                    // Restore arrives asynchronously, possibly after subscribers mounted
+                    // and fresher local writes landed: notify existing listeners, but
+                    // never overwrite newer local state (unlike explicit hydrate()).
+                    this.hydrateInternal(snapshot, { notify: true, onlyNewer: true });
                 }).catch(() => undefined);
             }
             catch {
@@ -5949,9 +6585,15 @@
             }
         }
         notify(record) {
-            for (const listener of record.listeners) {
+            // Snapshot + membership check: a listener unsubscribed by an earlier
+            // listener in this round is skipped, and one subscribed during this
+            // round first fires on the next change. Each listener gets its own
+            // state copy so it cannot corrupt the cache or other listeners' view.
+            for (const listener of Array.from(record.listeners)) {
+                if (!record.listeners.has(listener))
+                    continue;
                 try {
-                    listener(record.state);
+                    listener({ ...record.state });
                 }
                 catch (error) {
                     console.error('OneKit query listener failed:', error);
@@ -6859,10 +7501,10 @@ ${bodyContent}
         const record = value;
         return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`;
     }
-    function sanitize$1(value, path, options, seen, depth) {
-        if (options.exclude?.(path, value))
+    function sanitize$1(value, path, options, seen, depth, skipHooks = false) {
+        if (!skipHooks && options.exclude?.(path, value))
             return undefined;
-        if (options.redact) {
+        if (!skipHooks && options.redact) {
             const replacement = options.redact(path, value);
             if (replacement === undefined)
                 return undefined;
@@ -6885,6 +7527,32 @@ ${bodyContent}
         }
         if (typeof value !== 'object')
             throw new RouteDataTransportError('unsupported-value', `Value at ${path} is not JSON-safe`);
+        if (value instanceof Error) {
+            // Dehydrated error queries (including hand-built or legacy snapshots
+            // carrying a raw Error) must not break payload creation. Convert to the
+            // same marked plain shape QueryClient.dehydrate emits, so hydrate can
+            // restore an Error on the client; stack traces never cross the wire.
+            if (seen.has(value))
+                throw new RouteDataTransportError('unsupported-value', `Cyclic value at ${path} is not JSON-safe`);
+            const plain = {
+                __onekitError: true,
+                name: value.name,
+                message: value.message,
+            };
+            for (const [key, item] of Object.entries(value)) {
+                if (key !== 'name' && key !== 'message' && key !== 'stack')
+                    plain[key] = item;
+            }
+            if (plain.cause === undefined && value.cause !== undefined)
+                plain.cause = value.cause;
+            seen.add(value);
+            try {
+                return sanitize$1(plain, path, options, seen, depth, true);
+            }
+            finally {
+                seen.delete(value);
+            }
+        }
         if (depth >= (options.maxDepth ?? DEFAULT_MAX_DEPTH$1))
             throw new RouteDataTransportError('too-deep', `Value at ${path} exceeds the nesting limit`);
         if (seen.has(value))
@@ -6917,7 +7585,8 @@ ${bodyContent}
         if (!isRecord(value) || !Array.isArray(value.queries))
             return false;
         return value.queries.every(query => isRecord(query) && typeof query.key === 'string' && isRecord(query.state)
-            && typeof query.state.status === 'string' && typeof query.state.updatedAt === 'number');
+            && (query.state.status === 'success' || query.state.status === 'error')
+            && typeof query.state.updatedAt === 'number' && Number.isFinite(query.state.updatedAt));
     }
     function unsignedBody(payload) {
         const { signature: _signature, ...body } = payload;
@@ -7377,12 +8046,12 @@ ${bodyContent}
     const DEFAULT_MAX_DEPTH = 12;
     const DEFAULT_MAX_RECORDS = 1_024;
     const BLOCKED_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
-    function isPlainRecord(value) {
+    function isPlainRecord$1(value) {
         const prototype = Object.getPrototypeOf(value);
         return prototype === Object.prototype || prototype === null;
     }
     function isClientReference(value) {
-        if (!value || typeof value !== 'object' || !isPlainRecord(value))
+        if (!value || typeof value !== 'object' || !isPlainRecord$1(value))
             return false;
         const candidate = value;
         return candidate.$$typeof === 'onekit.client.reference'
@@ -7406,7 +8075,7 @@ ${bodyContent}
         }
         if (isClientReference(value))
             return { ...value };
-        if (typeof value !== 'object' || !isPlainRecord(value) && !Array.isArray(value)) {
+        if (typeof value !== 'object' || !isPlainRecord$1(value) && !Array.isArray(value)) {
             throw new TypeError('RSC model contains a non-serializable value');
         }
         if (seen.has(value))
@@ -7482,13 +8151,13 @@ ${bodyContent}
                 if (records.length >= resolved.maxRecords)
                     return null;
                 const parsed = JSON.parse(line);
-                if (!parsed || typeof parsed !== 'object' || !isPlainRecord(parsed))
+                if (!parsed || typeof parsed !== 'object' || !isPlainRecord$1(parsed))
                     return null;
                 const envelope = parsed;
                 if (envelope.kind !== 'onekit-flight' || envelope.version !== ONEKIT_RSC_PROTOCOL_VERSION)
                     return null;
                 const record = envelope.record;
-                if (!record || typeof record !== 'object' || !isPlainRecord(record))
+                if (!record || typeof record !== 'object' || !isPlainRecord$1(record))
                     return null;
                 const candidate = record;
                 if (typeof candidate.id !== 'string' || (candidate.type !== 'model' && candidate.type !== 'client-reference'))
@@ -8086,25 +8755,94 @@ ${bodyContent}
         };
     }
 
+    function isPlainRecord(value) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value))
+            return false;
+        const prototype = Object.getPrototypeOf(value);
+        return prototype === Object.prototype || prototype === null;
+    }
+    /**
+     * Type-tagged stable encoding so NaN/null/undefined/-0/bigint inputs do not
+     * collide and object key order does not fragment the cache.
+     */
+    function encodeKeyValue(value, seen) {
+        if (value === null)
+            return 'n';
+        if (value === undefined)
+            return 'u';
+        if (typeof value === 'boolean')
+            return value ? 'b1' : 'b0';
+        if (typeof value === 'number') {
+            if (Number.isNaN(value))
+                return 'dNaN';
+            if (value === Infinity)
+                return 'dInf';
+            if (value === -Infinity)
+                return 'd-Inf';
+            if (Object.is(value, -0))
+                return 'd-0';
+            return `d${value}`;
+        }
+        if (typeof value === 'bigint')
+            return `g${value}`;
+        if (typeof value === 'string')
+            return `s${JSON.stringify(value)}`;
+        if (value instanceof Date)
+            return `t${value.getTime()}`;
+        if (Array.isArray(value) || isPlainRecord(value)) {
+            if (seen.has(value))
+                throw new TypeError('Server data inputs must not contain cyclic values; supply a custom key function');
+            seen.add(value);
+            try {
+                if (Array.isArray(value))
+                    return `a[${value.map(item => encodeKeyValue(item, seen)).join(',')}]`;
+                const entries = Object.keys(value).sort()
+                    .map(key => `${JSON.stringify(key)}:${encodeKeyValue(value[key], seen)}`);
+                return `o{${entries.join(',')}}`;
+            }
+            finally {
+                seen.delete(value);
+            }
+        }
+        return `f${String(value)}`;
+    }
     function defaultKey(input) {
         if (typeof input === 'string')
             return input;
-        try {
-            return JSON.stringify(input);
-        }
-        catch {
-            return String(input);
-        }
+        return encodeKeyValue(input, new Set());
     }
-    function createAbortSignal(signal) {
-        const controller = new AbortController();
-        if (!signal)
-            return { signal: controller.signal, dispose: () => undefined };
-        if (signal.aborted)
-            controller.abort(signal.reason);
-        else
-            signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
-        return { signal: controller.signal, dispose: () => undefined };
+    function abortReason(signal) {
+        return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+    }
+    /**
+     * Join a shared load as one waiter: aborting one caller's signal rejects
+     * only that caller; the loader is cancelled once every waiter has aborted.
+     * A waiter without a signal keeps the load alive.
+     */
+    function joinWaiter(entry, signal) {
+        const waiter = { signal };
+        entry.waiters.push(waiter);
+        const removeWaiter = () => {
+            const index = entry.waiters.indexOf(waiter);
+            if (index >= 0)
+                entry.waiters.splice(index, 1);
+        };
+        if (!signal) {
+            return entry.promise.then(value => { removeWaiter(); return value; }, error => { removeWaiter(); throw error; });
+        }
+        return new Promise((resolve, reject) => {
+            const abort = () => {
+                if (entry.waiters.every(item => item.signal?.aborted))
+                    entry.controller.abort();
+                reject(abortReason(signal));
+            };
+            const settle = () => {
+                signal.removeEventListener('abort', abort);
+                removeWaiter();
+            };
+            signal.addEventListener('abort', abort, { once: true });
+            entry.promise.then(value => { settle(); resolve(value); }, error => { settle(); reject(error); });
+        });
     }
     /**
      * Creates a small server-safe data resource with request deduplication, optional
@@ -8117,75 +8855,125 @@ ${bodyContent}
         let clearGeneration = 0;
         const localCache = new Map();
         const cache = options.cache;
+        // The injectable cache is an optimization boundary: its failures must not
+        // break loads or invalidation that the local state can still serve.
+        const cacheGet = async (key) => {
+            if (!cache)
+                return undefined;
+            try {
+                return await cache.get(key);
+            }
+            catch (error) {
+                console.error('OneKit server-data cache get failed:', error);
+                return undefined;
+            }
+        };
+        const cacheSet = async (key, entry) => {
+            if (!cache)
+                return;
+            try {
+                await cache.set(key, entry);
+            }
+            catch (error) {
+                console.error('OneKit server-data cache set failed:', error);
+            }
+        };
+        const cacheDelete = async (key) => {
+            if (!cache?.delete)
+                return;
+            try {
+                await cache.delete(key);
+            }
+            catch (error) {
+                console.error('OneKit server-data cache delete failed:', error);
+            }
+        };
+        const cacheClear = async () => {
+            if (!cache?.clear)
+                return;
+            try {
+                await cache.clear();
+            }
+            catch (error) {
+                console.error('OneKit server-data cache clear failed:', error);
+            }
+        };
         const get = async (key) => {
-            const external = cache ? await cache.get(key) : undefined;
+            const external = await cacheGet(key);
             const entry = external ?? localCache.get(key);
             if (!entry)
                 return undefined;
             if (entry.expiresAt !== undefined && entry.expiresAt <= Date.now()) {
-                await cache?.delete?.(key);
+                await cacheDelete(key);
                 localCache.delete(key);
                 return undefined;
             }
             return entry;
         };
         return {
-            async load(input, requestOptions = {}) {
+            load(input, requestOptions = {}) {
+                if (requestOptions.signal?.aborted)
+                    return Promise.reject(abortReason(requestOptions.signal));
                 const key = keyFor(input);
-                const generationAtStart = generations.get(key) ?? 0;
-                const clearedAtStart = clearGeneration;
-                const cached = await get(key);
-                if (cached && (options.staleTime === undefined || Date.now() - cached.updatedAt < options.staleTime))
-                    return cached.data;
                 const existing = pending.get(key);
                 if (existing)
-                    return existing;
-                const { signal, dispose } = createAbortSignal(requestOptions.signal);
-                const generation = generationAtStart;
-                const clearedAt = clearedAtStart;
-                const promise = Promise.resolve(options.load(input, { request: requestOptions.request, signal }))
-                    .then(async (data) => {
+                    return joinWaiter(existing, requestOptions.signal);
+                // Register the pending load synchronously, before the async cache
+                // lookup, so concurrent callers always deduplicate onto one load.
+                const controller = new AbortController();
+                let resolveShared = () => undefined;
+                let rejectShared = () => undefined;
+                const promise = new Promise((resolve, reject) => { resolveShared = resolve; rejectShared = reject; });
+                const entry = { promise, controller, waiters: [] };
+                pending.set(key, entry);
+                const joined = joinWaiter(entry, requestOptions.signal);
+                void (async () => {
+                    const generation = generations.get(key) ?? 0;
+                    const clearedAt = clearGeneration;
+                    const cached = await get(key);
+                    if ((generations.get(key) ?? 0) !== generation || clearGeneration !== clearedAt) ;
+                    else if (cached && (options.staleTime === undefined || Date.now() - cached.updatedAt < options.staleTime)) {
+                        return cached.data;
+                    }
+                    const data = await options.load(input, { request: requestOptions.request, signal: controller.signal });
                     // Invalidated/cleared while loading: return the value to this
                     // caller but do not resurrect it into the cache.
                     if ((generations.get(key) ?? 0) !== generation || clearGeneration !== clearedAt)
                         return data;
                     const updatedAt = Date.now();
-                    const entry = {
+                    const cacheEntry = {
                         data,
                         updatedAt,
                         expiresAt: options.staleTime === undefined ? undefined : updatedAt + Math.max(0, options.staleTime),
                     };
-                    localCache.set(key, entry);
-                    await cache?.set(key, entry);
+                    localCache.set(key, cacheEntry);
+                    await cacheSet(key, cacheEntry);
                     return data;
-                })
-                    .finally(() => {
-                    dispose();
-                    if (pending.get(key) === promise)
+                })().then(resolveShared, rejectShared).finally(() => {
+                    if (pending.get(key) === entry)
                         pending.delete(key);
                 });
-                pending.set(key, promise);
-                return promise;
+                return joined;
             },
             async invalidate(input) {
                 if (input === undefined) {
                     clearGeneration += 1;
                     pending.clear();
                     localCache.clear();
-                    await cache?.clear?.();
+                    await cacheClear();
                     return;
                 }
                 const key = keyFor(input);
                 generations.set(key, (generations.get(key) ?? 0) + 1);
                 pending.delete(key);
                 localCache.delete(key);
-                await cache?.delete?.(key);
+                await cacheDelete(key);
             },
             async clear() {
                 clearGeneration += 1;
                 pending.clear();
                 localCache.clear();
-                await cache?.clear?.();
+                await cacheClear();
             },
         };
     }
