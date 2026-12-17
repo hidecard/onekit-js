@@ -2,6 +2,10 @@
   "schemaVersion": 3,
   "history": {
     "maxRegressionRatio": 0.25,
+    "minAbsoluteDeltaMs": 25,
+    "minAbsoluteDeltaBytes": 1048576,
+    "minBaselineSamples": 3,
+    "baselineWindow": 5,
     "maxRecords": 1000
   },
   "workloads": {

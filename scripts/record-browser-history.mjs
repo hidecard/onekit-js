@@ -13,7 +13,26 @@ const budgetPath = resolve(String(args.get('budgets') ?? 'scripts/browser-perfor
 const browser = String(args.get('browser') ?? process.env.BROWSER ?? 'chromium');
 const configuredBudgets = JSON.parse(await readFile(budgetPath, 'utf8'));
 const maxRegressionRatio = Number(args.get('max-regression-ratio') ?? configuredBudgets.history?.maxRegressionRatio ?? 0.25);
+// Sub-100ms workloads on shared CI runners routinely swing tens of percent
+// between runs (CI #282: 14 warnings, deltas 4-33ms, all far under budget).
+// A ratio alone against a single previous sample is noise, so a trend
+// warning also needs an absolute-delta floor and a median baseline built
+// from several previous samples. Hard per-workload budgets are unchanged.
+const minAbsoluteDeltaMs = Number(args.get('min-absolute-delta-ms') ?? configuredBudgets.history?.minAbsoluteDeltaMs ?? 25);
+const minAbsoluteDeltaBytes = Number(args.get('min-absolute-delta-bytes') ?? configuredBudgets.history?.minAbsoluteDeltaBytes ?? 1048576);
+const minBaselineSamples = Number(configuredBudgets.history?.minBaselineSamples ?? 3);
+const baselineWindow = Number(configuredBudgets.history?.baselineWindow ?? 5);
 const maxRecords = Number(configuredBudgets.history?.maxRecords ?? 1000);
+
+function minAbsoluteDelta(unit) {
+  return unit === 'bytes' ? minAbsoluteDeltaBytes : minAbsoluteDeltaMs;
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
 const historyPath = join(historyDir, 'browser-history.json');
 const comparisonPath = join(historyDir, 'browser-history-comparison.json');
 const percentilesPath = join(historyDir, 'browser-history-percentiles.json');
@@ -104,27 +123,40 @@ for (const file of files) {
 }
 if (records.length === 0) throw new Error(`No supported timing or heap metrics found under ${inputDir}`);
 
+await mkdir(historyDir, { recursive: true });
+// Re-recording the same CI run replaces its records instead of duplicating them.
+const priorRecords = run.runId === 'local'
+  ? history.records
+  : history.records.filter((item) => !(item.runId === run.runId && item.browser === browser));
+
 const comparisons = records.map((record) => {
-  const previous = [...history.records].reverse().find((item) => item.workload === record.workload && item.browser === record.browser && item.name === record.name);
-  const ratio = previous && previous.value > 0 ? (record.value - previous.value) / previous.value : null;
-  const regressed = ratio !== null && ratio > maxRegressionRatio;
+  const previousSamples = priorRecords
+    .filter((item) => item.workload === record.workload && item.browser === record.browser && item.name === record.name && typeof item.value === 'number')
+    .slice(-baselineWindow);
+  const previous = previousSamples.at(-1);
+  const baseline = previousSamples.length > 0 ? median(previousSamples.map((item) => item.value)) : null;
+  const ratio = baseline !== null && baseline > 0 ? (record.value - baseline) / baseline : null;
+  const absoluteDelta = baseline !== null ? record.value - baseline : null;
+  const floor = minAbsoluteDelta(record.unit);
+  const regressed = ratio !== null
+    && previousSamples.length >= minBaselineSamples
+    && ratio > maxRegressionRatio
+    && absoluteDelta >= floor;
   return {
     workload: record.workload,
     browser: record.browser,
     metric: record.name,
     current: record.value,
     previous: previous?.value ?? null,
+    baseline,
+    baselineCount: previousSamples.length,
+    absoluteDelta,
+    minAbsoluteDelta: floor,
     changeRatio: ratio,
     maxRegressionRatio,
     regressed,
   };
 });
-
-await mkdir(historyDir, { recursive: true });
-// Re-recording the same CI run replaces its records instead of duplicating them.
-const priorRecords = run.runId === 'local'
-  ? history.records
-  : history.records.filter((item) => !(item.runId === run.runId && item.browser === browser));
 const nextRecords = [...priorRecords, ...records].slice(-maxRecords);
 
 // Overall percentiles per browser/workload/metric across all stored history,
@@ -161,7 +193,10 @@ for (const group of groupBy(releases, (r) => `${r.browser}\u0000${r.workload}\u0
     p50ChangeRatio,
     p95ChangeRatio,
     maxRegressionRatio,
-    regressed: p95ChangeRatio !== null && p95ChangeRatio > maxRegressionRatio,
+    minAbsoluteDelta: minAbsoluteDelta(current.unit),
+    regressed: p95ChangeRatio !== null
+      && p95ChangeRatio > maxRegressionRatio
+      && current.p95 - previous.p95 >= minAbsoluteDelta(current.unit),
   });
 }
 await writeFile(historyPath, `${JSON.stringify({ schemaVersion: 1, records: nextRecords }, null, 2)}\n`);
@@ -170,7 +205,7 @@ await writeFile(percentilesPath, `${JSON.stringify({ generatedAt: run.recordedAt
 
 for (const comparison of comparisons) {
   if (!comparison.regressed) continue;
-  const message = `${comparison.workload}/${comparison.metric} increased ${(comparison.changeRatio * 100).toFixed(1)}% (${comparison.previous} -> ${comparison.current})`;
+  const message = `${comparison.workload}/${comparison.metric} increased ${(comparison.changeRatio * 100).toFixed(1)}% vs median baseline of ${comparison.baselineCount} (${comparison.baseline} -> ${comparison.current})`;
   console.warn(`[browser-performance-history-warning] ${message}`);
   process.stdout.write(`::warning title=OneKit browser trend regression::${message}\n`);
 }
