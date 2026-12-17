@@ -118,6 +118,7 @@ export declare class QueryClient {
     dehydrate(): DehydratedQueryState;
     /** Restore dehydrated states without executing loaders or notifying listeners. */
     hydrate(snapshot: DehydratedQueryState): void;
+    private hydrateInternal;
     private fetchFromRecord;
     private restorePersisted;
     private schedulePersist;

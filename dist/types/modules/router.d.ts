@@ -128,8 +128,11 @@ export declare class Router<AppContext = unknown> {
     private hydratedRouteData?;
     private startPromise?;
     private lazyPromises;
+    /** Memory-mode history stack: committed fullPaths plus the current index. */
+    private memoryStack;
+    private memoryIndex;
     private readonly options;
-    private readonly popstateHandler;
+    private readonly browserNavigationHandler;
     constructor(routes?: readonly Route[], options?: RouterOptions<AppContext>);
     addRoute(route: Route): this;
     removeRoute(path: string): boolean;
@@ -153,10 +156,19 @@ export declare class Router<AppContext = unknown> {
     prefetch(path: string): Promise<MatchedRoute | null>;
     back(): void;
     forward(): void;
+    private traverseMemory;
+    /**
+     * Record a committed navigation in the memory stack. A push truncates
+     * forward entries (like pushState); a non-push commit seeds or replaces
+     * the current entry; a traversal moves the index to its target.
+     */
+    private commitMemory;
     resolve(input: string, push?: boolean, redirectDepth?: number): Promise<MatchedRoute | null>;
+    private resolveInternal;
     private match;
     private recordsFor;
     private consumeHydratedData;
+    private runAfterEach;
     private loadRoute;
     private resolveQueryKey;
     private runGuard;
