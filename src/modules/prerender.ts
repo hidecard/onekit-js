@@ -86,3 +86,36 @@ export async function prerenderRoutes(options: PrerenderOptions): Promise<readon
     externalSignal?.removeEventListener('abort', abort);
   }
 }
+
+/** Map a concrete route path to its conventional static HTML file path. */
+export function prerenderFilePath(path: string): string {
+  const pathname = normalizePath(path).split(/[?#]/, 1)[0] || '/';
+  if (pathname === '/') return 'index.html';
+  const trimmed = pathname.replace(/^\/+|\/+$/g, '');
+  if (!trimmed) return 'index.html';
+  return trimmed.endsWith('.html') ? trimmed : `${trimmed}/index.html`;
+}
+
+/**
+ * Build an app-owned file map (relative file path -> HTML) from prerendered
+ * pages. OneKit never writes files; the application decides where the map
+ * goes (disk, object storage, deployment upload). Duplicate output files
+ * throw instead of silently overwriting.
+ */
+export function createPrerenderFileMap(pages: readonly PrerenderedPage[]): ReadonlyMap<string, string> {
+  const files = new Map<string, string>();
+  for (const page of pages) {
+    const file = prerenderFilePath(page.path);
+    if (files.has(file)) throw new TypeError(`Duplicate prerender output file: ${file} (from ${page.path})`);
+    files.set(file, page.html);
+  }
+  return files;
+}
+
+/** Convenience: prerenderRoutes + createPrerenderFileMap in one call. */
+export async function prerenderRoutesToFiles(
+  options: PrerenderOptions,
+): Promise<{ pages: readonly PrerenderedPage[]; files: ReadonlyMap<string, string> }> {
+  const pages = await prerenderRoutes(options);
+  return { pages, files: createPrerenderFileMap(pages) };
+}

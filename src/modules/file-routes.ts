@@ -311,3 +311,44 @@ export function routeHref<const Path extends string>(path: Path, params: Record<
   result = result.replace(/\*/g, encodeURIComponent(String(params.wildcard ?? '')));
   return result || '/';
 }
+
+/** Application-owned request middleware: call next() to continue the chain. */
+export type RouteMiddleware<Context> = (
+  context: Context,
+  next: () => Promise<Response>,
+) => Response | Promise<Response>;
+
+/**
+ * Compose middleware root-to-leaf (onion order) around a final handler.
+ * Additive and framework-agnostic: OneKit does not inject this into Router
+ * navigation; applications wire it into their server/edge handler. A
+ * middleware that returns without calling next() short-circuits; calling
+ * next() twice throws.
+ */
+export function composeRouteMiddleware<Context>(
+  middleware: readonly RouteMiddleware<Context>[],
+  handler: (context: Context) => Response | Promise<Response>,
+): (context: Context) => Promise<Response> {
+  return async (context) => {
+    let index = -1;
+    const dispatch = async (position: number): Promise<Response> => {
+      if (position <= index) throw new Error('[OneKit] Middleware next() called multiple times');
+      index = position;
+      const current = middleware[position];
+      if (!current) return handler(context);
+      return current(context, () => dispatch(position + 1));
+    };
+    return dispatch(0);
+  };
+}
+
+/** A layout wraps rendered children; layouts compose root-to-leaf. */
+export type RouteLayout<Children> = (children: Children) => Children;
+
+/** Wrap a page in layouts root-to-leaf: layouts[0] is the outermost. */
+export function composeRouteLayouts<Children>(
+  layouts: readonly RouteLayout<Children>[],
+  page: Children,
+): Children {
+  return layouts.reduceRight((children, layout) => layout(children), page);
+}
