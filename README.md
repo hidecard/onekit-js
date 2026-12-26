@@ -35,6 +35,17 @@ OneKit is designed for developers who want a framework that is easy to learn but
 
 OneKit does not try to hide the browser. DOM elements, events, selectors, request lifecycles, and cleanup remain understandable. That makes the framework suitable for small products, internal tools, documentation sites, and larger component-based applications.
 
+## Choosing OneKit (and when not to)
+
+OneKit is a full-stack JavaScript/TypeScript framework with its own
+runtime — reactive UI, router, query, SSR/prerender, forms, security
+helpers and deployment adapters in one package with granular
+entrypoints, no React/Svelte/Vue dependency underneath. If you need a
+mostly-static content site, SvelteKit-style JS-off form actions, or
+typed server-function RPC today, another framework fits better — the
+honest comparison, decision guide and known gaps are in
+[docs/POSITIONING.md](docs/POSITIONING.md).
+
 ## V3 feature map
 
 | Area | V3 capability | Recommended entrypoint |
