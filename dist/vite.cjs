@@ -24,6 +24,7 @@ function _interopNamespaceDefault(e) {
 
 var typescript__namespace = /*#__PURE__*/_interopNamespaceDefault(typescript);
 
+var _isNode = typeof document === 'undefined' || (typeof module === 'object' && module !== null && typeof module.require === 'function');
 function readBlock(source, tag) {
     const match = source.match(new RegExp(`<${tag}([^>]*)>([\\s\\S]*?)<\\/${tag}>`, 'i'));
     return match ? { attrs: match[1] ?? '', content: match[2] ?? '' } : null;
@@ -3349,7 +3350,7 @@ function registerHMRDisposable(resource, hot = getHotModule()) {
     return resource;
 }
 function getHotModule() {
-    const meta = ({ url: (typeof document === 'undefined' ? require('u' + 'rl').pathToFileURL(__filename).href : (_documentCurrentScript && _documentCurrentScript.tagName.toUpperCase() === 'SCRIPT' && _documentCurrentScript.src || new URL('vite.cjs', document.baseURI).href)) });
+    const meta = ({ url: (_isNode ? require('u' + 'rl').pathToFileURL(__filename).href : (_documentCurrentScript && _documentCurrentScript.tagName.toUpperCase() === 'SCRIPT' && _documentCurrentScript.src || new URL('vite.cjs', document.baseURI).href)) });
     return meta.hot;
 }
 
