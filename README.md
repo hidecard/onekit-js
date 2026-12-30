@@ -69,7 +69,7 @@ V3 keeps these capabilities composable. An application can use only the reactive
 
 - **Published stable:** `onekit-js@3.1.19` on npm (`npm install onekit-js` installs this until the candidate is published) and `create-onekit@1.0.9`.
 - **Release candidates (not yet published to npm):** `onekit-js@3.2.1` and `create-onekit@1.0.10`. This repository documents the candidate, so an API described here may not exist in the published `3.1.19` package; pin the exact version you tested.
-- **Node.js floor (split):** the `onekit-js` library and CLI support Node.js 18+ (`engines: >=18`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line, or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
+- **Node.js floor (split):** the `onekit-js` library and CLI support Node.js 20.19+ (`engines: >=18`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line, or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
 - **Stability labels matter:** streaming SSR, the secure route-data transport, prerender/SSG, ISR, file-route composition, RSC-style records, edge adapters, and the official provider integrations are **Experimental** (see the [API stability matrix](docs/API_STABILITY.md)). The unified route-data lifecycle RFC is **deferred pending owner approval** — no RFC-dependent API is Stable, and applications should build only on the existing router loaders, one-shot snapshot handoff, and the Experimental transport as documented.
 - **Known limitations:** a guard-cancelled browser back/forward navigation can leave the URL and current route diverged; the query client has no `gcTime`/max-size eviction or mutation-queue API; CLI library-mode output copies the source `exports` map unchanged; and the Windows delegated-command fix is unit-tested with simulated `win32` spawning but still awaits real-Windows CI verification. Deployment, secrets, authorization, distributed cache/lock correctness, and vendor drivers remain application-owned. OneKit is not a drop-in React, Next.js, or NestJS replacement, and its RSC-style records are not React Flight compatibility.
 - **Security helpers are exported** from the root entry point (`sanitizeHTML`, `sanitizeInput`, `sanitizeURL`, `isSafeURL`, `validateJSON`, `validateSelector`, `validateStorageKey`, `generateCSPHeader`, `updateSecurityConfig`, `getSecurityConfig`); they reduce risk but do not replace server-side authorization, CSRF protection, or output encoding.
@@ -149,7 +149,7 @@ If an example is copied into an application, replace placeholder values such as 
 
 ## Quick start in five minutes
 
-> **Node versions (split floor):** the `onekit-js` library and CLI support Node.js 18+ (`engines: >=18`).
+> **Node versions (split floor):** the `onekit-js` library and CLI support Node.js 20.19+ (`engines: >=18`).
 > The generated starter uses Vite 7 and declares `engines: ^20.19.0 || >=22.12.0`,
 > so starter development/build requires Node.js 20.19+ on the 20 line or 22.12+
 > (Node 18/21 and 22.0–22.11 are not supported for the starter toolchain).

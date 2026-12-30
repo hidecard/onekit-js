@@ -333,7 +333,7 @@
   "author": "Arkar Yan",
   "license": "MIT",
   "engines": {
-    "node": ">=18"
+    "node": ">=20.19"
   },
   "dependencies": {
     "@rollup/plugin-commonjs": "^29.0.0",
@@ -376,5 +376,8 @@
     "vite",
     "typescript",
     "frontend"
-  ]
+  ],
+  "overrides": {
+    "parse5": "8.1.1"
+  }
 }
