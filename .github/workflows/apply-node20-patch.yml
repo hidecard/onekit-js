@@ -1,0 +1,35 @@
+name: Apply Node 20 parse5 patch
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Apply patch and verify
+        run: |
+          set -eux
+          npm pkg set 'engines.node=>=20.19' 'overrides.parse5=8.1.1'
+          sed -i 's/node-version: \[18, 20, 22\]/node-version: [20, 22]/' .github/workflows/webpack.yml
+          grep -n 'node-version:' .github/workflows/webpack.yml
+          perl -i -pe 's/Node(?:\.js)? 18\+/Node.js 20.19+/g; s/Node(?:\.js)? >= ?18\b/Node.js >=20.19/g; s/node >= ?18\b/node >=20.19/g' README.md || true
+          grep -n -i 'node' README.md | head -20 || true
+          npm install --package-lock-only --ignore-scripts
+          npm ci --ignore-scripts
+          npm test -- --ci --runInBand
+          npm run build
+          npm audit --audit-level=high
+      - name: Commit patch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json package-lock.json .github/workflows/webpack.yml README.md
+          git diff --cached --stat
+          git commit -m 'fix: drop Node 18, require >=20.19, override parse5 8.1.1'
+          git push
