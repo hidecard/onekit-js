@@ -9,7 +9,7 @@
 
 ## V3.1.19 update at a glance
 
-OneKit JS `3.1.19` is a compatible V3-line upgrade. Existing V3 applications should update the package, run the normal validation pipeline, and review the V3 backend, database adapter, Redis rate-limit, module/controller, and SSR scheduling contracts when adopting those capabilities. The companion starter package is `create-onekit@1.0.8`.
+OneKit JS `3.1.19` is a compatible V3-line upgrade. Existing V3 applications should update the package, run the normal validation pipeline, and review the V3 backend, database adapter, Redis rate-limit, module/controller, and SSR scheduling contracts when adopting those capabilities. The companion starter package is `create-onekit@1.0.9` (published; `1.0.10` is the unpublished candidate in this repository).
 
 | Area | Migration action |
 |---|---|
@@ -19,7 +19,7 @@ OneKit JS `3.1.19` is a compatible V3-line upgrade. Existing V3 applications sho
 | SSR preload | Replace ad-hoc route serialization with `createRouteManifest()` or `router.getManifest()`. Treat manifests as preload metadata, never as access control. |
 | Query and hydration | Use query `dehydrate()`/`hydrate()` for request-scoped handoff and connect hydration mismatch diagnostics in development or CI. |
 | Runtime checks | Use `isServerRuntime()`, `isClientRuntime()`, `serverOnly()`, and `clientOnly()` around environment-specific code. |
-| Starter projects | New projects should use `create-onekit@1.0.8`; existing projects should update the starter dependency to `onekit-js@^3.1.19` before regenerating or comparing files. |
+| Starter projects | New projects should use `create-onekit@1.0.9`; existing projects should update the starter dependency to `onekit-js@^3.1.19` before regenerating or comparing files. |
 
 A detailed release summary is available in [V3 Release Notes](docs/V3_RELEASE_NOTES.md).
 

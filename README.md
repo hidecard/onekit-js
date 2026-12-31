@@ -3,7 +3,7 @@
 **OneKit JS V3** is a compact, TypeScript-first reactive framework for browser applications. It gives developers explicit building blocks for state, components, templates, JSX/VDOM, routing, stores, forms, data fetching, SSR/hydration, security, testing, and production tooling without forcing a large application architecture.
 
 > **Published stable on npm:** `onekit-js@3.1.19` · `create-onekit@1.0.9`
-> **Published stable on npm:** `onekit-js@3.1.19` · `create-onekit@1.0.9` **Release candidates in this repository (not yet published):** `onekit-js@3.2.1` · `create-onekit@1.0.10` — on a 72-hour hold, publish planned **2027-01-02**; until then `npm install onekit-js` installs 3.1.19. **License:** MIT **Runtime:** Browser-first JavaScript and TypeScript
+> **Release candidates in this repository (not yet published):** `onekit-js@3.2.1` · `create-onekit@1.0.10` — publish planned **2027-01-02**; until then `npm install onekit-js` installs 3.1.19.
 > **License:** MIT
 > **Runtime:** Browser-first JavaScript and TypeScript
 
