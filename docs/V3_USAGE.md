@@ -11,7 +11,7 @@ OneKit is a compact reactive JavaScript framework for building component-based b
 
 ## Production status and limitations
 
-- **Node.js floor (split):** the `onekit-js` library and CLI support Node.js 18+ (`engines: >=18`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
+- **Node.js floor (split):** the `onekit-js` library and CLI support Node.js 20.19+ (`engines: >=20.19`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
 - **Stability:** streaming SSR, the secure route-data transport, prerender/SSG, ISR, file-route composition, RSC-style records, edge adapters, and the official provider integrations are **Experimental** (see [API_STABILITY.md](./API_STABILITY.md)). The unified route-data lifecycle RFC is **deferred pending owner approval** — no RFC-dependent API is Stable.
 - **Known limitations:** a guard-cancelled browser back/forward navigation can leave the URL and current route diverged; the query client has no `gcTime`/max-size eviction or mutation-queue API; CLI library-mode output copies the source `exports` map unchanged; and the Windows delegated-command fix still awaits real-Windows CI verification. Deployment, secrets, authorization, distributed cache/lock correctness, and vendor drivers remain application-owned. OneKit is not a drop-in React, Next.js, or NestJS replacement, and its RSC-style records are not React Flight compatibility.
 

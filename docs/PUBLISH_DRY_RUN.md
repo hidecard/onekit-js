@@ -1,10 +1,54 @@
-# Publish Dry-Run Checklist — onekit-js 3.2.0 release line
+# Publish Dry-Run Checklist — onekit-js 3.2.1 release line
 
-Status: **SUPERSEDED BY 3.2.1 — Smith approved "Publish 3.2.0" 2026-12-17; the v3.2.0 GitHub release was created but npm publish FAILED E404 (trusted publishing not configured), registry latest stayed 3.1.19, and Smith chose 3.2.1. Auth blocker unchanged: configure npm trusted publisher (hidecard/onekit-js, publish-onekit.yml) or token before tagging v3.2.1. Historical 3.2.0 evidence below; re-run pack counts for 3.2.1. Nothing has Update 2026-12-17 (later): Smith configured the trusted publisher and 3.2.1 publish still failed E404 — root cause: trusted publishing requires npm CLI >= 11.5.1 (Node >= 22.14.0); the workflows used Node 22.x bundled npm 10.x with no upgrade, so no OIDC exchange happened. All three publish workflows now run `npm install -g 'npm@^11.5.1'` after setup-node. Re-tag/re-run after this fix lands on main.
-been published or tagged yet**; this document is now the live publish plan.
+## Re-verified 2026-12-31 (prep batch, nothing published/tagged/pushed)
+
+- Base: remote `main` `5ea538b` (local Dec-17 clone had diverged through
+  browser re-uploads; remote is the superset — work from remote `main`).
+- Registry truth re-checked: npm `latest` is `onekit-js@3.1.19` and
+  `create-onekit@1.0.9`; `onekit-js@3.2.1`, `create-onekit@1.0.10`, and all
+  three `@onekit-js/*` integrations return E404 (unpublished).
+- Candidates: `onekit-js@3.2.1` (engines `node >=20.19`, Node 18 dropped
+  2026-12-30), `create-onekit@1.0.10` (engines `>=20.19`, dependency floor
+  stays `onekit-js: ^3.1.19` until 3.2.1 is published), integrations
+  `@onekit-js/redis|deno-kv|vercel-global-config@0.1.0` (peer floor
+  `onekit-js >=3.1.19` unchanged).
+- `npm pack --dry-run` (2026-12-31): onekit-js 313 files / 2.2 MB packed /
+  9.2 MB unpacked; create-onekit 4 files / 3.5 kB; redis 7 / 5.5 kB;
+  deno-kv 7 / 5.7 kB; vercel-global-config 7 / 3.6 kB. No tarballs, logs,
+  `node_modules`, or `.github` in the root tarball; LICENSE + README present
+  in every package.
+- Validation (2026-12-31, Node v24.22.1): type-check pass; Jest
+  **60 suites / 530 tests passed**; build pass and `dist/` reproducible
+  (clean tree after build); `verify:declarations` (172 specifiers),
+  `verify:docs` (36 files / 198 samples / 325 imports / 95 links),
+  `verify:package`, and `verify:api-contract` (27 subpaths ESM+CJS) pass.
+- Dependencies: `npm outdated` shows wanted == current for every package
+  (only majors beyond: @types/node 26, rollup 5, typescript 7, vite 8 —
+  not safe semver updates, not applied). `npm audit` endpoint returned
+  403 policy_denied in this environment; CI runs the full audit.
+- Publish workflows (all three) verified: `id-token: write`, npm upgraded
+  to `npm@^11.5.1` before publish, no active `registry-url`,
+  `unset NODE_AUTH_TOKEN`, `--provenance`, tag/version match guard.
+- **Tag plan for 2027-01-02** (after the npm recovery hold, collaborator /
+  trusted-publisher setup): stale tags already exist on the remote —
+  `v3.2.1` at `f2cd976` and `create-onekit-v1.0.10` + the three
+  `onekit-*-v0.1.0` integration tags at `01f6991`, all predating the
+  Dec 26–31 main. Delete and recreate each tag at current `main` (a moved
+  tag must be deleted first so the tag-push publish workflow fires), in
+  order: `v3.2.1` → verify registry → `create-onekit-v1.0.10` → verify →
+  integration tags (optional, first publish). Only after 3.2.1 is on npm,
+  raise starter/creator floors from `^3.1.19` to `^3.2.1` in a follow-up.
+
+Status history: Smith approved "Publish 3.2.0" 2026-12-17; the v3.2.0
+GitHub release was created but npm publish FAILED E404 (trusted publishing
+not configured), registry latest stayed 3.1.19, and Smith chose 3.2.1.
+Trusted publisher was then configured and 3.2.1 publish still failed E404 —
+root cause: trusted publishing requires npm CLI >= 11.5.1 (Node >= 22.14.0);
+the workflows used Node 22.x bundled npm 10.x, so no OIDC exchange happened.
+All three publish workflows now upgrade npm and drop `registry-url`.
 Publish/tag steps run via the Browser/GitHub web UI route (parent), in the
-exact tag order in Phase 4. The route-data lifecycle RFC remains deferred and
-is not part of this release.
+tag order above. The route-data lifecycle RFC remains deferred and is not
+part of this release. Historical 2026-12-17 evidence follows.
 
 - Dry-run date: 2026-12-17, against local `main` at `08f0ee3`.
 - Toolchain used for the dry-run: Node `v24.22.1`, npm `10.9.4`.

@@ -94,12 +94,11 @@ by the owner, and no RFC-dependent Stable API was implemented in this batch.
 
 ## Confirmed remaining gaps (not fixed here, in priority order)
 
-1. **Node 18 support story** (owner decision still open): root
-   `engines >=18`, but the starter pins Vite 7 (Node 20.19+/22.12+).
-   Interim consistency fix landed: README documents the split floor and
-   generated starters declare `engines: ^20.19.0 || >=22.12.0`. Raising
-   the library floor to 20.19+ vs downgrading the starter toolchain to
-   keep a single Node 18 story remains the owner's call.
+1. **Node 18 support story** — RESOLVED 2026-12-30 (owner decision):
+   Node 18 dropped, root `engines` raised to `>=20.19`, CI matrix is
+   Node 20/22, generated starters declare `engines: ^20.19.0 || >=22.12.0`.
+   (Historical audit text: root `engines` was `>=18` while the starter
+   pinned Vite 7, Node 20.19+/22.12+.)
 2. **Windows delegated commands** (fixed defensively, real-Windows CI
    verification pending): CLI now runs `npm-cli.js` through the current
    Node binary instead of spawning `npm.cmd` with `shell:false`
