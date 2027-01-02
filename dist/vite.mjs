@@ -60,7 +60,7 @@ function compileOkjs(source, id = 'component.okjs') {
     const options = `const __okjsOptions = typeof __okjsUserExport === 'object' && __okjsUserExport !== null ? __okjsUserExport : {};`;
     const style = styleCode(block.style, id, block.styleScoped);
     const sourceComment = `\n//# sourceURL=${id}\n`;
-    const code = `import { defineComponent as __okjsDefineComponent, hotUpdateComponent as __okjsHotUpdate } from '@zepalang/onekit-js';\n${script}\n${options}\nconst __okjsTemplate = ${JSON.stringify(template)};${style}\nconst __okjsComponent = __okjsDefineComponent({ ...__okjsOptions, template: __okjsTemplate });\nexport default __okjsComponent;\nif (import.meta.hot) {\n  import.meta.hot.accept((__okjsNext) => {\n    const __okjsNextComponent = __okjsNext?.default;\n    if (__okjsNextComponent?.name) __okjsHotUpdate(__okjsNextComponent.name, __okjsNextComponent);\n  });\n  import.meta.hot.dispose(() => {\n    if (typeof document !== 'undefined') document.querySelector('[data-okjs-style="' + __okjsStyleId + '"]')?.remove();\n  });\n}\n${sourceComment}`;
+    const code = `import { defineComponent as __okjsDefineComponent, hotUpdateComponent as __okjsHotUpdate } from 'onekitjs';\n${script}\n${options}\nconst __okjsTemplate = ${JSON.stringify(template)};${style}\nconst __okjsComponent = __okjsDefineComponent({ ...__okjsOptions, template: __okjsTemplate });\nexport default __okjsComponent;\nif (import.meta.hot) {\n  import.meta.hot.accept((__okjsNext) => {\n    const __okjsNextComponent = __okjsNext?.default;\n    if (__okjsNextComponent?.name) __okjsHotUpdate(__okjsNextComponent.name, __okjsNextComponent);\n  });\n  import.meta.hot.dispose(() => {\n    if (typeof document !== 'undefined') document.querySelector('[data-okjs-style="' + __okjsStyleId + '"]')?.remove();\n  });\n}\n${sourceComment}`;
     return { code, map: null };
 }
 
@@ -3125,8 +3125,8 @@ function generateFileRouteTypes(manifest) {
     const routeModuleMap = manifest.routes.length
         ? `${manifest.routes.map((entry, index) => `Path extends ${JSON.stringify(entry.path)} ? typeof __route${index}`).join(' : ')} : never`
         : 'never';
-    return `${routeImports}\nimport type { FileRouteAssociation, FileRouteComponentPropsFor, FileRouteLoaderDataFor, FileRouteManifest, FileRouteManifestEntry, RouteParamsFor } from '@zepalang/onekit-js';
-import type { Route } from '@zepalang/onekit-js/router';
+    return `${routeImports}\nimport type { FileRouteAssociation, FileRouteComponentPropsFor, FileRouteLoaderDataFor, FileRouteManifest, FileRouteManifestEntry, RouteParamsFor } from 'onekitjs';
+import type { Route } from 'onekitjs/router';
 export type FileRoutePath = ${routePathUnion};
 export type FileRouteParams<Path extends FileRoutePath> = RouteParamsFor<Path>;
 export type FileRouteModuleFor<Path extends FileRoutePath> = ${routeModuleMap};
