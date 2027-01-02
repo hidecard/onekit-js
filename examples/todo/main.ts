@@ -1,4 +1,4 @@
-import { defineStore, effect, type Store } from '@zepalang/onekit-js';
+import { defineStore, effect, type Store } from 'onekitjs';
 import './style.css';
 
 type Todo = { id: number; title: string; done: boolean };
