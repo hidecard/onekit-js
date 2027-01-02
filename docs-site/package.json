@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "getonekit": "^3.2.2"
+    "getonekit": "^3.2.3"
   },
   "description": "Official OneKit JS documentation website — built with OneKit itself (getonekit) as .okjs single-file components + Tailwind CSS. No React/Vue.",
   "devDependencies": {
