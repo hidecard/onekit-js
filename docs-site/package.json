@@ -5,6 +5,7 @@
   "description": "Official OneKit JS documentation website — built with OneKit itself (getonekit) as .okjs single-file components + Tailwind CSS. No React/Vue.",
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
+    "@types/node": "^26.6.12",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.3",
     "vite": "^7.2.6"
