@@ -27,11 +27,12 @@ async function writePackage(directory: string, packageJson: Record<string, unkno
 }
 
 // Link the repo's installed toolchain into a scaffolded/example project so
-// tsc/vite resolve the same onekit-js build a user would install, without a
+// tsc/vite resolve the same @zepalang/onekit-js build a user would install, without a
 // network install in tests.
 async function linkToolchain(appPath: string) {
   await mkdir(path.join(appPath, 'node_modules', '@types'), { recursive: true });
-  await symlink(process.cwd(), path.join(appPath, 'node_modules', 'onekit-js'), 'junction');
+  await mkdir(path.join(appPath, 'node_modules', '@zepalang'), { recursive: true });
+  await symlink(process.cwd(), path.join(appPath, 'node_modules', '@zepalang', 'onekit-js'), 'junction');
   await symlink(path.resolve('node_modules/vite'), path.join(appPath, 'node_modules', 'vite'), 'junction');
   await symlink(path.resolve('node_modules/typescript'), path.join(appPath, 'node_modules', 'typescript'), 'junction');
   await symlink(
@@ -226,7 +227,7 @@ describe('production examples', () => {
     for (const file of ['examples/counter/main.ts', 'examples/todo/main.ts', 'examples/ssr-hydration/main.mjs']) {
       const source = await readFile(path.resolve(file), 'utf8');
       expect(source).not.toContain('dist/onekit.esm.js');
-      expect(source).toContain("from 'onekit-js'");
+      expect(source).toContain("from '@zepalang/onekit-js'");
     }
     await run(process.execPath, [
       path.resolve('node_modules/typescript/bin/tsc'),

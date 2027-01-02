@@ -2,13 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { QueryClient } from '../src/modules/query';
 
 const repoRoot = path.resolve(__dirname, '..');
 
 function spawnSpecs(): Record<string, { command: string; args: string[]; shell: boolean }> {
   const script = `
-    import { npmSpawnSpec } from ${JSON.stringify(path.join(repoRoot, 'lib/cli/spawn-npm.js'))};
+    import { npmSpawnSpec } from ${JSON.stringify(pathToFileURL(path.join(repoRoot, 'lib/cli/spawn-npm.js')).href)};
     const out = {
       win32: npmSpawnSpec(['run', 'build'], { platform: 'win32', execPath: 'C:\\\\Program Files\\\\nodejs\\\\node.exe', env: {}, exists: p => p.endsWith('npm-cli.js') }),
       win32Fallback: npmSpawnSpec(['run', 'my script'], { platform: 'win32', execPath: 'C:\\\\node\\\\node.exe', env: {}, exists: () => false }),

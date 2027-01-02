@@ -1,11 +1,17 @@
 import { createRouter, type Router } from '../src/modules/router';
 
+// Deadline-based polling: jsdom history traversals are queued tasks and can
+// take far longer than a fixed attempt count on slow CI runners (Windows).
+// The per-test timeouts below are set above this deadline so a genuine
+// failure surfaces with the label/pathname instead of a bare Jest timeout.
 const waitFor = async (condition: () => boolean, label: string): Promise<void> => {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (condition()) return;
+  const deadline = Date.now() + 5000;
+  while (!condition()) {
+    if (Date.now() >= deadline) {
+      throw new Error(`timed out waiting for ${label}; pathname=${window.location.pathname}`);
+    }
     await new Promise(resolve => setTimeout(resolve, 5));
   }
-  throw new Error(`timed out waiting for ${label}; pathname=${window.location.pathname}`);
 };
 
 describe('router guard-cancelled browser traversal rollback', () => {
@@ -94,16 +100,22 @@ describe('router guard-cancelled browser traversal rollback', () => {
       'retry Forward to commit /c',
     );
     expect(window.history.length).toBe(lengthAtC);
-  });
+  }, 15000);
 
   it('cancelled multi-step traversal rolls back the full delta', async () => {
     const blocked = new Set<string>();
+    const guardCalls: string[] = [];
     const router = createRouter([
       { path: '/a' },
       { path: '/b' },
       { path: '/c' },
       { path: '/d' },
-    ], { beforeEach: ({ to }) => !blocked.has(to.path) });
+    ], {
+      beforeEach: ({ to }) => {
+        guardCalls.push(to.path);
+        return !blocked.has(to.path);
+      },
+    });
     routers.push(router as Router);
 
     window.history.pushState({}, '', '/a');
@@ -112,15 +124,25 @@ describe('router guard-cancelled browser traversal rollback', () => {
     await router.navigate('/c');
     await router.navigate('/d');
     const lengthAtD = window.history.length;
+    const guardCallsAtD = guardCalls.length;
 
     blocked.add('/b');
     window.history.go(-2);
+    // The guard-call requirement is load-bearing, not decoration: pathname
+    // and current path are already /d before the queued traversal runs, so
+    // without it this wait returns immediately and the retry go(-2) below
+    // queues behind the still-pending cancelled traversal — on a slow
+    // runner it then applies from /b and lands on / instead of /b.
     await waitFor(
-      () => window.location.pathname === '/d' && router.getCurrentPath() === '/d',
+      () => window.location.pathname === '/d' && router.getCurrentPath() === '/d'
+        && guardCalls.length > guardCallsAtD,
       'cancelled go(-2) to roll back to /d',
     );
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(window.history.length).toBe(lengthAtD);
+    // Exactly one guard run (for /b): the rollback traversal must not loop
+    // back through the guards for /d.
+    expect(guardCalls.slice(guardCallsAtD)).toEqual(['/b']);
 
     blocked.delete('/b');
     window.history.go(-2);
@@ -129,7 +151,7 @@ describe('router guard-cancelled browser traversal rollback', () => {
       'retry go(-2) to commit /b',
     );
     expect(window.history.length).toBe(lengthAtD);
-  });
+  }, 15000);
 
   it('cancelled Back in hash mode rolls back without overwriting the hash entry', async () => {
     const blocked = new Set<string>();
@@ -173,5 +195,5 @@ describe('router guard-cancelled browser traversal rollback', () => {
       'retry hash Back to commit /b',
     );
     expect(window.history.length).toBe(lengthAtC);
-  });
+  }, 15000);
 });

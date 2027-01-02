@@ -1,8 +1,8 @@
 /**
  * Per-subpath runtime entries must expose exactly the declared surface.
  * Regression: every subpath used to resolve to the root bundle, so
- * `onekit-js/api`'s `patch` was the VDOM patch and
- * `onekit-js/jsx-runtime`'s `jsx` was the raw `h` helper (key became a
+ * `@zepalang/onekit-js/api`'s `patch` was the VDOM patch and
+ * `@zepalang/onekit-js/jsx-runtime`'s `jsx` was the raw `h` helper (key became a
  * child, children stayed in props, no default export).
  * Requires the committed dist/ build; scripts/verify-api-contract.mjs
  * proves the same after a fresh build, incl. NodeNext consumers.
