@@ -7,8 +7,8 @@ import type {
   ISRLockOptions,
   ISRPageEntry,
   SerializedISRCacheOptions,
-} from 'onekit-js/isr';
-import { createSerializedISRCache } from 'onekit-js/isr';
+} from '@zepalang/onekit-js/isr';
+import { createSerializedISRCache } from '@zepalang/onekit-js/isr';
 
 export interface RedisSetOptions {
   NX?: boolean;
@@ -173,4 +173,4 @@ export function createRedisISRAdapters(
   };
 }
 
-export type { ISRCache, ISRCacheLease, ISRCacheLock, ISRKeyValueStore, ISRLockOptions, ISRPageEntry } from 'onekit-js/isr';
+export type { ISRCache, ISRCacheLease, ISRCacheLock, ISRKeyValueStore, ISRLockOptions, ISRPageEntry } from '@zepalang/onekit-js/isr';
