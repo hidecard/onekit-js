@@ -79,5 +79,5 @@
     "package": "vsce package --no-dependencies",
     "vscode:prepublish": "node -e \"for (const f of ['package.json','language-configuration.json','syntaxes/okjs.tmLanguage.json','snippets/okjs.json']) JSON.parse(require('fs').readFileSync(f,'utf8')); console.log('JSON OK')\""
   },
-  "version": "0.1.0"
+  "version": "0.1.1"
 }
