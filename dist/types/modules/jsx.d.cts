@@ -627,7 +627,7 @@ export declare function h(tag: string | Function, props?: (Record<string, unknow
  * Dual-purpose `jsx`: hyperscript `jsx(tag, props, ...children)` and
  * automatic-runtime `jsx(type, propsWithChildren, key)` are both accepted.
  * The runtime form is recognized by a `children` prop; without one, extra
- * arguments are children. Use `jsxDEV`/`@zepalang/onekit-js/jsx-runtime` when a key
+ * arguments are children. Use `jsxDEV`/`onekitjs/jsx-runtime` when a key
  * must be passed for an element without children.
  */
 export declare function jsx<K extends keyof JSXIntrinsicElements>(type: K, props: JSXIntrinsicElements[K] | null, key?: JSXKey): VNode;
