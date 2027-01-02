@@ -13,10 +13,10 @@
 //   node examples/production-adapters/main.mjs
 //
 import { randomUUID } from 'node:crypto';
-import { createServerApp } from 'onekit-js';
-import { createEdgeHandler } from 'onekit-js/edge';
-import { createISRRenderer, createSerializedISRCache } from 'onekit-js/isr';
-import { createISRObservabilityCollector, createISRResponseHeaders, signWebhookPayload, verifyWebhookSignature } from 'onekit-js/deployment';
+import { createServerApp } from '@zepalang/onekit-js';
+import { createEdgeHandler } from '@zepalang/onekit-js/edge';
+import { createISRRenderer, createSerializedISRCache } from '@zepalang/onekit-js/isr';
+import { createISRObservabilityCollector, createISRResponseHeaders, signWebhookPayload, verifyWebhookSignature } from '@zepalang/onekit-js/deployment';
 
 /* ------------------------------------------------------------------ */
 /* App-owned fake Redis-style client (replace with a real client).     */
@@ -128,7 +128,7 @@ const queue = {
 };
 
 /* ------------------------------------------------------------------ */
-/* CDN cache headers via onekit-js/deployment helpers; the            */
+/* CDN cache headers via @zepalang/onekit-js/deployment helpers; the            */
 /* deployment decides how a CDN may reuse hit/stale/miss responses.    */
 /* ------------------------------------------------------------------ */
 function cacheControlFor(result) {
@@ -137,7 +137,7 @@ function cacheControlFor(result) {
 
 /* ------------------------------------------------------------------ */
 /* App-owned authenticated revalidation webhook (HMAC-SHA256).         */
-/* Verify with onekit-js/deployment before enqueueing work.           */
+/* Verify with @zepalang/onekit-js/deployment before enqueueing work.           */
 /* ------------------------------------------------------------------ */
 const WEBHOOK_SECRET = process.env.REVALIDATION_SECRET ?? 'demo-secret-change-me';
 

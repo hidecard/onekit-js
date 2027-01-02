@@ -9,7 +9,7 @@ surface `@onekit-js/redis` uses (`get` / `set` with `NX`/`PX` / `del` /
 
 ## Run
 
-Node >= 18, from the repo root (build once so the `onekit-js/*` subpath
+Node >= 18, from the repo root (build once so the `@zepalang/onekit-js/*` subpath
 exports and the workspace package resolve):
 
 ```bash
