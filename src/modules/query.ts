@@ -14,6 +14,14 @@ export interface QueryLoaderContext {
 export interface QueryOptions<T> {
   /** Freshness window in milliseconds. */
   staleTime?: number;
+  /**
+   * Evict this entry after it has been inactive (no subscribers and no
+   * in-flight load) for this many milliseconds. Overrides the client-level
+   * `gcTime`; `Infinity` disables eviction for this entry. Reads, writes,
+   * and fetches count as use and restart the timer. Unset means the
+   * client-level value applies (which itself defaults to never evicting).
+   */
+  gcTime?: number;
   /** Alias for staleTime used by route/cache policies. */
   revalidate?: number;
   /** Stable application-owned invalidation tags shared by routes and queries. */
@@ -160,6 +168,27 @@ export interface QueryClientOptions {
   persistence?: QueryPersistenceOptions;
   revalidateOnWindowFocus?: boolean;
   revalidateOnReconnect?: boolean;
+  /**
+   * Default inactivity eviction window in milliseconds for entries without
+   * subscribers or an in-flight load. A per-query `gcTime` overrides it.
+   * Unset or `Infinity` (the default) never evicts, preserving the
+   * historical unbounded cache.
+   */
+  gcTime?: number;
+  /**
+   * Soft cap on cached entries. When exceeded, least-recently-used inactive
+   * entries (no subscribers, no in-flight load) are evicted first; active
+   * entries are never evicted, so the cache may temporarily exceed the cap
+   * while entries are subscribed or loading. Unset or `Infinity` (the
+   * default) is unbounded.
+   */
+  maxEntries?: number;
+  /**
+   * Run mutations serially by default, as if each passed `queue: true`.
+   * A mutation can opt out with `queue: false` or join a named scope with
+   * `queue: '<scope>'`. Defaults to `false` (mutations run concurrently).
+   */
+  mutationQueue?: boolean;
 }
 
 export interface OptimisticUpdate<TVariables, TContext = unknown> {
@@ -178,6 +207,16 @@ export interface MutationOptions<TData, TVariables, TContext = unknown> {
   retry?: number | ((attempt: number, error: unknown) => boolean);
   retryDelay?: number | ((attempt: number, error: unknown) => number);
   signal?: AbortSignal;
+  /**
+   * Serial execution: `true` queues this mutation behind earlier queued
+   * mutations on the client's default queue, and a string queues it within
+   * that named scope only (different scopes run in parallel). The whole
+   * pipeline (`onMutate`, optimistic update, retries, `onSuccess`/
+   * `onError`/`onSettled`) holds the queue slot. `false` runs concurrently
+   * even when the client sets `mutationQueue: true`. Aborting while queued
+   * rejects without running hooks or the optimistic update.
+   */
+  queue?: boolean | string;
 }
 
 interface FetchWaiter {
@@ -198,7 +237,25 @@ interface QueryRecord<T> {
   options?: QueryOptions<T>;
   tags: Set<string>;
   listeners: Set<(state: QueryState<T>) => void>;
+  gcTime?: number;
+  gcTimer?: ReturnType<typeof setTimeout>;
 }
+
+function validateGcTime(gcTime: number | undefined): void {
+  if (gcTime === undefined || gcTime === Infinity) return;
+  if (typeof gcTime !== 'number' || Number.isNaN(gcTime) || gcTime < 0) {
+    throw new TypeError('gcTime must be a non-negative number of milliseconds or Infinity');
+  }
+}
+
+function validateMaxEntries(maxEntries: number | undefined): void {
+  if (maxEntries === undefined || maxEntries === Infinity) return;
+  if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+    throw new TypeError('maxEntries must be a positive integer or Infinity');
+  }
+}
+
+const DEFAULT_MUTATION_QUEUE = Symbol('onekit-default-mutation-queue');
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -472,8 +529,11 @@ export class QueryClient {
   private readonly cleanupListeners: Array<() => void> = [];
   private persistTimer?: ReturnType<typeof setTimeout>;
   private disposed = false;
+  private readonly mutationQueues = new Map<string | symbol, Promise<void>>();
 
   constructor(options: QueryClientOptions = {}) {
+    validateGcTime(options.gcTime);
+    validateMaxEntries(options.maxEntries);
     this.options = options;
     this.restorePersisted();
     if (typeof window !== 'undefined') {
@@ -504,38 +564,110 @@ export class QueryClient {
         },
         tags: new Set(options.tags ?? []),
         listeners: new Set(),
+        gcTime: options.gcTime,
       };
       this.records.set(normalized, record as QueryRecord<unknown>);
-    } else if (options.tags) {
-      for (const tag of options.tags) record.tags.add(tag);
+      this.touch(normalized, record as QueryRecord<unknown>);
+      // The just-created entry is exempt: a subscriber may not have attached
+      // yet, and evicting the entry an operation is about to use would lose it.
+      this.enforceMaxEntries(normalized);
+    } else {
+      if (options.tags) for (const tag of options.tags) record.tags.add(tag);
+      if (options.gcTime !== undefined) record.gcTime = options.gcTime;
+      this.touch(normalized, record as QueryRecord<unknown>);
     }
     return record;
+  }
+
+  private isInactive(record: QueryRecord<unknown>): boolean {
+    return record.listeners.size === 0 && !record.promise;
+  }
+
+  private clearGcTimer(record: QueryRecord<unknown>): void {
+    if (record.gcTimer !== undefined) {
+      clearTimeout(record.gcTimer);
+      record.gcTimer = undefined;
+    }
+  }
+
+  private scheduleGc(normalized: string, record: QueryRecord<unknown>): void {
+    this.clearGcTimer(record);
+    if (this.disposed || !this.isInactive(record)) return;
+    const gcTime = record.gcTime ?? this.options.gcTime;
+    if (gcTime === undefined || gcTime === Infinity) return;
+    const timer = setTimeout(() => {
+      record.gcTimer = undefined;
+      // Re-check at fire time: a subscriber or load may have claimed the
+      // entry without going through a path that clears the timer.
+      if (this.records.get(normalized) !== record || !this.isInactive(record)) return;
+      this.records.delete(normalized);
+      this.schedulePersist();
+    }, Math.min(gcTime, 2_147_483_647));
+    // Eviction bookkeeping must not keep a Node process alive on its own.
+    (timer as { unref?: () => void }).unref?.();
+    record.gcTimer = timer;
+  }
+
+  /** Mark an entry most-recently-used and restart its inactivity timer. */
+  private touch(normalized: string, record: QueryRecord<unknown>): void {
+    if (this.records.get(normalized) === record) {
+      this.records.delete(normalized);
+      this.records.set(normalized, record);
+    }
+    this.scheduleGc(normalized, record);
+  }
+
+  private enforceMaxEntries(except?: string): void {
+    const maxEntries = this.options.maxEntries;
+    if (maxEntries === undefined || maxEntries === Infinity) return;
+    if (this.records.size <= maxEntries) return;
+    let evicted = false;
+    // Map order is least- to most-recently-used (see touch()).
+    for (const [normalized, record] of Array.from(this.records.entries())) {
+      if (this.records.size <= maxEntries) break;
+      if (normalized === except || !this.isInactive(record)) continue;
+      this.clearGcTimer(record);
+      this.records.delete(normalized);
+      evicted = true;
+    }
+    if (evicted) this.schedulePersist();
   }
 
   getState<T>(key: QueryKey): QueryState<T> {
     // Reading state must not create a cache record (unbounded growth from
     // probing keys), and callers get a copy they cannot use to corrupt it.
-    const record = this.records.get(normalizeKey(key)) as QueryRecord<T> | undefined;
-    return record ? { ...record.state } : { status: 'idle', updatedAt: 0 };
+    const normalized = normalizeKey(key);
+    const record = this.records.get(normalized) as QueryRecord<T> | undefined;
+    if (!record) return { status: 'idle', updatedAt: 0 };
+    this.touch(normalized, record as QueryRecord<unknown>);
+    return { ...record.state };
   }
 
   subscribe<T>(key: QueryKey, listener: (state: QueryState<T>) => void): () => void {
     const normalized = normalizeKey(key);
     const record = this.record<T>(key);
     record.listeners.add(listener as (state: QueryState<unknown>) => void);
+    this.clearGcTimer(record as QueryRecord<unknown>);
     return () => {
       record.listeners.delete(listener as (state: QueryState<unknown>) => void);
+      if (record.listeners.size !== 0 || this.records.get(normalized) !== record) return;
       // Observer-created records with no data, loader, or listeners are
-      // garbage; settled cache entries are retained for reuse.
-      if (record.listeners.size === 0 && record.state.status === 'idle'
-        && !record.loader && !record.promise && this.records.get(normalized) === record) {
+      // garbage; settled cache entries are retained for reuse (subject to
+      // gcTime/maxEntries eviction from this point).
+      if (record.state.status === 'idle' && !record.loader && !record.promise) {
+        this.clearGcTimer(record as QueryRecord<unknown>);
         this.records.delete(normalized);
+        return;
       }
+      this.touch(normalized, record as QueryRecord<unknown>);
+      this.enforceMaxEntries(normalized);
     };
   }
 
   async fetch<T>(key: QueryKey, loader: (context?: QueryLoaderContext) => Promise<T> | T, options: QueryOptions<T> = {}): Promise<T> {
     if (options.signal?.aborted) throw abortReason(options.signal);
+    validateGcTime(options.gcTime);
+    const normalized = normalizeKey(key);
     const record = this.record<T>(key, options);
     record.loader = loader;
     // The caller's signal belongs to this call only; remembering it would
@@ -556,6 +688,7 @@ export class QueryClient {
       && Date.now() - record.state.updatedAt < freshness;
     if (isFresh) return record.state.data as T;
 
+    this.clearGcTimer(record as QueryRecord<unknown>);
     const controller = new AbortController();
     const generation = ++record.generation;
     const previousState = { ...record.state };
@@ -663,6 +796,15 @@ export class QueryClient {
         record.waiters = undefined;
         record.previousState = undefined;
         record.invalidatedDuringFlight = false;
+        // Settling makes the entry evictable: start its gcTime window and
+        // let maxEntries reclaim older inactive entries.
+        if (this.records.get(normalized) === record) {
+          this.touch(normalized, record as QueryRecord<unknown>);
+          // Exempt the just-settled entry: if subscribed entries hold the
+          // cap, evicting the result the caller just received would be
+          // surprising; the cap reasserts on the next operation.
+          this.enforceMaxEntries(normalized);
+        }
       }
     });
     return joined;
@@ -682,6 +824,7 @@ export class QueryClient {
     record.invalidatedDuringFlight = false;
     record.state = { status: 'success', data, updatedAt: Date.now() };
     this.notify(record);
+    this.enforceMaxEntries(normalizeKey(key));
     this.schedulePersist();
   }
 
@@ -708,7 +851,7 @@ export class QueryClient {
   }
 
   invalidateTag(tag: string): void {
-    for (const record of this.records.values()) {
+    for (const record of Array.from(this.records.values())) {
       if (!record.tags.has(tag)) continue;
       if (record.promise) record.invalidatedDuringFlight = true;
       record.state = { ...record.state, updatedAt: 0 };
@@ -723,7 +866,7 @@ export class QueryClient {
 
   async revalidateTag(tag: string): Promise<void> {
     const jobs: Promise<unknown>[] = [];
-    for (const record of this.records.values()) {
+    for (const record of Array.from(this.records.values())) {
       if (!record.tags.has(tag) || !record.loader || record.promise) continue;
       jobs.push(this.fetch(record.key, record.loader, record.options));
     }
@@ -757,13 +900,58 @@ export class QueryClient {
       }
       rejectPromise?.(controller ? abortReason(controller.signal) : new DOMException('The operation was aborted', 'AbortError'));
     }
+    for (const record of records) {
+      const normalized = normalizeKey(record.key);
+      if (this.records.get(normalized) === record) this.touch(normalized, record);
+    }
+    this.enforceMaxEntries();
   }
 
-  async mutate<TData, TVariables, TContext = unknown>(
+  mutate<TData, TVariables, TContext = unknown>(
     variables: TVariables,
     options: MutationOptions<TData, TVariables, TContext>,
   ): Promise<TData> {
-    // A pre-aborted mutation never starts: no hooks, no optimistic write.
+    // A pre-aborted mutation never starts or queues: no hooks, no
+    // optimistic write, and it does not hold a queue slot.
+    if (options.signal?.aborted) return Promise.reject(abortReason(options.signal));
+    const queue = options.queue ?? (this.options.mutationQueue ? true : false);
+    if (queue === false) return this.runMutation(variables, options);
+    if (typeof queue === 'string' && queue.length === 0) {
+      return Promise.reject(new TypeError('mutation queue scope must be a non-empty string'));
+    }
+    const queueKey: string | symbol = queue === true ? DEFAULT_MUTATION_QUEUE : queue;
+    const previous = this.mutationQueues.get(queueKey) ?? Promise.resolve();
+    let started = false;
+    const result = previous.then(() => {
+      started = true;
+      // Aborted while queued: runMutation's pre-check rejects before any
+      // hook or optimistic write, and the queue moves on.
+      return this.runMutation(variables, options);
+    });
+    const tail: Promise<void> = result.then(() => undefined, () => undefined);
+    this.mutationQueues.set(queueKey, tail);
+    void tail.then(() => {
+      if (this.mutationQueues.get(queueKey) === tail) this.mutationQueues.delete(queueKey);
+    });
+    const signal = options.signal;
+    if (!signal) return result;
+    // Reject promptly when aborted while still queued. Once running, the
+    // mutation's own abort handling (rollback, onError, onSettled) decides
+    // when the caller settles, exactly as for unqueued mutations.
+    return new Promise<TData>((resolve, reject) => {
+      const abort = () => { if (!started) reject(abortReason(signal)); };
+      signal.addEventListener('abort', abort, { once: true });
+      result.then(
+        value => { signal.removeEventListener('abort', abort); resolve(value); },
+        error => { signal.removeEventListener('abort', abort); reject(error); },
+      );
+    });
+  }
+
+  private async runMutation<TData, TVariables, TContext = unknown>(
+    variables: TVariables,
+    options: MutationOptions<TData, TVariables, TContext>,
+  ): Promise<TData> {
     if (options.signal?.aborted) throw abortReason(options.signal);
     const { controller, dispose } = createController(options.signal);
     const optimistic = options.optimistic;
@@ -872,12 +1060,16 @@ export class QueryClient {
 
   remove(key: QueryKey): void {
     this.cancel(key);
-    this.records.delete(normalizeKey(key));
+    const normalized = normalizeKey(key);
+    const record = this.records.get(normalized);
+    if (record) this.clearGcTimer(record);
+    this.records.delete(normalized);
     this.schedulePersist();
   }
 
   clear(): void {
     this.cancel();
+    for (const record of this.records.values()) this.clearGcTimer(record);
     this.records.clear();
     this.schedulePersist();
   }
@@ -885,7 +1077,7 @@ export class QueryClient {
   /** Re-fetch queries with remembered loaders after focus or reconnect. */
   async revalidate(reason: 'focus' | 'reconnect' | 'manual' = 'manual'): Promise<void> {
     const jobs: Promise<unknown>[] = [];
-    for (const record of this.records.values()) {
+    for (const record of Array.from(this.records.values())) {
       if (!record.loader || record.promise) continue;
       jobs.push(this.fetchFromRecord(record, reason));
     }
@@ -895,6 +1087,7 @@ export class QueryClient {
   /** Remove browser event listeners and flush the last pending persistence update. */
   dispose(): void {
     this.disposed = true;
+    for (const record of this.records.values()) this.clearGcTimer(record);
     for (const cleanup of this.cleanupListeners.splice(0)) cleanup();
     if (this.persistTimer) {
       clearTimeout(this.persistTimer);
@@ -977,8 +1170,10 @@ export class QueryClient {
       };
       if (Array.isArray(entry.tags)) for (const tag of entry.tags) if (typeof tag === 'string' && tag) record.tags.add(tag);
       this.records.set(normalized, record);
+      this.touch(normalized, record);
       if (options.notify) this.notify(record);
     }
+    this.enforceMaxEntries();
     this.schedulePersist();
   }
 

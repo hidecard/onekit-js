@@ -296,6 +296,19 @@ export class Router<AppContext = unknown> {
   private pendingBrowserRestore = false;
   /** Last committed fullPath (base-removed), for restoring the URL. */
   private committedBrowserPath?: string;
+  /**
+   * Position tag of the committed history entry. Every entry the router
+   * commits is tagged in history.state with a monotonically increasing
+   * index, so a browser traversal's delta from the committed entry is
+   * known and a cancelled traversal can roll back with history.go(-delta),
+   * leaving the stack (and a later retry of Back/Forward) intact instead
+   * of overwriting the target entry via replaceState.
+   */
+  private browserHistoryIndex?: number;
+  /** Traversal delta awaiting commit; undefined when the entry is untagged. */
+  private pendingBrowserDelta?: number;
+  /** A rollback traversal is in flight; its popstate/hashchange is ours. */
+  private suppressBrowserNavigation = false;
   private activePrefetches = new Set<AbortController>();
   private readonly options: RouterOptions<AppContext>;
   private readonly browserNavigationHandler = () => { void this.handleBrowserNavigation(); };
@@ -395,6 +408,7 @@ export class Router<AppContext = unknown> {
     this.activeNavigation = undefined;
     for (const prefetch of this.activePrefetches) prefetch.abort();
     this.activePrefetches.clear();
+    this.suppressBrowserNavigation = false;
     this.started = false;
     this.startPromise = undefined;
   }
@@ -489,7 +503,20 @@ export class Router<AppContext = unknown> {
    * with a boundary they commit its fallback and never reach here.
    */
   private async handleBrowserNavigation(): Promise<void> {
+    if (this.suppressBrowserNavigation) {
+      this.suppressBrowserNavigation = false;
+      const committed = this.current?.fullPath ?? this.committedBrowserPath;
+      // Our own rollback landing back on the committed entry: not a new
+      // navigation, and guards must not run again for it. If it landed
+      // anywhere else (the stack changed under us), process it normally.
+      if (committed !== undefined && this.readBrowserPath() === committed) return;
+    }
     this.pendingBrowserRestore = true;
+    const targetIndex = this.readHistoryIndex();
+    const delta = targetIndex !== undefined && this.browserHistoryIndex !== undefined
+      ? targetIndex - this.browserHistoryIndex
+      : undefined;
+    this.pendingBrowserDelta = delta === 0 ? undefined : delta;
     try {
       await this.resolveInternal(this.readBrowserPath(), false, 0, undefined, true);
     } catch (error) {
@@ -577,24 +604,63 @@ export class Router<AppContext = unknown> {
 
   /**
    * Restore the committed URL after a browser-initiated navigation failed
-   * to commit, via replaceState so no extra history entry is created (and
-   * no hashchange/popstate fires). Only the latest navigation may restore:
-   * a superseded one leaves the URL to its successor.
+   * to commit. When the traversal delta is known (both entries tagged),
+   * roll back with history.go(-delta): no extra entry, the target entry
+   * survives for a later retry, and the rollback's own popstate/hashchange
+   * is suppressed. For untagged entries (created outside the router) the
+   * delta is unknowable, so fall back to replaceState in place. Only the
+   * latest navigation may restore: a superseded one leaves the URL to its
+   * successor.
    */
   private restoreCommittedUrlIfNeeded(navigationToken: number): void {
     if (!this.pendingBrowserRestore) return;
     if (navigationToken !== this.navigationToken) return;
     this.pendingBrowserRestore = false;
+    const delta = this.pendingBrowserDelta;
+    this.pendingBrowserDelta = undefined;
     if (typeof window === 'undefined' || this.options.mode === 'memory') return;
     const target = this.current?.fullPath ?? this.committedBrowserPath;
-    if (!target || this.readBrowserPath() === target) return;
+    if (!target) return;
+    if (delta) {
+      this.suppressBrowserNavigation = true;
+      try {
+        window.history.go(-delta);
+        return;
+      } catch {
+        this.suppressBrowserNavigation = false;
+        // Fall through to the in-place restore below.
+      }
+    }
+    if (this.readBrowserPath() === target) return;
     const applied = this.applyBase(target);
     try {
-      window.history.replaceState({}, '', this.options.mode === 'hash' ? `#${applied}` : applied);
+      window.history.replaceState(
+        this.historyStateWithIndex(this.browserHistoryIndex ?? this.readHistoryIndex() ?? 0, true),
+        '',
+        this.options.mode === 'hash' ? `#${applied}` : applied,
+      );
     } catch {
       // A URL the browser refuses to replace must not mask the original
       // navigation outcome.
     }
+  }
+
+  /** Router position tag of the current history entry, if it has one. */
+  private readHistoryIndex(): number | undefined {
+    if (typeof window === 'undefined') return undefined;
+    const state = window.history.state as { __onekitRouterIndex?: unknown } | null;
+    const index = state?.__onekitRouterIndex;
+    return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? index : undefined;
+  }
+
+  private historyStateWithIndex(index: number, preserveExisting = false): Record<string, unknown> {
+    const existing = preserveExisting && typeof window !== 'undefined'
+      ? window.history.state as unknown
+      : null;
+    const base = existing && typeof existing === 'object' && !Array.isArray(existing)
+      ? existing as Record<string, unknown>
+      : {};
+    return { ...base, __onekitRouterIndex: index };
   }
 
   private async resolveInternalInner(
@@ -913,14 +979,29 @@ export class Router<AppContext = unknown> {
    */
   private commit(location: RouteLocation, push = false): void {
     this.pendingBrowserRestore = false;
+    this.pendingBrowserDelta = undefined;
     this.committedBrowserPath = location.fullPath;
     if (typeof window === 'undefined' || this.options.mode === 'memory') return;
     const target = this.applyBase(location.fullPath);
     const url = this.options.mode === 'hash' ? `#${target}` : target;
     if (push) {
-      window.history.pushState({}, '', url);
-    } else if (this.readBrowserPath() !== location.fullPath) {
-      window.history.replaceState({}, '', url);
+      // The new entry sits one past wherever the browser currently is
+      // (pushState truncates forward entries), which may differ from the
+      // committed index when a traversal was still pending.
+      const index = (this.readHistoryIndex() ?? this.browserHistoryIndex ?? -1) + 1;
+      this.browserHistoryIndex = index;
+      window.history.pushState(this.historyStateWithIndex(index), '', url);
+      return;
+    }
+    const index = this.readHistoryIndex() ?? this.browserHistoryIndex ?? 0;
+    this.browserHistoryIndex = index;
+    if (this.readBrowserPath() !== location.fullPath) {
+      window.history.replaceState(this.historyStateWithIndex(index), '', url);
+    } else if (this.readHistoryIndex() !== index) {
+      // Tag the entry in place (initial entry, or one created outside the
+      // router) so a later traversal from it has a known delta. Existing
+      // application state on the entry is preserved.
+      window.history.replaceState(this.historyStateWithIndex(index, true), '', url);
     }
   }
 }
