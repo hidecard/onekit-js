@@ -2,35 +2,68 @@
 
 ## [Unreleased]
 
-### Changed
-
-- npm package renamed for the 3.2.1 publish: the framework now publishes as
-  `@zepalang/onekit-js` (under the `zepa-lang` npm account) instead of
-  `onekit-js`. Import specifiers, install commands, the CLI starter
-  dependency (`@zepalang/onekit-js: ^3.2.1`), `create-onekit`'s dependency,
-  and the `@onekit-js/*` integration peer floors (`>=3.2.1`) follow the new
-  name; the GitHub repository stays `hidecard/onekit-js`. Releases up to
-  `onekit-js@3.1.19` remain under the old name, and historical changelog
-  entries below keep the name that was current when they were written.
-  Because `@zepalang/onekit-js` does not exist on npm yet, its first publish
-  needs an authenticated `zepa-lang` session (or a granular token for that
-  account); trusted publishing (OIDC) can only be configured on the package
-  after that first publish. `create-onekit` and the integrations publish
-  after it, and `create-onekit/package-lock.json` must be regenerated once
-  `@zepalang/onekit-js@3.2.1` resolves.
-
 ### Fixed
 
-- Publish workflows no longer pass `registry-url` to setup-node and `unset NODE_AUTH_TOKEN` before `npm publish`: setup-node's `registry-url` writes an `.npmrc` with `_authToken=${NODE_AUTH_TOKEN}` (unset/empty here), which can make npm skip the OIDC trusted-publishing exchange and fail with E404 on PUT (hypothesis after workflow #6 still E404'd with npm upgraded). `npm publish` defaults to `registry.npmjs.org` via package `publishConfig`; `id-token: write` and the npm `^11.5.1` upgrade stay. If this still fails, the trusted-publisher values on npmjs.com must be checked (owner `hidecard`, repository `onekit-js`, workflow `publish-onekit.yml`, environment blank).
-- Publish workflows now upgrade npm to `^11.5.1` after setup-node: npm trusted publishing (OIDC) requires npm CLI >= 11.5.1 and Node >= 22.14.0; Node 22.x latest meets the Node floor but bundles npm 10.x, which never performs the OIDC exchange and failed publish with E404 on PUT even after the trusted publisher was configured. Applied to `publish-onekit.yml`, `publish-create-onekit.yml`, and `publish-integrations.yml` (`id-token: write` already present in all three).
+- Template directives inside `ok-for` rows now attach per row with the item
+  (and index) in scope: `ok-on`, `ok-model`, `ok-bind`, `ok-if` and other
+  directives on elements inside the repeated row — and on the `ok-for`
+  element itself — bind against the row context, nested `ok-for` works, and
+  row scope delegates live to the parent context (root state and methods stay
+  current; removed rows dispose their listeners). Previously row directives
+  were stripped before the row template was cloned and silently never fired,
+  so docs taught container event delegation as a workaround. Delegation still
+  works, but per-row directives such as `ok-model="todo.done"` and
+  `ok-on.click="remove(todo.id)"` are now the direct pattern.
+- CLI library build: pattern (`*`) `exports` subpaths are expanded against
+  the source files their target pattern matches and built like explicitly
+  listed subpaths (bundles, types, assets; nested captures supported;
+  explicit listings win over pattern matches) instead of being dropped with
+  a warning. Patterns matching no source file are still dropped loudly.
+- CLI library build: `onekit build --cwd <elsewhere>` no longer scans the
+  caller's tree. The build now runs from the project directory, so
+  `@rollup/plugin-typescript` scopes its tsconfig base path, include scan
+  and include/exclude filter to the project — caller-tree diagnostics no
+  longer leak in and the project's TypeScript entry transforms correctly.
+
+### Changed
+
+- Documentation examples are `.okjs` single-file components (script +
+  template) throughout: Quick Start, the three-part Tutorial
+  (counter / todo / multi-page), Recommended Path and the concept pages.
+  `main.ts` appears only as mount/router glue; reactive/effect +
+  `querySelector` DOM wiring and `createApp` template-string examples are
+  no longer the taught path. Live todo/cart playgrounds use real `ok-for`
+  rows. English and Myanmar docs updated together.
 
 ### Added
 
 - Additive design-prep helpers (no Stable API change): `prerenderFilePath` / `createPrerenderFileMap` / `prerenderRoutesToFiles` (app-owned static file map, duplicate outputs throw), `composeRouteMiddleware` (onion order, short-circuit, double-`next()` throws) and `composeRouteLayouts` (root-to-leaf). Store persistence + SSR isolation proposal at `docs/STORE_PERSISTENCE_SSR_ISOLATION_PROPOSAL.md` (option A app-owned contract recommended; Smith decides). App-owned Workers/Deno/Vercel examples in `examples/platform-adapters/` with local env-typing notes (no vendor packages).
 
-## [3.2.1] - 2026-12-17
+## [3.2.2] - 2027-01-02
 
-> Note: `3.2.0` was tagged and released on GitHub on 2026-12-17, but its npm publish failed (E404 — npm trusted publishing was not configured for the publish workflow), so `3.2.0` never reached npm and registry `latest` remained `3.1.19`. This `3.2.1` candidate carries the same release content; publishing still requires npm trusted-publishing (OIDC) configuration or a token.
+Published on npm as `getonekit@3.2.2` (`npm i getonekit`), with
+`@zepalang/create-onekit@1.0.10` and the official integrations
+`@zepalang/onekit-redis@0.1.0`, `@zepalang/onekit-deno-kv@0.1.0` and
+`@zepalang/onekit-vercel-global-config@0.1.0`. The GitHub repository stays
+`hidecard/onekit-js`; releases up to `onekit-js@3.1.19` remain under the old
+name, and historical changelog entries below keep the name that was current
+when they were written.
+
+### Changed
+
+- Rollup and TypeScript (used only by CLI library builds) moved to optional
+  peer dependencies: a clean `npm i getonekit` now installs 2 packages,
+  ~12 MB of `node_modules` (down from ~61 MB), and the CLI loads the build
+  tools lazily with an install hint when they are missing. Runtime
+  tree-shaking is unchanged (reactive-only imports ~4 KB minified).
+
+## [3.2.1] - 2027-01-02
+
+First publish under the `getonekit` name (the rename went through
+`@zepalang/onekit-js` and `onekitjs` candidates the same day; neither is the
+published name). The release content is the V3 production-hardening line
+described below; `3.2.0` was tagged on GitHub but never reached npm, so
+registry `latest` moved from `onekit-js@3.1.19` straight to `getonekit@3.2.1`.
 
 The V3 branch continues production hardening after `3.1.19` without changing the published version contract. This release line now includes the first all-in-one backend foundation for full-stack applications.
 
