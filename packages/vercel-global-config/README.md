@@ -5,7 +5,7 @@ Read-only Vercel Global Config integration for OneKit JS. **Vercel Edge Config w
 ## Install
 
 ```bash
-npm install onekit-js @onekit-js/vercel-global-config @vercel/global-config
+npm install @zepalang/onekit-js @onekit-js/vercel-global-config @vercel/global-config
 ```
 
 The Vercel SDK is an optional peer dependency. The adapter receives `createClient` explicitly, so the package does not import Node APIs, read process globals, or force a platform-specific environment-variable convention.
