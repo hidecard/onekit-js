@@ -37,20 +37,20 @@ try {
   execNpm(['install', '--ignore-scripts', tarballPath], { cwd: temp, stdio: 'inherit' });
 
   execFileSync(process.execPath, ['--input-type=module', '-e', `
-    import * as OneKit from 'onekit-js';
-    import * as SSR from 'onekit-js/ssr';
-    import * as Head from 'onekit-js/head';
-    import * as JSXRuntime from 'onekit-js/jsx-runtime';
-    import * as Query from 'onekit-js/query';
-    import * as Forms from 'onekit-js/forms';
-    import * as Testing from 'onekit-js/testing';
-    import * as Router from 'onekit-js/router';
-    import * as API from 'onekit-js/api';
-    import * as Storage from 'onekit-js/storage';
-    import * as A11y from 'onekit-js/a11y';
-    import * as Ergonomics from 'onekit-js/ergonomics';
-    import * as WebComponents from 'onekit-js/web-components';
-    import * as Vite from 'onekit-js/vite';
+    import * as OneKit from '@zepalang/onekit-js';
+    import * as SSR from '@zepalang/onekit-js/ssr';
+    import * as Head from '@zepalang/onekit-js/head';
+    import * as JSXRuntime from '@zepalang/onekit-js/jsx-runtime';
+    import * as Query from '@zepalang/onekit-js/query';
+    import * as Forms from '@zepalang/onekit-js/forms';
+    import * as Testing from '@zepalang/onekit-js/testing';
+    import * as Router from '@zepalang/onekit-js/router';
+    import * as API from '@zepalang/onekit-js/api';
+    import * as Storage from '@zepalang/onekit-js/storage';
+    import * as A11y from '@zepalang/onekit-js/a11y';
+    import * as Ergonomics from '@zepalang/onekit-js/ergonomics';
+    import * as WebComponents from '@zepalang/onekit-js/web-components';
+    import * as Vite from '@zepalang/onekit-js/vite';
     if (typeof OneKit.reactive !== 'function') throw new Error('root reactive export missing');
     if (typeof SSR.renderToString !== 'function') throw new Error('SSR export missing');
     if (typeof Head.createHeadManager !== 'function' || typeof Head.renderHead !== 'function') throw new Error('Head subpath export missing');
@@ -69,16 +69,16 @@ try {
   `], { cwd: temp, stdio: 'inherit' });
 
   execFileSync(process.execPath, ['-e', `
-    const OneKit = require('onekit-js');
-    const CJSApi = require('onekit-js/api');
-    const CJSHead = require('onekit-js/head');
-    const CJSJSXRuntime = require('onekit-js/jsx-runtime');
-    const CJSQuery = require('onekit-js/query');
-    const CJSForms = require('onekit-js/forms');
-    const CJSTesting = require('onekit-js/testing');
-    const CJSRouter = require('onekit-js/router');
-    const CJSStorage = require('onekit-js/storage');
-    const CJSErgonomics = require('onekit-js/ergonomics');
+    const OneKit = require('@zepalang/onekit-js');
+    const CJSApi = require('@zepalang/onekit-js/api');
+    const CJSHead = require('@zepalang/onekit-js/head');
+    const CJSJSXRuntime = require('@zepalang/onekit-js/jsx-runtime');
+    const CJSQuery = require('@zepalang/onekit-js/query');
+    const CJSForms = require('@zepalang/onekit-js/forms');
+    const CJSTesting = require('@zepalang/onekit-js/testing');
+    const CJSRouter = require('@zepalang/onekit-js/router');
+    const CJSStorage = require('@zepalang/onekit-js/storage');
+    const CJSErgonomics = require('@zepalang/onekit-js/ergonomics');
     if (typeof OneKit.reactive !== 'function') throw new Error('CJS reactive export missing');
     if (typeof CJSHead.createHeadManager !== 'function' || typeof CJSHead.renderHead !== 'function') throw new Error('CJS head subpath export missing');
     if (typeof CJSJSXRuntime.jsx !== 'function' || typeof CJSJSXRuntime.jsxs !== 'function') throw new Error('CJS JSX runtime export missing');
@@ -91,7 +91,7 @@ try {
     if (typeof CJSErgonomics.state !== 'function') throw new Error('CJS ergonomics subpath export missing');
   `], { cwd: temp, stdio: 'inherit' });
 
-  execFileSync(process.execPath, [path.join(temp, 'node_modules', 'onekit-js', 'bin', 'onekit.js'), '--help'], {
+  execFileSync(process.execPath, [path.join(temp, 'node_modules', '@zepalang', 'onekit-js', 'bin', 'onekit.js'), '--help'], {
     cwd: temp,
     stdio: 'inherit'
   });
