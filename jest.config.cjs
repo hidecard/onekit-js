@@ -26,6 +26,6 @@ module.exports = {
   moduleFileExtensions: ['ts', 'js'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
-    '^@zepalang/onekit-js/isr$': '<rootDir>/src/modules/isr.ts',
+    '^onekitjs/isr$': '<rootDir>/src/modules/isr.ts',
   },
 };

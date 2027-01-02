@@ -4,7 +4,7 @@ import { resolve } from 'path';
 export default defineConfig({
   resolve: {
     alias: {
-      '@zepalang/onekit-js': resolve(__dirname, './dist/onekit.esm.js')
+      'onekitjs': resolve(__dirname, './dist/onekit.esm.js')
     }
   }
 });
