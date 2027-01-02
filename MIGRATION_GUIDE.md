@@ -1,7 +1,7 @@
 # OneKit JS V3 Migration Guide
 
 **Target release:** OneKit JS V3 / `3.1.19`
-**Package:** `onekit-js`
+**Package:** `@zepalang/onekit-js`
 **Runtime:** Browser-first JavaScript and TypeScript
 **Audience:** OneKit 2.x or legacy single-file users moving to V3, and teams adopting V3 in a new application
 
@@ -19,19 +19,19 @@ OneKit JS `3.1.19` is a compatible V3-line upgrade. Existing V3 applications sho
 | SSR preload | Replace ad-hoc route serialization with `createRouteManifest()` or `router.getManifest()`. Treat manifests as preload metadata, never as access control. |
 | Query and hydration | Use query `dehydrate()`/`hydrate()` for request-scoped handoff and connect hydration mismatch diagnostics in development or CI. |
 | Runtime checks | Use `isServerRuntime()`, `isClientRuntime()`, `serverOnly()`, and `clientOnly()` around environment-specific code. |
-| Starter projects | New projects should use `create-onekit@1.0.9`; existing projects should update the starter dependency to `onekit-js@^3.1.19` before regenerating or comparing files. |
+| Starter projects | New projects should use `create-onekit@1.0.9`; existing projects should update the starter dependency to `@zepalang/onekit-js@^3.2.1` before regenerating or comparing files. |
 
 A detailed release summary is available in [V3 Release Notes](docs/V3_RELEASE_NOTES.md).
 
 ## 1. Migration at a glance
 
-OneKit V3 is a modular, TypeScript-first framework. The package is distributed as `onekit-js`, exposes a named public API from the root entry point, ships ESM/CJS/UMD builds and declarations, and includes a CLI named `onekit`.
+OneKit V3 is a modular, TypeScript-first framework. The package is distributed as `@zepalang/onekit-js`, exposes a named public API from the root entry point, ships ESM/CJS/UMD builds and declarations, and includes a CLI named `onekit`.
 
 The most important migration principle is to replace implicit global access with explicit imports and explicit application lifecycle management. A V3 application should own its reactive effects, router subscriptions, component instances, event listeners, and SSR request context. Every long-lived resource should have a corresponding teardown path.
 
 | Legacy approach | V3 approach |
 |---|---|
-| Load one global script and use a global runtime object | Install `onekit-js` and use named imports |
+| Load one global script and use a global runtime object | Install `@zepalang/onekit-js` and use named imports |
 | Keep application state in an untracked object | Use `reactive`, `computed`, `effect`, `watch`, or a named store |
 | Mutate the DOM from unrelated callbacks | Keep DOM updates inside effects, components, or the VDOM renderer |
 | Treat the router as a renderer | Let the router resolve navigation/data and connect matches to your renderer or components |
@@ -56,16 +56,16 @@ If the legacy application does not have automated tests, add smoke tests for sta
 
 ## 3. Installation and package identity
 
-Install the V3 package with the package name `onekit-js`. No separate `@types` package is required because declarations are included in the package.
+Install the V3 package with the package name `@zepalang/onekit-js`. No separate `@types` package is required because declarations are included in the package.
 
 ```bash
-npm install onekit-js
+npm install @zepalang/onekit-js
 ```
 
 For a TypeScript project:
 
 ```ts
-import { effect, mount, reactive } from "onekit-js";
+import { effect, mount, reactive } from "@zepalang/onekit-js";
 
 const state = reactive({ count: 0 });
 
@@ -77,21 +77,21 @@ effect(() => {
 void mount;
 ```
 
-The executable name is `onekit`, not `onekit-js`:
+The executable name is `onekit`, not `@zepalang/onekit-js`:
 
 ```bash
-npx --yes --package=onekit-js onekit --help
+npx --yes --package=@zepalang/onekit-js onekit --help
 ```
 
 The supported package entrypoints are the root package and the documented feature subpaths. Prefer the root package for application code unless a build system or library distribution specifically requires a subpath.
 
 ```ts
-import { reactive, effect } from "onekit-js";
-import { renderToString } from "onekit-js/ssr";
-import { createRouter } from "onekit-js/router";
+import { reactive, effect } from "@zepalang/onekit-js";
+import { renderToString } from "@zepalang/onekit-js/ssr";
+import { createRouter } from "@zepalang/onekit-js/router";
 ```
 
-Do not import private files such as `onekit-js/src/...` from an application. Private source paths are not compatibility contracts.
+Do not import private files such as `@zepalang/onekit-js/src/...` from an application. Private source paths are not compatibility contracts.
 
 ## 4. Replace global access with named imports
 
@@ -111,7 +111,7 @@ A legacy application may have loaded a browser script and expected a global obje
 In V3, import the API explicitly and use the public package entrypoint:
 
 ```ts
-import { createElement, render } from "onekit-js";
+import { createElement, render } from "@zepalang/onekit-js";
 
 const button = createElement("button", { onClick: save }, "Save");
 const root = document.querySelector("#app");
@@ -129,7 +129,7 @@ The UMD build remains available for environments that require a browser bundle, 
 A V3 application should have one clear browser entrypoint. A minimal Vite-style entrypoint looks like this:
 
 ```ts
-import { effect, reactive } from "onekit-js";
+import { effect, reactive } from "@zepalang/onekit-js";
 import "./style.css";
 
 const state = reactive({ count: 0 });
@@ -156,7 +156,7 @@ The corresponding HTML can remain ordinary HTML:
 For a new project, the included CLI can generate a Vite-compatible starter:
 
 ```bash
-npx --yes --package=onekit-js onekit create my-app
+npx --yes --package=@zepalang/onekit-js onekit create my-app
 cd my-app
 npm install
 npm run dev
@@ -171,7 +171,7 @@ Use `--javascript` or `--template js` when a JavaScript starter is preferred. Th
 The V3 reactive contract is based on property reads and writes. Wrap the object that should participate in tracking:
 
 ```ts
-import { effect, reactive } from "onekit-js";
+import { effect, reactive } from "@zepalang/onekit-js";
 
 const state = reactive({
   user: { name: "Ada" },
@@ -194,7 +194,7 @@ Do not replace the reactive proxy with a plain clone and expect existing effects
 `effect` returns a runner. Keep it when the effect belongs to a component, route, modal, or other finite scope:
 
 ```ts
-import { effect, stop } from "onekit-js";
+import { effect, stop } from "@zepalang/onekit-js";
 
 const runner = effect(() => {
   console.log(state.count);
@@ -211,7 +211,7 @@ An effect that survives the component or route that created it can retain DOM no
 Use `computed` for derived state and read its `.value` property:
 
 ```ts
-import { computed, effect, reactive } from "onekit-js";
+import { computed, effect, reactive } from "@zepalang/onekit-js";
 
 const cart = reactive({ price: 20, quantity: 2 });
 const total = computed(() => cart.price * cart.quantity);
@@ -224,7 +224,7 @@ effect(() => {
 Use `watch` when the application needs a callback with previous and next values. The returned function is the disposer:
 
 ```ts
-import { watch } from "onekit-js";
+import { watch } from "@zepalang/onekit-js";
 
 const dispose = watch(
   () => state.user.name,
@@ -242,7 +242,7 @@ dispose();
 Use `batch` when several mutations represent one user-visible transition. Use `nextTick` when code must run after the reactive microtask:
 
 ```ts
-import { batch, nextTick } from "onekit-js";
+import { batch, nextTick } from "@zepalang/onekit-js";
 
 batch(() => {
   state.count = 10;
@@ -266,7 +266,7 @@ import {
   mount,
   register,
   unmount,
-} from "onekit-js";
+} from "@zepalang/onekit-js";
 
 const Counter = defineComponent({
   name: "Counter",
@@ -333,7 +333,7 @@ Every migration should map legacy cleanup code to `beforeUnmount`/`unmounted` or
 V3 template compilation uses OneKit directive attributes. Use the `ok-*` syntax supported by the template engine rather than assuming Vue-style or legacy shorthand syntax will be recognized.
 
 ```ts
-import { compileTemplate } from "onekit-js";
+import { compileTemplate } from "@zepalang/onekit-js";
 
 const state = {
   label: "Add",
@@ -379,7 +379,7 @@ Template expressions are intended for trusted application templates. External HT
 If the application uses custom directives, register them explicitly:
 
 ```ts
-import { registerDirective } from "onekit-js";
+import { registerDirective } from "@zepalang/onekit-js";
 
 registerDirective("focus", {
   bind({ element }) {
@@ -393,7 +393,7 @@ registerDirective("focus", {
 For JSX/VDOM code, use the public helpers `h`, `jsx`, `jsxDEV`, `okjs`, `component`, `Fragment`, `createElement`, `render`, and `patch`:
 
 ```ts
-import { Fragment, h, render } from "onekit-js";
+import { Fragment, h, render } from "@zepalang/onekit-js";
 
 const view = h(
   "main",
@@ -428,7 +428,7 @@ import {
   defineRoute,
   type RouteContextFor,
   type RouteLoaderData,
-} from "onekit-js";
+} from "@zepalang/onekit-js";
 
 type Services = { api: { getUser(id: string): Promise<{ id: string }> } };
 declare const services: Services;
@@ -448,7 +448,7 @@ The context is available to `beforeEach`, `beforeEnter`, `loader`, `queryKey`, `
 The V3 router is created with `createRouter`. It resolves routes, params, queries, guards, redirects, loaders, and navigation state. It does **not** automatically render a route component; the application connects the matched result to its renderer or component layer.
 
 ```ts
-import { createRouter } from "onekit-js";
+import { createRouter } from "@zepalang/onekit-js";
 
 const appRouter = createRouter(
   [
@@ -482,7 +482,7 @@ Use `mode: "memory"` for tests and non-browser environments. Use `history` or `h
 Use `defineStore` for named application state that is shared across features. Keep local component state in `data` or a component-owned reactive object; do not turn every local value into a global store.
 
 ```ts
-import { defineStore, useStore } from "onekit-js";
+import { defineStore, useStore } from "@zepalang/onekit-js";
 
 const counter = defineStore("counter", () => ({
   state: { count: 0 },
@@ -512,7 +512,7 @@ import {
   h,
   renderTitle,
   renderToString,
-} from "onekit-js";
+} from "@zepalang/onekit-js";
 
 export function renderPage() {
   const context = createSSRContext();
@@ -531,7 +531,7 @@ export function renderPage() {
 On the client, hydrate the server DOM and retain the returned result so that event listeners can be disposed:
 
 ```ts
-import { h, hydrate } from "onekit-js";
+import { h, hydrate } from "@zepalang/onekit-js";
 
 const root = document.querySelector("#app");
 if (root) {
@@ -552,7 +552,7 @@ Hydration reports tag and text mismatches without rewriting the server DOM incor
 The HTTP helpers are named exports:
 
 ```ts
-import { get, post } from "onekit-js";
+import { get, post } from "@zepalang/onekit-js";
 
 const users = await get("/api/users");
 await post("/api/users", { name: "Ada" });
@@ -561,7 +561,7 @@ await post("/api/users", { name: "Ada" });
 For storage, use the namespaced instances or `createStorage`:
 
 ```ts
-import { localStorage, sessionStorage } from "onekit-js";
+import { localStorage, sessionStorage } from "@zepalang/onekit-js";
 
 localStorage.set("preferences", { theme: "dark" });
 const preferences = localStorage.get("preferences");
@@ -576,7 +576,7 @@ import {
   sanitizeHTML,
   sanitizeURL,
   validateJSON,
-} from "onekit-js";
+} from "@zepalang/onekit-js";
 
 const safeMarkup = sanitizeHTML(externalMarkup);
 const safeLink = sanitizeURL(externalURL);
@@ -591,8 +591,8 @@ Sanitization is not a replacement for authorization, schema validation, output e
 V3 ships declarations. Remove obsolete third-party type packages for OneKit if they were installed only to describe the legacy global object. Import types and runtime values from the public package:
 
 ```ts
-import type { ComponentDefinition, Route } from "onekit-js";
-import { createRouter, defineComponent } from "onekit-js";
+import type { ComponentDefinition, Route } from "@zepalang/onekit-js";
+import { createRouter, defineComponent } from "@zepalang/onekit-js";
 
 const routes: Route[] = [{ path: "/" }];
 const router = createRouter(routes, { mode: "memory" });
@@ -660,14 +660,14 @@ Do not import `dist` files by hand in ordinary application code. Let the bundler
 
 ### The package cannot be found
 
-Check that the dependency is named `onekit-js`, not `onekit`, and that the import uses the same package name:
+Check that the dependency is named `@zepalang/onekit-js`, not `onekit`, and that the import uses the same package name:
 
 ```bash
-npm install onekit-js
+npm install @zepalang/onekit-js
 ```
 
 ```ts
-import { reactive } from "onekit-js";
+import { reactive } from "@zepalang/onekit-js";
 ```
 
 ### A global `ok` object is undefined
@@ -702,7 +702,7 @@ Store the effect runner and call `stop(runner)`. Also remove router subscription
 
 For a large application, use the following sequence:
 
-1. Install `onekit-js` and add a V3 entrypoint without removing the legacy entrypoint.
+1. Install `@zepalang/onekit-js` and add a V3 entrypoint without removing the legacy entrypoint.
 2. Migrate one leaf feature to named imports and `reactive` state.
 3. Migrate one component and its teardown path.
 4. Migrate one route in memory mode, then enable browser history/hash mode.
@@ -718,7 +718,7 @@ Keep each step reviewable. Avoid mixing a framework migration with a major produ
 
 ### Dependency and imports
 
-- [ ] `package.json` uses `onekit-js` at the intended V3 version.
+- [ ] `package.json` uses `@zepalang/onekit-js` at the intended V3 version.
 - [ ] Legacy global imports are replaced with named public imports.
 - [ ] Private `src` imports and obsolete type packages are removed.
 - [ ] Browser-only code is isolated from SSR execution.
@@ -774,7 +774,7 @@ my-app/
     "test": "jest --runInBand"
   },
   "dependencies": {
-    "onekit-js": "^3.1.19"
+    "@zepalang/onekit-js": "^3.2.1"
   },
   "devDependencies": {
     "vite": "latest",
@@ -786,7 +786,7 @@ my-app/
 }
 ```
 
-Pin exact versions in a production application according to the team's dependency policy. The important migration detail is that the runtime package is `onekit-js` while the executable is `onekit`.
+Pin exact versions in a production application according to the team's dependency policy. The important migration detail is that the runtime package is `@zepalang/onekit-js` while the executable is `onekit`.
 
 ### 21.3 `index.html`
 
@@ -808,7 +808,7 @@ Pin exact versions in a production application according to the team's dependenc
 ### 21.4 `src/main.ts`
 
 ```ts
-import { batch, effect, nextTick, reactive } from "onekit-js";
+import { batch, effect, nextTick, reactive } from "@zepalang/onekit-js";
 import "./style.css";
 
 type Todo = {
@@ -948,7 +948,7 @@ This example deliberately escapes interpolated values before assigning `innerHTM
 **After:**
 
 ```ts
-import { effect, reactive } from "onekit-js";
+import { effect, reactive } from "@zepalang/onekit-js";
 
 const state = reactive({ count: 0 });
 
@@ -979,7 +979,7 @@ function increment() {
 **After:**
 
 ```ts
-import { effect, reactive } from "onekit-js";
+import { effect, reactive } from "@zepalang/onekit-js";
 
 const state = reactive({ count: 0 });
 
@@ -1010,7 +1010,7 @@ setInterval(() => {
 **After:**
 
 ```ts
-import { watch } from "onekit-js";
+import { watch } from "@zepalang/onekit-js";
 
 const stopSearchWatch = watch(
   () => state.query,
@@ -1038,7 +1038,7 @@ export const session = {
 **After:**
 
 ```ts
-import { defineStore, useStore } from "onekit-js";
+import { defineStore, useStore } from "@zepalang/onekit-js";
 
 type User = { id: string; name: string };
 
@@ -1073,7 +1073,7 @@ import {
   register,
   stop,
   unmount,
-} from "onekit-js";
+} from "@zepalang/onekit-js";
 
 const Clock = defineComponent({
   name: "Clock",
@@ -1112,7 +1112,7 @@ If an effect is created outside the component definition, keep its runner and st
 This example uses the V3 directive names and demonstrates a form, conditional rendering, list rendering, event modifiers, and two-way model binding.
 
 ```ts
-import { compileTemplate, reactive } from "onekit-js";
+import { compileTemplate, reactive } from "@zepalang/onekit-js";
 
 const state = reactive({
   email: "",
@@ -1159,7 +1159,7 @@ Do not build a directive expression by concatenating user input. Choose a named 
 The router resolves a route; the application decides how to render its result. This separation is useful during migration because the old route table and the new view renderer can coexist temporarily.
 
 ```ts
-import { createRouter, h, render } from "onekit-js";
+import { createRouter, h, render } from "@zepalang/onekit-js";
 
 const routes = [
   { path: "/", handler: () => ({ screen: "home" }) },
@@ -1207,7 +1207,7 @@ The following pair shows the boundary between server rendering and client hydrat
 ### Server module
 
 ```ts
-import { createSSRContext, h, renderTitle, renderToString } from "onekit-js";
+import { createSSRContext, h, renderTitle, renderToString } from "@zepalang/onekit-js";
 
 export function renderRequest(url: string) {
   const context = createSSRContext();
@@ -1229,7 +1229,7 @@ export function renderRequest(url: string) {
 ### Browser module
 
 ```ts
-import { h, hydrate } from "onekit-js";
+import { h, hydrate } from "@zepalang/onekit-js";
 
 const root = document.querySelector("#app");
 if (root) {
@@ -1255,7 +1255,7 @@ In a real server, escape or validate any URL-derived data before putting it into
 The repository uses Jest with `ts-jest` and a JSDOM environment. A migrated feature should test both behavior and teardown.
 
 ```ts
-import { effect, reactive, stop } from "onekit-js";
+import { effect, reactive, stop } from "@zepalang/onekit-js";
 
 describe("migrated counter", () => {
   beforeEach(() => {
@@ -1306,7 +1306,7 @@ When migrating an existing feature, use this sequence and commit after each stab
 
 ```text
 1. Copy the existing behavior into a focused test.
-2. Install onekit-js and create an explicit V3 entrypoint.
+2. Install @zepalang/onekit-js and create an explicit V3 entrypoint.
 3. Replace global access with named imports.
 4. Wrap state in reactive or move shared state into defineStore.
 5. Convert event/listener setup and add teardown.
@@ -1345,7 +1345,7 @@ Applications that are learning OneKit for the first time can adopt the ergonomic
 This layer is additive and does not invalidate existing V3 code. Use the lower-level APIs when a library needs explicit registries, custom schedulers, renderer integration, or migration compatibility.
 
 ```ts
-import { createApp, state, derive } from 'onekit-js';
+import { createApp, state, derive } from '@zepalang/onekit-js';
 
 const app = createApp({
   setup: () => {

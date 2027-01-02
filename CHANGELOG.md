@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Changed
+
+- npm package renamed for the 3.2.1 publish: the framework now publishes as
+  `@zepalang/onekit-js` (under the `zepa-lang` npm account) instead of
+  `onekit-js`. Import specifiers, install commands, the CLI starter
+  dependency (`@zepalang/onekit-js: ^3.2.1`), `create-onekit`'s dependency,
+  and the `@onekit-js/*` integration peer floors (`>=3.2.1`) follow the new
+  name; the GitHub repository stays `hidecard/onekit-js`. Releases up to
+  `onekit-js@3.1.19` remain under the old name, and historical changelog
+  entries below keep the name that was current when they were written.
+  Because `@zepalang/onekit-js` does not exist on npm yet, its first publish
+  needs an authenticated `zepa-lang` session (or a granular token for that
+  account); trusted publishing (OIDC) can only be configured on the package
+  after that first publish. `create-onekit` and the integrations publish
+  after it, and `create-onekit/package-lock.json` must be regenerated once
+  `@zepalang/onekit-js@3.2.1` resolves.
+
 ### Fixed
 
 - Publish workflows no longer pass `registry-url` to setup-node and `unset NODE_AUTH_TOKEN` before `npm publish`: setup-node's `registry-url` writes an `.npmrc` with `_authToken=${NODE_AUTH_TOKEN}` (unset/empty here), which can make npm skip the OIDC trusted-publishing exchange and fail with E404 on PUT (hypothesis after workflow #6 still E404'd with npm upgraded). `npm publish` defaults to `registry.npmjs.org` via package `publishConfig`; `id-token: write` and the npm `^11.5.1` upgrade stay. If this still fails, the trusted-publisher values on npmjs.com must be checked (owner `hidecard`, repository `onekit-js`, workflow `publish-onekit.yml`, environment blank).
