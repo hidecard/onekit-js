@@ -2,7 +2,7 @@
 
 **OneKit JS V3** is a compact, TypeScript-first reactive framework for browser applications. It gives developers explicit building blocks for state, components, templates, JSX/VDOM, routing, stores, forms, data fetching, SSR/hydration, security, testing, and production tooling without forcing a large application architecture.
 
-> **Published stable on npm:** `getonekit@3.2.2` (`npm i getonekit`) · `@zepalang/create-onekit@1.0.10` · `@zepalang/onekit-redis@0.1.0` · `@zepalang/onekit-deno-kv@0.1.0` · `@zepalang/onekit-vercel-global-config@0.1.0`
+> **Published stable on npm:** `getonekit@3.2.3` (`npm i getonekit`) · `@zepalang/create-onekit@1.0.10` · `@zepalang/onekit-redis@0.1.0` · `@zepalang/onekit-deno-kv@0.1.0` · `@zepalang/onekit-vercel-global-config@0.1.0`
 > **Docs:** https://onekit-js-docs.vercel.app
 > From 3.2.1 the framework publishes under the new name `getonekit`; earlier releases (up to `onekit-js@3.1.19`, and the unscoped `create-onekit@1.0.9`) remain historical under the old names.
 > **License:** MIT
@@ -10,7 +10,7 @@
 
 OneKit is designed for developers who want a framework that is easy to learn but does not become restrictive as an application grows. You can begin with one reactive object and progressively adopt components, routes, stores, SSR, and typed tooling when the project needs them.
 
-[![TypeScript-first](https://img.shields.io/badge/TypeScript-first-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Version](https://img.shields.io/badge/stable-3.2.2-0f766e)](CHANGELOG.md)
+[![TypeScript-first](https://img.shields.io/badge/TypeScript-first-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Version](https://img.shields.io/badge/stable-3.2.3-0f766e)](CHANGELOG.md)
 
 ## Documentation navigation
 
@@ -68,8 +68,8 @@ V3 keeps these capabilities composable. An application can use only the reactive
 
 ### Production status and limitations
 
-- **Published stable:** `getonekit@3.2.2` on npm (`npm i getonekit`), with `@zepalang/create-onekit@1.0.10` and the `@zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0` integrations. Earlier releases remain historical under the old names (`onekit-js@3.1.19`, unscoped `create-onekit@1.0.9`).
-- This repository documents the published 3.2.2 release, so an API described here may not exist in the older `3.1.19` package; pin the exact version you tested.
+- **Published stable:** `getonekit@3.2.3` on npm (`npm i getonekit`), with `@zepalang/create-onekit@1.0.10` and the `@zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0` integrations. Earlier releases remain historical under the old names (`onekit-js@3.1.19`, unscoped `create-onekit@1.0.9`).
+- This repository documents the published 3.2.3 release, so an API described here may not exist in the older `3.1.19` package; pin the exact version you tested.
 - **Node.js floor (split):** the `getonekit` library and CLI support Node.js 20.19+ (`engines: >=20.19`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line, or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
 - **Stability labels matter:** streaming SSR, the secure route-data transport, prerender/SSG, ISR, file-route composition, RSC-style records, edge adapters, and the official provider integrations are **Experimental** (see the [API stability matrix](docs/API_STABILITY.md)). The route-data lifecycle RFC **Option A was approved 2027-01-02** — application-owned cache with a framework contract; router loaders + QueryClient + boundaries are the Stable flow, secure transport remains Experimental.
 - **Known limitations:** a guard-cancelled browser back/forward navigation to a history entry created outside the router restores the committed URL in place rather than rolling history back. The Windows delegated-command path is verified on real Windows: CI #386 (2027-01-02) passed, including the `windows-latest` job and CLI smoke test. Deployment, secrets, authorization, distributed cache/lock correctness, and vendor drivers remain application-owned. OneKit is not a drop-in React, Next.js, or NestJS replacement, and its RSC-style records are not React Flight compatibility.
@@ -78,7 +78,7 @@ V3 keeps these capabilities composable. An application can use only the reactive
 
 ### V3.2.0 roadmap
 
-3.2.2 is the current stable, published V3 release (as `getonekit@3.2.2`); 3.2.1 was the previous release and 3.1.19 the last under the old name, under the old `onekit-js` name. The 3.2.1 milestone is documented in [V3.2.0 Roadmap](docs/V3.2.0_ROADMAP.md), with a focus on route-level data loading, SSR payload reuse, cancellation and cache contracts, loading/error/not-found boundaries, typed navigation, optional file-based routes, and explicit CSR/SSR/prerender/hybrid rendering modes. Capabilities added in 3.2.1 keep their Experimental labels where documented, and the route-data lifecycle RFC Option A was approved 2027-01-02 (application-owned cache, framework contract — Stable flow).
+3.2.3 is the current stable, published V3 release (as `getonekit@3.2.3`); 3.2.1 was the previous release and 3.1.19 the last under the old name, under the old `onekit-js` name. The 3.2.1 milestone is documented in [V3.2.0 Roadmap](docs/V3.2.0_ROADMAP.md), with a focus on route-level data loading, SSR payload reuse, cancellation and cache contracts, loading/error/not-found boundaries, typed navigation, optional file-based routes, and explicit CSR/SSR/prerender/hybrid rendering modes. Capabilities added in 3.2.1 keep their Experimental labels where documented, and the route-data lifecycle RFC Option A was approved 2027-01-02 (application-owned cache, framework contract — Stable flow).
 
 The current V3 branch also hardens failure handling and teardown behavior for production applications. `createErrorReport(error, context)` converts unknown failures into a normalized `{ context, error: { name, message, stack? } }` payload. Applications can register an optional reporter with `setErrorReporter(reporter)`; reporter failures are isolated and cannot interrupt the application. When the opt-in DevTools bridge is enabled, runtime failures appear as `runtime:error` events. The browser `onekit-error` event remains available for integrations, but applications should review and redact their own messages and stack traces before sending them to an external service.
 
@@ -1104,7 +1104,7 @@ Push the branch and open a pull request against `main`. A useful pull request de
 
 ## Versioning and release notes
 
-The current published framework release is **`getonekit@3.2.2`** (`npm i getonekit`); the previous stable release, `onekit-js@3.1.19`, remains historical under the old name. The current published starter CLI release is **`@zepalang/create-onekit@1.0.10`**; the unscoped `create-onekit@1.0.9` remains historical. The framework package and starter CLI may release independently; always check the command and package name when pinning versions. For upgrade steps and compatibility notes, read the [V3 Migration Guide](MIGRATION_GUIDE.md) and [V3.1.19 Release Notes](docs/V3_RELEASE_NOTES.md).
+The current published framework release is **`getonekit@3.2.3`** (`npm i getonekit`); the previous stable release, `onekit-js@3.1.19`, remains historical under the old name. The current published starter CLI release is **`@zepalang/create-onekit@1.0.10`**; the unscoped `create-onekit@1.0.9` remains historical. The framework package and starter CLI may release independently; always check the command and package name when pinning versions. For upgrade steps and compatibility notes, read the [V3 Migration Guide](MIGRATION_GUIDE.md) and [V3.1.19 Release Notes](docs/V3_RELEASE_NOTES.md).
 
 OneKit follows semantic versioning. Additive APIs and fixes should remain compatible within a major version. Breaking changes require migration notes, updated examples, regression coverage, and an explicit changelog entry.
 
