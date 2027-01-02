@@ -1,4 +1,4 @@
-import { effect, reactive } from '@zepalang/onekit-js';
+import { effect, reactive } from 'onekitjs';
 import './style.css';
 
 const state = reactive({ count: 0 });
