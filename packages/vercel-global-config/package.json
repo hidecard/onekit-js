@@ -26,7 +26,7 @@
     "type-check": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "onekitjs": ">=3.2.1",
+    "getonekit": ">=3.2.1",
     "@vercel/global-config": ">=1.0.0"
   },
   "peerDependenciesMeta": {
