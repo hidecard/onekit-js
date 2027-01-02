@@ -1,6 +1,6 @@
 # OneKit V3 Official Integration Packages
 
-The V3 integration packages are deliberately separate from `onekit-js` core. Each package wraps an application-provided vendor client and maps it to an explicit OneKit contract. This keeps the core Fetch/edge runtime portable and prevents an optional vendor SDK from becoming a transitive dependency for every application.
+The V3 integration packages are deliberately separate from `@zepalang/onekit-js` core. Each package wraps an application-provided vendor client and maps it to an explicit OneKit contract. This keeps the core Fetch/edge runtime portable and prevents an optional vendor SDK from becoming a transitive dependency for every application.
 
 ## Package matrix
 

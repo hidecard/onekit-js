@@ -66,8 +66,8 @@ by the owner, and no RFC-dependent Stable API was implemented in this batch.
 - **Subpath type/runtime mismatches**: every subpath now has a generated
   per-subpath runtime entry (`dist/entries/*`, built by
   `scripts/build-package-entries.mjs`) re-exporting exactly its declared
-  surface from the shared root bundle, so `onekit-js/api` `patch` is the HTTP
-  patch and `onekit-js/jsx-runtime` `jsx`/`jsxDEV` are the automatic-runtime
+  surface from the shared root bundle, so `@zepalang/onekit-js/api` `patch` is the HTTP
+  patch and `@zepalang/onekit-js/jsx-runtime` `jsx`/`jsxDEV` are the automatic-runtime
   functions with a default export. `verify:api-contract` proves
   runtime==types (exact sets, ESM+CJS) for all 26 subpaths.
 - **NodeNext/Node16 types**: declarations carry explicit `.js` specifiers

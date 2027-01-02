@@ -7,19 +7,19 @@ OneKit JS V3.1.19 သည် browser အခြေပြု JavaScript/TypeScript 
 ## Installation
 
 ```bash
-npm install onekit-js
+npm install @zepalang/onekit-js
 ```
 
 ES module မှ import လုပ်ပါ။
 
 ```ts
-import { reactive, effect, register, mount } from 'onekit-js';
+import { reactive, effect, register, mount } from '@zepalang/onekit-js';
 ```
 
 Browser CDN အသုံးပြုလိုပါက build file ကို သုံးနိုင်သည်။ User-controlled URL/event/style values များကို OneKit renderer က policy ဖြင့် filter လုပ်ပေးသော်လည်း raw markup helpers ထဲ untrusted input မထည့်ပါနှင့်။
 
 ```html
-<script src="https://unpkg.com/onekit-js/dist/onekit.js"></script>
+<script src="https://unpkg.com/@zepalang/onekit-js/dist/onekit.js"></script>
 <script>
   const state = OneKit.reactive({ count: 0 });
   OneKit.effect(() => {
@@ -31,7 +31,7 @@ Browser CDN အသုံးပြုလိုပါက build file ကို သ�
 ## အမြန်ဆုံး Reactive Example
 
 ```ts
-import { reactive, effect } from 'onekit-js';
+import { reactive, effect } from '@zepalang/onekit-js';
 
 const state = reactive({ count: 0 });
 const app = document.querySelector<HTMLButtonElement>('#counter')!;
@@ -52,7 +52,7 @@ app.addEventListener('click', () => {
 Component တစ်ခုကို `register(name, definition)` ဖြင့် မှတ်ပုံတင်နိုင်သည်။ Definition တွင် `template`, `data`, `props`, `methods`, `mounted`, `beforeUpdate`, `unmounted` တို့ကို ထည့်နိုင်သည်။
 
 ```ts
-import { create, register, mount } from 'onekit-js';
+import { create, register, mount } from '@zepalang/onekit-js';
 
 register('welcome-card', {
   props: {
@@ -75,7 +75,7 @@ Props များကို validate လုပ်ပြီး instance state က
 Global state အတွက် `defineStore()` သို့မဟုတ် `createStore()` ကို သုံးနိုင်သည်။ Store သည် `$patch`, `$reset`, `$subscribe` နှင့် action/getter များပါဝင်သည်။
 
 ```ts
-import { defineStore } from 'onekit-js';
+import { defineStore } from '@zepalang/onekit-js';
 
 const cart = defineStore('cart', () => ({
   state: () => ({ items: [] as string[] }),
@@ -98,7 +98,7 @@ console.log(cart.total.value);
 Router အတွက် route definitions နှင့် `router.push()` ကို သုံးနိုင်သည်။ Browser storage အတွက် `storage` helpers များ၊ HTTP request များအတွက် `request`, `get`, `post`, `put`, `del` တို့ကို အသုံးပြုနိုင်သည်။ Network error များကို application boundary တွင် catch လုပ်ပြီး user-facing state ပြောင်းရန် အကြံပြုသည်။
 
 ```ts
-import { get } from 'onekit-js';
+import { get } from '@zepalang/onekit-js';
 
 const response = await get<{ name: string }>('/api/profile');
 if (response.ok) console.log(response.data.name);
@@ -110,10 +110,10 @@ Server-side HTML string ထုတ်ရန် `renderToString()` နှင့်
 
 ## CLI Starter Project
 
-The npm package is named `onekit-js`, while its executable is named `onekit`. Therefore, use the explicit package form with `npx`:
+The npm package is named `@zepalang/onekit-js`, while its executable is named `onekit`. Therefore, use the explicit package form with `npx`:
 
 ```bash
-npx --yes --package=onekit-js onekit create my-app
+npx --yes --package=@zepalang/onekit-js onekit create my-app
 cd my-app
 npm install
 npm run dev
@@ -122,11 +122,11 @@ npm run dev
 Alternatively, install the CLI globally:
 
 ```bash
-npm install --global onekit-js
+npm install --global @zepalang/onekit-js
 onekit create my-app
 ```
 
-`npx onekit create my-app` searches for a package named `onekit`, not the `onekit` binary shipped by `onekit-js`, and may produce `could not determine executable to run`.
+`npx onekit create my-app` searches for a package named `onekit`, not the `onekit` binary shipped by `@zepalang/onekit-js`, and may produce `could not determine executable to run`.
 
 ## Project Commands
 
