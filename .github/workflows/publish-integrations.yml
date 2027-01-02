@@ -56,9 +56,9 @@ jobs:
         run: |
           set -euo pipefail
           case "$TAG_NAME" in
-            onekit-redis-v*) PACKAGE_NAME='@onekit-js/redis'; PACKAGE_DIR='packages/redis';;
-            onekit-deno-kv-v*) PACKAGE_NAME='@onekit-js/deno-kv'; PACKAGE_DIR='packages/deno-kv';;
-            onekit-vercel-global-config-v*) PACKAGE_NAME='@onekit-js/vercel-global-config'; PACKAGE_DIR='packages/vercel-global-config';;
+            onekit-redis-v*) PACKAGE_NAME='@zepalang/onekit-redis'; PACKAGE_DIR='packages/redis';;
+            onekit-deno-kv-v*) PACKAGE_NAME='@zepalang/onekit-deno-kv'; PACKAGE_DIR='packages/deno-kv';;
+            onekit-vercel-global-config-v*) PACKAGE_NAME='@zepalang/onekit-vercel-global-config'; PACKAGE_DIR='packages/vercel-global-config';;
             *) echo "Unsupported integration tag: $TAG_NAME" >&2; exit 1;;
           esac
           TAG_VERSION="${TAG_NAME##*-v}"
@@ -81,8 +81,10 @@ jobs:
 
       - name: Publish package with provenance
         if: startsWith(github.ref, 'refs/tags/onekit-')
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          unset NODE_AUTH_TOKEN
+          if [ -n "$NODE_AUTH_TOKEN" ]; then echo "//registry.npmjs.org/:_authToken=$NODE_AUTH_TOKEN" > "$HOME/.npmrc"; else unset NODE_AUTH_TOKEN; fi
           npm publish --workspace "${{ steps.package.outputs.name }}" --access public --provenance
 
       - name: Verify published version

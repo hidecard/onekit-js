@@ -104,10 +104,10 @@ jobs:
       #   create-onekit.cmd -> scaffold TS app -> npm install -> onekit.cmd
       #   build (which spawns npm via lib/cli/spawn-npm.js -> tsc + vite build)
       # Both packages are installed from locally packed tarballs, with an npm
-      # override pinning create-onekit's @zepalang/onekit-js dependency to the tarball,
+      # override pinning create-onekit's onekitjs dependency to the tarball,
       # so the smoke tests this checkout instead of the published registry
       # release the scaffold's ^3.2.1 range would otherwise resolve to
-      # (that range cannot resolve at all until @zepalang/onekit-js is published).
+      # (that range cannot resolve at all until onekitjs is published).
       # verify:package is deliberately not run here: scripts/verify-package.cjs
       # spawns npm via execFileSync without a shell, which cannot start
       # npm.cmd on Windows; the Linux package job covers packed contents.
@@ -136,7 +136,7 @@ jobs:
           $onekitTarball = Get-ChildItem windows-smoke\zepalang-onekit-js-*.tgz | Select-Object -First 1
           $creatorTarball = Get-ChildItem windows-smoke\create-onekit-*.tgz | Select-Object -First 1
           if (-not $onekitTarball -or -not $creatorTarball) {
-            throw 'npm pack did not produce both @zepalang/onekit-js and create-onekit tarballs'
+            throw 'npm pack did not produce both onekitjs and create-onekit tarballs'
           }
 
           $harness = [ordered]@{
@@ -145,10 +145,10 @@ jobs:
             private = $true
             dependencies = [ordered]@{
               'create-onekit' = "file:../$($creatorTarball.Name)"
-              '@zepalang/onekit-js' = "file:../$($onekitTarball.Name)"
+              'onekitjs' = "file:../$($onekitTarball.Name)"
             }
             overrides = [ordered]@{
-              '@zepalang/onekit-js' = "file:../$($onekitTarball.Name)"
+              'onekitjs' = "file:../$($onekitTarball.Name)"
             }
           }
           $harness | ConvertTo-Json -Depth 5 | Set-Content windows-smoke\creator\package.json
