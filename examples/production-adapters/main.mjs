@@ -4,7 +4,7 @@
 //
 // No provider client is bundled: in a real deployment you would
 //   import { createClient } from 'redis';
-//   import { createRedisISRAdapters } from '@onekit-js/redis';
+//   import { createRedisISRAdapters } from '@zepalang/onekit-redis';
 // and pass your connected client in. Here a small in-memory fake models
 // the node-redis surface the adapter uses (get/set NX PX/del/scanIterator/
 // eval), so the example runs anywhere with Node >= 18:
@@ -13,10 +13,10 @@
 //   node examples/production-adapters/main.mjs
 //
 import { randomUUID } from 'node:crypto';
-import { createServerApp } from '@zepalang/onekit-js';
-import { createEdgeHandler } from '@zepalang/onekit-js/edge';
-import { createISRRenderer, createSerializedISRCache } from '@zepalang/onekit-js/isr';
-import { createISRObservabilityCollector, createISRResponseHeaders, signWebhookPayload, verifyWebhookSignature } from '@zepalang/onekit-js/deployment';
+import { createServerApp } from 'onekitjs';
+import { createEdgeHandler } from 'onekitjs/edge';
+import { createISRRenderer, createSerializedISRCache } from 'onekitjs/isr';
+import { createISRObservabilityCollector, createISRResponseHeaders, signWebhookPayload, verifyWebhookSignature } from 'onekitjs/deployment';
 
 /* ------------------------------------------------------------------ */
 /* App-owned fake Redis-style client (replace with a real client).     */
@@ -128,7 +128,7 @@ const queue = {
 };
 
 /* ------------------------------------------------------------------ */
-/* CDN cache headers via @zepalang/onekit-js/deployment helpers; the            */
+/* CDN cache headers via onekitjs/deployment helpers; the            */
 /* deployment decides how a CDN may reuse hit/stale/miss responses.    */
 /* ------------------------------------------------------------------ */
 function cacheControlFor(result) {
@@ -137,7 +137,7 @@ function cacheControlFor(result) {
 
 /* ------------------------------------------------------------------ */
 /* App-owned authenticated revalidation webhook (HMAC-SHA256).         */
-/* Verify with @zepalang/onekit-js/deployment before enqueueing work.           */
+/* Verify with onekitjs/deployment before enqueueing work.           */
 /* ------------------------------------------------------------------ */
 const WEBHOOK_SECRET = process.env.REVALIDATION_SECRET ?? 'demo-secret-change-me';
 
@@ -164,7 +164,7 @@ const redis = new FakeRedisClient(); // real app: createClient({ url: process.en
 
 // Redis-style adapter wiring against OneKit's ISRKeyValueStore /
 // ISRCacheLock contracts. A published app can delete this function and
-// use `createRedisISRAdapters` from '@onekit-js/redis' instead — same
+// use `createRedisISRAdapters` from '@zepalang/onekit-redis' instead — same
 // semantics: serialized entries under a prefix, SET NX PX lease,
 // token-checked release, provider errors propagate (no hidden retry).
 function createRedisStyleAdapters(client, { cacheKeyPrefix, lockKeyPrefix, defaultLeaseMs }) {

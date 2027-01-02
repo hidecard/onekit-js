@@ -4,12 +4,12 @@ A runnable, provider-free wiring of the production seams OneKit leaves
 application-owned, around the ISR cache/lock and edge handler contracts.
 No provider client is bundled into the framework or this example: the
 Redis-style client is a small in-memory fake modelling the node-redis
-surface `@onekit-js/redis` uses (`get` / `set` with `NX`/`PX` / `del` /
+surface `@zepalang/onekit-redis` uses (`get` / `set` with `NX`/`PX` / `del` /
 `scanIterator` / token-checked `eval`).
 
 ## Run
 
-Node >= 18, from the repo root (build once so the `@zepalang/onekit-js/*` subpath
+Node >= 18, from the repo root (build once so the `onekitjs/*` subpath
 exports and the workspace package resolve):
 
 ```bash
@@ -25,7 +25,7 @@ behaviour, and exits non-zero if a check fails.
 | Concern | Owner | Where in `main.mjs` |
 | --- | --- | --- |
 | Provider client, connect/close, pooling, retry, timeouts | Application | `FakeRedisClient` stands in for `createClient({ url: process.env.REDIS_URL })` from `redis`; the app calls `redis.close()` at shutdown. Adapters never connect, retry, time out, or close a client. |
-| ISR cache + distributed lease | Adapter over your client | `createRedisStyleAdapters(redis, …)` wires the fake to OneKit's `ISRKeyValueStore`/`ISRCacheLock` contracts; lease expiry is Redis `PX`, release is token-checked. Published apps can replace it with `createRedisISRAdapters` from `@onekit-js/redis`. |
+| ISR cache + distributed lease | Adapter over your client | `createRedisStyleAdapters(redis, …)` wires the fake to OneKit's `ISRKeyValueStore`/`ISRCacheLock` contracts; lease expiry is Redis `PX`, release is token-checked. Published apps can replace it with `createRedisISRAdapters` from `@zepalang/onekit-redis`. |
 | Observability exporter | Application | `exporter.record()` receives structured ISR `onEvent` events (`hit`/`miss`/`stale`/`revalidation-*`/`lock-unavailable`); swap `flush()` for your metrics/log vendor. Exporter failures are isolated from page serving. |
 | Distributed/background queue | Application | `queue` drains webhook revalidation jobs into `renderer.revalidatePath()`; swap for your queue vendor. `scheduleRevalidation` can forward stale refreshes to the queue or a platform `waitUntil()`. |
 | CDN cache headers | Application | `cacheControlFor(result)` maps ISR `hit`/`stale`/`miss` to `Cache-Control`; OneKit emits no CDN headers. |
@@ -38,7 +38,7 @@ behaviour, and exits non-zero if a check fails.
 1. Replace `FakeRedisClient` with a real connected client; optionally
    delete the local `createRedisStyleAdapters` wiring and import the
    published adapter instead:
-   `import { createRedisISRAdapters } from '@onekit-js/redis';`
+   `import { createRedisISRAdapters } from '@zepalang/onekit-redis';`
 2. Set `REDIS_URL` and a strong `REVALIDATION_SECRET` in the platform
    environment; never commit either.
 3. Point `exporter.flush()` and `queue` at your observability/queue
