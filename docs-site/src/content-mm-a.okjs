@@ -1,0 +1,538 @@
+<script lang="ts">
+// Myanmar (Burmese) translation dictionary, part A — for the OneKit JS
+// docs site. The named export below (MM_A) is the real API of this
+// file; content-mm.okjs imports it and merges it with MM_B. The .okjs
+// compiler requires every file to be a component with a template
+// block, so the placeholder component at the bottom is never
+// registered or mounted and the template is intentionally empty.
+//
+// ALIGNMENT CONTRACT (read before adding a translation):
+// Each key is a page path from content.okjs. Each value carries the
+// translated title/description plus a `blocks` array aligned to the
+// NON-CODE blocks of the English page, in order. Code blocks are
+// skipped entirely — they are reused verbatim (code stays English) —
+// so do not put entries for them here. Every other block needs
+// exactly one entry, in the same order as the English page:
+//
+//   h2 / h3 block    -> string            (translated heading text;
+//                                          the anchor id is kept)
+//   p block          -> string            (translated HTML, same
+//                                          inline markup/links)
+//   list block       -> string[]          (one HTML string per item,
+//                                          same length as English)
+//   callout block    -> { title, html }   (tone comes from English)
+//   table block      -> { head, rows }    (same dimensions as English)
+//   playground block -> { title, blurb }  (playground id from English)
+//   cards block      -> { cards: [{ title, html }] }
+//                                          (same length; hrefs are
+//                                          taken from the English
+//                                          cards by index)
+//
+// Use `null` for a block that is not translated yet: the English
+// block is kept and counted as untranslated (the page shows a
+// "translation in progress" banner while any entry is null, missing
+// or shape-mismatched). A missing page key means the whole page is
+// untranslated. Extra keys/entries are ignored, never fatal.
+// `keywords` is optional extra Burmese search terms; the translated
+// title/description are indexed automatically.
+//
+// This file (A) will hold: /, /installation, /quick-start,
+// /recommended-path, /tutorial, /tutorial/todo,
+// /tutorial/multi-page, /reactive, /components, /templates.
+// (Part B, content-mm-b.okjs, holds the remaining pages.)
+
+// Local structural copy of the MmPage shape from content-mm.okjs.
+// Declared here instead of imported so this file has no import cycle
+// with content-mm.okjs (which imports MM_A from here).
+export type MmBlockLike =
+  | string
+  | string[]
+  | { title: string; html: string }
+  | { title: string; blurb: string }
+  | { head: string[]; rows: string[][] }
+  | { cards: { title: string; html: string }[] }
+  | null;
+
+export interface MmPageLike {
+  title: string;
+  description: string;
+  keywords?: string;
+  blocks: MmBlockLike[];
+}
+
+export const MM_A: Record<string, MmPageLike> = {
+  '/': {
+    title: 'မိတ်ဆက်',
+    description: 'OneKit JS သည် TypeScript ကို ဦးစားပေးထားသော reactive UI runtime တစ်ခုဖြစ်ပြီး router၊ store၊ query နှင့် forms တို့ကို package တစ်ခုတည်းတွင် ပါဝင်ကာ SSR နှင့် deployment adapter များကို Experimental (စမ်းသပ်ဆဲ) ဟု တံဆိပ်ကပ်ထားသည်။',
+    keywords: 'မိတ်ဆက် အကျဉ်းချုပ် စတင်ရန် အခြေခံ onekit introduction overview framework reactive typescript getonekit beginner tutorial learn',
+    blocks: [
+      '<strong>OneKit JS</strong> သည် TypeScript ကို ဦးစားပေးထားသော reactive UI runtime တစ်ခုဖြစ်ပြီး router၊ store၊ QueryClient၊ forms နှင့် security helper များကို အသေးစိတ်ခွဲထားသော entrypoint များဖြင့် <strong>package တစ်ခုတည်းတွင်</strong> ပါဝင်ကာ Fetch နှင့် ကိုက်ညီသော server API လည်း ပါရှိသည်။ SSR string rendering တွင် Stable (တည်ငြိမ်ပြီး) အခြေခံအဆင့် ရှိပြီး streaming SSR၊ prerender/SSG၊ ISR၊ RSC ပုံစံ record များနှင့် edge/deployment adapter များသည် <strong>Experimental (စမ်းသပ်ဆဲ)</strong> ဖြစ်သည်။ အောက်ခံတွင် React၊ Vue သို့မဟုတ် Svelte dependency မရှိဘဲ React၊ Next.js သို့မဟုတ် NestJS ကို တိုက်ရိုက်အစားထိုးသုံးနိုင်သည့် အရာလည်း မဟုတ်ပါ။',
+      '<code>reactive</code> object တစ်ခုတည်းဖြင့် စတင်နိုင်ပြီး runtime ကြီးကြီးမားမား သို့မဟုတ် သတ်မှတ်ထားသော architecture တစ်ခုကို လက်ခံစရာမလိုဘဲ component၊ route နှင့် server အခြေပြု project များအထိ တိုးချဲ့သွားနိုင်သည်။ ဤ documentation site ကိုယ်တိုင်ကိုပင် OneKit + Tailwind CSS ဖြင့် တည်ဆောက်ထားသည် — အောက်က counter၊ routing၊ search နှင့် theme toggle တို့အားလုံးသည် live ဖြစ်နေသော OneKit state များဖြစ်သည်။',
+      { title: 'တိုက်ရိုက်: reactive counter', blurb: '<code>getonekit/reactive</code> မှ <code>reactive()</code> + <code>effect()</code> ဖြင့် မောင်းနှင်ထားပြီး ယခုစာမျက်နှာပေါ်တွင် အမှန်တကယ် run နေသည်။' },
+      'Beginner အတွက် အတွေးပုံစံ',
+      'Framework များနှင့် အသစ်ဖြစ်နေပါက စာကြောင်းတစ်ကြောင်းကိုသာ မှတ်ထားပါ — <strong>သင်က state ကို ပြောင်းလိုက်ပြီး OneKit က ထို state ကို ဖတ်ထားသော စာမျက်နှာ၏ အပိုင်းများကို update လုပ်ပေးသည်။</strong> Click တစ်ခုပြီးတိုင်း DOM node များကို ကိုယ်တိုင်ရှာပြီး စာသားပြန်ရေးစရာ မလိုပါ။ State သည် အမှန်တရား၏ အရင်းအမြစ်ဖြစ်ပြီး screen သည် ၎င်း၏ ရောင်ပြန်ဟပ်မှုဖြစ်သည်။',
+      [
+        '<strong>State</strong> ဆိုသည်မှာ သင်၏ data ဖြစ်သည် — အရေအတွက်၊ todo စာရင်း၊ လက်ရှိ user စသည်တို့ ဖြစ်သည်။',
+        '<strong>Effect</strong> ဆိုသည်မှာ state ကို ဖတ်ပြီး ၎င်းဖြင့် တစ်ခုခုလုပ်သော code ဖြစ်သည် — ဥပမာ အရေအတွက်ကို heading ထဲသို့ ရေးထည့်ခြင်းမျိုး ဖြစ်သည်။ Effect က ဘာဖတ်ခဲ့သည်ကို OneKit က မှတ်ထားပြီး ထို data ပြောင်းလဲသောအခါ ပြန် run ပေးသည်။',
+        '<strong>Component</strong> ဆိုသည်မှာ state၊ template (HTML ပုံသဏ္ဌာန်) နှင့် event handler များကို ပြန်သုံးနိုင်သော UI အပိုင်းတစ်ခုအဖြစ် ထုပ်ပိုးထားခြင်း ဖြစ်သည်။',
+        '<strong>Router၊ store၊ query client နှင့် forms</strong> တို့သည် ထိုအယူအဆကိုပင် app အဆင့်တွင် အသုံးပြုခြင်းဖြစ်သည် — route များက မည်သည့် screen ပြမည်ကို ဆုံးဖြတ်သည်၊ store က screen များအကြား state ကို မျှဝေသည်၊ query client က server data ကို cache လုပ်သည်၊ forms က တန်ဖိုးများနှင့် validation error များကို စောင့်ကြည့်သည်။',
+      ],
+      'ပထမနေ့တွင် ထိုအရာအားလုံး မလိုအပ်ပါ။ ဤ site ပေါ်ရှိ သင်ယူမှုအစီအစဉ်သည် တမင်စီစဉ်ထားခြင်းဖြစ်သည် — install လုပ်ပါ၊ counter တစ်ခု run ပါ၊ <a href="/tutorial">Tutorial</a> app သုံးခုကို တည်ဆောက်ပါ၊ ထို့နောက် သင်သုံးနေသော အပိုင်းအတွက် concept စာမျက်နှာများကို ဖတ်ပါ။',
+      'ဘာတွေ ပါဝင်သလဲ',
+      {
+        head: ['နယ်ပယ်', 'ရရှိမည့်အရာ', 'Entrypoint'],
+        rows: [
+          ['Reactivity', '<code>reactive</code>, <code>effect</code>, <code>computed</code>, <code>watch</code>, <code>batch</code>, <code>nextTick</code>', '<code>getonekit/reactive</code>'],
+          ['Components', '<code>defineComponent</code>, <code>register</code>, <code>create</code>, <code>mount</code>, lifecycle hook များ၊ props validation', '<code>getonekit/components</code>'],
+          ['Templates &amp; JSX', 'Interpolation၊ <code>ok-if</code>/<code>ok-for</code>/<code>ok-model</code> directive များ၊ <code>.okjs</code> SFC များ၊ automatic JSX runtime၊ VDOM <code>h()</code>', '<code>getonekit/template</code>, <code>getonekit/jsx</code>'],
+          ['Router', 'History/hash/memory mode များ၊ params၊ guards၊ async loaders၊ nested layouts၊ file routes', '<code>getonekit/router</code>'],
+          ['Store', 'state၊ getters၊ actions၊ <code>$patch</code>/<code>$reset</code>/<code>$subscribe</code> ပါသော <code>defineStore</code>', '<code>getonekit/store</code>'],
+          ['Data fetching', '<code>QueryClient</code>: dedupe၊ stale-time၊ tags၊ opt-in eviction နှင့် serial mutation queue', '<code>getonekit/query</code>'],
+          ['Forms', '<code>createForm</code>: typed values၊ touched state၊ sync/async validation၊ guarded submit', '<code>getonekit/forms</code>'],
+          ['Server', 'Fetch နှင့် ကိုက်ညီသော <code>createApi()</code>၊ SSR၊ streaming၊ prerender/SSG၊ ISR၊ edge adapters', '<code>getonekit/ssr</code>, <code>getonekit/prerender</code>, <code>getonekit/isr</code>, <code>getonekit/edge</code>'],
+          ['Tooling', 'CLI (<code>create</code>/<code>dev</code>/<code>build</code>/<code>preview</code>/<code>test</code>)၊ Vite plugin၊ testing helpers', '<code>getonekit/vite</code>, <code>getonekit/testing</code>'],
+        ],
+      },
+      'Package တွင် <strong>public entrypoint 27 ခု</strong> (root နှင့် feature subpath 26 ခု) ပါဝင်ပြီး <strong>documented export 950 ခု</strong> ရှိသည်။ ပုံမှန် application များအတွက် root မှ import လုပ်ပါ၊ သို့မဟုတ် ရည်ရွယ်ချက်နှင့် tree-shaking boundary ကို ရှင်းရှင်းလင်းလင်း ဖြစ်စေလိုပါက subpath မှ import လုပ်ပါ။ <a href="/api">API reference အကျဉ်းချုပ်</a> ကို ကြည့်ပါ။',
+      'ဒီဇိုင်းမူဝါဒများ',
+      [
+        '<strong>တဖြည်းဖြည်းချင်း လက်ခံသုံးစွဲနိုင်ခြင်း။</strong> Widget တစ်ခုတည်းတွင် OneKit ကို ထည့်သုံးပါ၊ သို့မဟုတ် app တစ်ခုလုံး — frontend နှင့် Fetch နှင့် ကိုက်ညီသော backend — ကို ၎င်းဖြင့် တည်ဆောက်ပါ။',
+        '<strong>အလိုအလျောက် စောင့်ကြည့်သော reactivity။</strong> Vue ကဲ့သို့ Proxy အခြေပြုဖြစ်သည် — dependency array များ မလိုအပ်၊ memo/callback စာရင်းလုပ်စရာ မလိုအပ်ပါ။ DOM၊ events နှင့် cleanup တို့သည် ပွင့်လင်းမြင်သာနေဆဲ ဖြစ်သည်။',
+        '<strong>အားလုံးပါဝင်သော်လည်း အသေးစိတ်ခွဲထားသည်။</strong> Router၊ store၊ query၊ forms နှင့် security helper များသည် package တွင် ပါဝင်သော်လည်း တစ်ခုချင်းစီတွင် ကိုယ်ပိုင် entrypoint ရှိသောကြောင့် မသုံးသော code များသည် tree-shake ဖြစ်ပြီး ဖယ်ရှားခံရသည်။',
+        '<strong>ရိုးသားသော stability တံဆိပ်များ။</strong> Core သည် Stable ဖြစ်သည်၊ streaming SSR၊ prerender/SSG၊ ISR၊ file-route composition၊ RSC ပုံစံ record များနှင့် edge adapter များကို Experimental ဟု တံဆိပ်ကပ်ထားသည်။ ကွက်လပ်များကို ရှင်းရှင်းလင်းလင်း ဖော်ပြထားသည်ကို <a href="/positioning">Positioning</a> တွင် ကြည့်ပါ။',
+        '<strong>မြန်မာဦးစား သင်ယူမှုလမ်းကြောင်း။</strong> OneKit တွင် global framework များတွင် မရှိသော မြန်မာ documentation နှင့် course လှေကား (AtuThin + Mm Code) ပါရှိသည်။',
+      ],
+      'လိုအပ်ချက်များ',
+      'Node.js အနိမ့်ဆုံးလိုအပ်ချက်ကို ခွဲထားသည် — library နှင့် CLI သည် <strong>&gt;= 20.19</strong> (<code>engines: &gt;=20.19</code>) လိုအပ်ပြီး ထုတ်လုပ်ပေးသော starter project များသည် Vite 7 ကို သုံးကာ <code>engines: ^20.19.0 || &gt;=22.12.0</code> ဟု ကြေညာထားသည် — ထို့ကြောင့် starter development/build အတွက် Node 20 လမ်းကြောင်းတွင် 20.19+ သို့မဟုတ် 22.12+ လိုအပ်သည် (Node 18/21 နှင့် 22.0–22.11 တို့ကို starter toolchain အတွက် မပံ့ပိုးပါ)။ TypeScript declaration များသည် package ထဲတွင် ပါဝင်သည် — သီးခြား <code>@types</code> package မလိုအပ်ပါ။ OneKit သည် MIT လိုင်စင် ဖြစ်သည်။',
+      'စာဖတ်သူအသစ်များ၏ အဖြစ်များသော အမှားများ',
+      [
+        '<strong>Entrypoint 27 ခုလုံးကို အရင်သင်ယူရန် ကြိုးစားခြင်း။</strong> <a href="/recommended-path">Recommended Path</a> က သင်အမှန်တကယ် လိုအပ်သော အစုအသေးကို ဖော်ပြထားသည်၊ ကျန်သည်များသည် opt-in ဖြစ်သည်။',
+        '<strong>Experimental ကို Stable ကဲ့သို့ သဘောထားခြင်း။</strong> Streaming SSR၊ prerender/SSG၊ ISR၊ file-route composition၊ RSC ပုံစံ record များနှင့် edge adapter များသည် ပုံသဏ္ဌာန် ပြောင်းလဲနိုင်သေးသည် — စာမျက်နှာတိုင်းရှိ တံဆိပ်များက မည်သည်က မည်သည်ဖြစ်ကြောင်း ပြောပြထားသည်။',
+        '<strong>React/Next.js မိတ္တူတစ်ခုကို မျှော်လင့်ခြင်း။</strong> OneKit တွင် ကိုယ်ပိုင် reactivity နှင့် template model ရှိသည်၊ အယူအဆများ လွှဲပြောင်းသုံးနိုင်သော်လည်း API များသည် တစ်ခုချင်း တိုက်ရိုက်ကူးယူ၍ မရပါ။',
+        '<strong>State ပြောင်းပြီးနောက် DOM ကို ကိုယ်တိုင် update လုပ်ခြင်း။</strong> Effect သို့မဟုတ် template တစ်ခုက state ကို ဖတ်ထားပါက ၎င်းသည် အလိုအလျောက် update ဖြစ်သွားသည် — DOM ကို ကိုယ်တိုင်ရေးခြင်းသည် ပုံမှန်အားဖြင့် state သည် reactive မဖြစ်ခဲ့ကြောင်း ဆိုလိုသည် (<a href="/reactive">Reactive State</a> ကို ကြည့်ပါ)။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'အထက်က live counter ကို အကြိမ်အနည်းငယ် click လုပ်ပါ၊ ထို့နောက် <a href="/tutorial">Tutorial</a> ကို ဖွင့်ပြီး ထို counter ကိုပင် စာကြောင်းချင်းစီ ကိုယ်တိုင် တည်ဆောက်ကြည့်ပါ။' },
+      { title: 'ဒီမှာ အသစ်လား?', html: '<a href="/installation">Installation</a>၊ <a href="/quick-start">Quick Start</a>၊ ထို့နောက် <a href="/recommended-path">Recommended Path</a> ကို လိုက်လုပ်ပါ — Stable နှင့် Experimental တံဆိပ်များနှင့်အတူ အနည်းဆုံး API အစုနှင့် ပုံမှန် workflow ဖြစ်သည်။' },
+    ],
+  },
+  '/installation': {
+    title: 'တပ်ဆင်ခြင်း (Installation)',
+    description: 'getonekit ကို npm မှ install လုပ်ပါ၊ creator ဖြင့် app အသစ်တစ်ခု scaffold လုပ်ပါ၊ သို့မဟုတ် CDN မှ browser build ကို load လုပ်ပါ။',
+    keywords: 'တပ်ဆင်ခြင်း install npm getonekit create-onekit cdn unpkg setup node စတင်ရန် beginner tutorial',
+    blocks: [
+      '<strong>ဤစာမျက်နှာ လုပ်ဆောင်ပေးသည်မှာ:</strong> <code>getonekit</code> ကို နည်းလမ်းသုံးမျိုးထဲမှ တစ်ခုဖြင့် သင့်စက်ပေါ်သို့ ရောက်စေသည်။ <strong>သုံးမျိုး ရှိရသည့် အကြောင်းမှာ:</strong> app အသစ်တစ်ခုသည် အဆင်သင့် project scaffold ကို လိုချင်သည်၊ ရှိပြီးသား project သည် library ကိုသာ လိုချင်သည်၊ ငါးမိနစ် စမ်းသပ်မှုသည် build tool လုံးဝ မလိုချင်ပါ။ အတန်းတစ်ခုကိုသာ အတိအကျ ရွေးပါ —',
+      {
+        head: ['သင့်အခြေအနေ', 'သုံးရန်', 'ရရှိမည့်အရာ'],
+        rows: [
+          ['App အသစ် စတင်ခြင်း', '<code>npx @zepalang/create-onekit my-app</code>', 'OneKit ချိတ်ဆက်ပြီးသား Vite + TypeScript starter'],
+          ['ရှိပြီးသား project ထဲသို့ OneKit ထည့်ခြင်း', '<code>npm i getonekit</code>', 'Library သာ ဖြစ်ပြီး ကိုယ်ပိုင် tooling ကို ဆက်သုံးနိုင်သည်'],
+          ['HTML ဖိုင်တစ်ခုတည်းတွင် စမ်းကြည့်ခြင်း', 'အောက်က CDN build', 'Bundler မလိုသော global <code>OneKit</code> object'],
+        ],
+      },
+      [
+        '<code>node --version</code> ဖြင့် သင့် Node version ကို အရင်စစ်ပါ — starter သည် Node 20 လမ်းကြောင်းတွင် 20.19+ သို့မဟုတ် 22.12+ လိုအပ်သည် (<a href="/">လိုအပ်ချက်များ</a> ကို ကြည့်ပါ)။',
+        'Project ရှိသင့်သော folder မှ သင့်အတန်းအတွက် command ကို run ပါ။',
+        'Dev server ကို စတင်ပါ (scaffold လုပ်ထားသော app တွင် <code>npm run dev</code>) ပြီး ၎င်းထုတ်ပြသော URL ကို ဖွင့်ပါ။ Starter စာမျက်နှာ ပေါ်လာပါက installation အောင်မြင်ပါပြီ — ဤနေရာနောက်ပိုင်းအားလုံးသည် code ရေးခြင်း ဖြစ်သည်။',
+      ],
+      'ရှိပြီးသား project ထဲသို့ ထည့်ပါ',
+      'သင်သုံးသော feature များကိုသာ import လုပ်ပါ။ Root entrypoint သည် tree-shakeable ဖြစ်ပြီး feature subpath များက boundary ကို ရှင်းလင်းစေသည် —',
+      'Project အသစ် ဖန်တီးပါ',
+      'Official creator က Vite + TypeScript starter ကို scaffold လုပ်ပေးသည် (JavaScript အတွက် <code>--javascript</code> သို့မဟုတ် <code>--template js</code> ကို သုံးပါ) —',
+      'CLI သည် <code>getonekit</code> package ကိုယ်တိုင်ထဲတွင်လည်း ပါဝင်သည်။ ၎င်း၏ executable အမည်မှာ <code>onekit</code> ဖြစ်သောကြောင့် <code>npx</code> ဖြင့် ရှင်းလင်းသော package ပုံစံကို သုံးပါ —',
+      { title: 'ဘာကြောင့် npx onekit မသုံးသင့်တာလဲ?', html: '<code>npx onekit create my-app</code> သည် <code>getonekit</code> က ထုတ်ပေးသော <code>onekit</code> binary ကို မဟုတ်ဘဲ <code>onekit</code> အမည်ရှိ package ကို ရှာဖွေပြီး <em>could not determine executable to run</em> ဟူသော error ဖြင့် ကျရှုံးနိုင်သည်။ <code>npx @zepalang/create-onekit</code> သို့မဟုတ် အထက်က <code>--package=getonekit</code> ပုံစံကို သုံးပါ။' },
+      'Browser CDN build',
+      'Bundler မပါဘဲ အမြန်စမ်းသပ်ရန်အတွက် browser build ကို load လုပ်ပါ — ၎င်းက global <code>OneKit</code> ကို ထုတ်ပေးသည် —',
+      'Renderer က user ထိန်းချုပ်သော URL/event/style တန်ဖိုးများကို policy အရ စစ်ထုတ်ပေးသော်လည်း မယုံကြည်ရသော input ကို raw-markup helper များထံသို့ ဘယ်သောအခါမှ မပေးပါနှင့်။',
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong><code>npx onekit</code> ကို run ခြင်း။</strong> အထက်က သတိပေးချက်က ရှင်းပြထားသည့်အတိုင်း ၎င်းသည် အခြား package တစ်ခုကို ရှာဖွေသည်။ <code>npx @zepalang/create-onekit</code> ကို သုံးပါ။',
+        '<strong>Folder အသစ်ထဲတွင် <code>npm install</code> ကို ကျော်သွားခြင်း။</strong> Scaffold က ဖိုင်များကို ဖန်တီးပေးသည်၊ <code>npm run dev</code> အလုပ်လုပ်မီ dependency များကို install လုပ်ရန် လိုအပ်နေသေးသည်။',
+        '<strong>Node အဟောင်းကို သုံးခြင်း။</strong> Library ကိုယ်တိုင်က &gt;= 20.19 သာ လိုအပ်သော်လည်း Node 18၊ 21 နှင့် 22.0–22.11 တို့ကို starter toolchain အတွက် မပံ့ပိုးပါ။',
+        '<strong>OneKit အတွက် <code>@types/...</code> package များကို install လုပ်ခြင်း။</strong> TypeScript declaration များသည် <code>getonekit</code> ထဲတွင် ပါဝင်သည်၊ ထပ်ထည့်စရာ ဘာမှမရှိပါ။',
+        '<strong>အရွယ်အစား အရေးကြီးသော code တွင် အရာအားလုံးကို root မှ import လုပ်ခြင်း။</strong> အလုပ်လုပ်သော်လည်း <code>getonekit/reactive</code> ကဲ့သို့ subpath import က tree-shaking boundary ကို ရှင်းလင်းစေသည်။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'ပစ်ထားနိုင်သော app တစ်ခုကို scaffold လုပ်ပါ၊ <code>npm run dev</code> ကို run ပါ၊ starter ထဲရှိ စာသားတစ်လုံးကို ပြောင်းပြီး စာမျက်နှာ update ဖြစ်သွားသည်ကို ကြည့်ပါ။ ထို edit-save-refresh loop သည် ဤနေရာမှစပြီး သင်၏ workflow တစ်ခုလုံး ဖြစ်သည်။' },
+      'Bundle အရွယ်အစား၊ ရိုးသားစွာ',
+      'Full root bundle သည် မသေးငယ်ပါ — <code>dist/onekit.esm.min.js</code> သည် 188 KB ခန့် (~58 KB gzip) ရှိသည်။ ESM သုံးစွဲသူများသည် မှန်ကန်သော <code>sideEffects</code> allowlist နှင့်အတူ per-module output ကို ရရှိသောကြောင့် tree-shaking အလုပ်လုပ်သည် — <code>{ reactive, effect }</code> ကိုသာ import လုပ်ခြင်းသည် ခန့်မှန်းခြေ <strong>4.0 KB minified / 1.7 KB gzip</strong> (Rollup) ရှိသည်။ အရွယ်အစား အရေးကြီးသော code တွင် <code>getonekit/reactive</code> ကဲ့သို့ subpath import များကို ဦးစားပေးပါ။',
+      'Install footprint ကို တိုင်းတာထားသည် — သန့်ရှင်းသော <code>npm i getonekit</code> သည် <code>node_modules</code> <strong>package 2 ခု၊ ~12 MB</strong> ကို install လုပ်သည် (3.2.2 မှ စတင်ပြီး CLI library build များအတွက် Rollup + TypeScript တို့သည် optional peer များဖြစ်သည်)။ Runtime bundle သည် tree-shake ဖြစ်သည် — reactive သာ import လုပ်ခြင်းသည် <strong>~4 KB minified</strong> ရှိသည်။',
+      'Version',
+      'ဤ documentation သည် <strong>getonekit 3.2.2</strong> ကို လွှမ်းခြုံထားသည်။ သင်စမ်းသပ်ခဲ့သော version အတိအကျကို pin လုပ်ထားပါ။ Release note များသည် <a href="/changelog">Changelog</a> စာမျက်နှာပေါ်တွင် ရှိသည်။',
+    ],
+  },
+  '/quick-start': {
+    title: 'အမြန်စတင်ခြင်း (Quick Start)',
+    description: 'သင်၏ ပထမဆုံး OneKit app ကို တည်ဆောက်ပါ — reactive state၊ component တစ်ခု နှင့် store အခြေပြု todo စာရင်း။',
+    keywords: 'အမြန်စတင်ခြင်း quick start tutorial beginner counter todo first app createApp state derive learn ပထမဆုံး app',
+    blocks: [
+      '<strong>သင်တည်ဆောက်မည့်အရာ:</strong> run နေသော starter app တစ်ခု၊ reactive counter တစ်ခု၊ ထိုအယူအဆကိုပင် component အဖြစ်၊ နှင့် store အခြေပြု todo စာရင်းတစ်ခု ဖြစ်သည်။ <strong>ဤအစီအစဉ် ဖြစ်ရသည့် အကြောင်းမှာ:</strong> အဆင့်တိုင်းက အယူအဆအသစ် တစ်ခုတည်းကိုသာ ထည့်ပေးသောကြောင့် တစ်ခုခု ပျက်သွားသောအခါ မည်သည့်အဆင့်က ဖြစ်စေခဲ့သည်ကို သိနိုင်သည်။ ပိုနှေးပြီး စာကြောင်းတိုင်းကို ရှင်းပြထားသော version ကို လိုချင်ပါက ဤစာမျက်နှာပြီးနောက် <a href="/tutorial">Tutorial</a> ကို လုပ်ပါ။',
+      '1. Scaffold လုပ်ပြီး run ပါ',
+      'ထုတ်လုပ်ပေးသော project သည် Vite app တစ်ခုဖြစ်သည် — OneKit သည် global runtime နှင့် custom compiler မလိုအပ်ပါ။ ပုံမှန် ပုံသဏ္ဌာန်မှာ —',
+      '2. သင်၏ ပထမဆုံး reactive UI',
+      'အသေးဆုံးနှင့် အသုံးဝင်သော OneKit program သည် reactive object တစ်ခုနှင့် effect တစ်ခု ဖြစ်သည်။ <code>reactive()</code> က object ကို Proxy ဖြင့် ထုပ်ပိုးပေးသည်၊ <code>effect()</code> က ၎င်းဖတ်ခဲ့သော property တစ်ခု ပြောင်းလဲတိုင်း ပြန် run သည် —',
+      'ထို code ကို စာကြောင်းချင်း ဖတ်ပါ — <code>reactive({ count: 0 })</code> က စောင့်ကြည့်ထားသော state ကို ဖန်တီးသည်၊ <code>effect(...)</code> က ချက်ချင်း တစ်ကြိမ် run သည် (ထို့ကြောင့် button တွင် <code>Count: 0</code> ပြသည်) ပြီး <code>state.count</code> ကို ဖတ်ခဲ့ကြောင်း မှတ်တမ်းတင်ထားသည်၊ click handler က နံပါတ်ကိုသာ ပြောင်းသည်။ Button စာသားကို ဘယ်သူမှ ကိုယ်တိုင် update မလုပ်ပါ — ၎င်းဖတ်ခဲ့သော တန်ဖိုး ပြောင်းလဲသွားသောကြောင့် effect က ပြန် run သည်။ ထို loop — <em>state ကို ပြောင်း၊ UI က လိုက်ပါ</em> — သည် framework တစ်ခုလုံးကို အသေးစား ပုံစံဖြင့် ပြထားခြင်းဖြစ်သည်။',
+      { title: 'တိုက်ရိုက် စမ်းကြည့်ပါ', blurb: 'ထိုပုံစံအတိုင်းပင် ဤနေရာတွင် run နေသည် — reactive count တစ်ခု၊ ၎င်းကို render လုပ်သော effect တစ်ခု နှင့် state ကို ပြောင်းလဲသော button များ။' },
+      '3. Beginner ဦးစား app API',
+      'App အသစ်တစ်ခုအတွက် ergonomic layer က အယူအဆများကို သေးငယ်အောင် ထိန်းထားသည် — state အတွက် <code>state()</code> (object များသည် reactive proxy ဖြစ်လာပြီး primitive များသည် ရှင်းလင်းသော <code>.value</code> ref များ ဖြစ်လာသည်)၊ derived တန်ဖိုးများအတွက် <code>derive()</code>၊ effect များအတွက် <code>watchEffect()</code> နှင့် mount လုပ်ရန် <code>createApp()</code> ဖြစ်သည် —',
+      'အဆင့်နိမ့်ပိုင်း API များ (<code>reactive</code>, <code>effect</code>, <code>watch</code>, <code>register</code>, <code>create</code>, <code>mount</code>) ကို အဆင့်မြင့် application များအတွက် အပြည့်အဝ ဆက်လက်ပံ့ပိုးထားသည်။',
+      '4. Store အခြေပြု todo စာရင်း',
+      'Global state သည် <a href="/store">store</a> တစ်ခုတွင် နေထိုင်သည်။ ဤသည်မှာ repository todo ဥပမာ၏ ပုံသဏ္ဌာန်ဖြစ်သည် — action များက <code>this.$state</code> ကို ပြောင်းလဲပြီး effect တစ်ခုက ၎င်းမှ render လုပ်သည် —',
+      { title: 'တိုက်ရိုက်: todo mini-app', blurb: '<code>computed()</code> remaining count ပါသော reactive စာရင်းတစ်ခု။ Item များကို ထည့်ပါ၊ toggle လုပ်ပါ၊ ဖယ်ရှားပါ — အကျဉ်းချုပ်က အလိုအလျောက် update ဖြစ်သွားသည်။' },
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong>Primitive state တွင် <code>.value</code> ကို မေ့သွားခြင်း။</strong> <code>state(0)</code> နှင့် <code>derive(...)</code> တို့သည် ရလဒ်ကို <code>.value</code> ထဲတွင် ထိန်းထားသည်၊ <code>state({ items: [] })</code> ကဲ့သို့ object state ကို တိုက်ရိုက်ဖတ်ပြီး <code>.value</code> မလိုအပ်ပါ။',
+        '<strong>မရှိသော element တစ်ခုသို့ mount လုပ်ခြင်း။</strong> <code>app.mount(\'#app\')</code> သည် သင်၏ <code>index.html</code> ထဲတွင် <code>id="app"</code> ပါသော element တစ်ခု လိုအပ်သည်။',
+        '<strong>State ကို ပြင်ဆင်သော်လည်း update မမြင်ရခြင်း။</strong> တန်ဖိုးသည် အမှန်တကယ် reactive ဖြစ်ကြောင်း (<code>reactive()</code>/<code>state()</code> ဖြင့် ဖန်တီးထားကြောင်း) နှင့် template သို့မဟုတ် effect က ၎င်းကို ဖတ်ကြောင်း စစ်ပါ — မဖတ်ထားသော state တွင် update လုပ်စရာ ဘာမှမရှိပါ။',
+        '<strong>Store ဆီသို့ ချက်ချင်း လှမ်းခြင်း။</strong> Local state ကို အရင်သုံးပါ၊ screen နှစ်ခုက data အတူတူကို မျှဝေသောအခါမှ store က ၎င်း၏နေရာကို ရရှိသည် (Tutorial အပိုင်း 3 က ထိုအခိုက်အတန့်ကို ပြထားသည်)။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'Counter code ထဲတွင် စတင် count ကို 10 သို့ ပြောင်းပြီး label ကို သင့်ကိုယ်ပိုင် စကားလုံးများသို့ ပြောင်းပါ။ ထို့နောက် 1 ကို နုတ်ပေးသော ဒုတိယ button တစ်ခု ထည့်ပါ — <code>state.count</code> ကို ပြောင်းသော click handler တစ်ခုသာ ထပ်လိုအပ်သည်။' },
+      'နောက်အဆင့်များ',
+      [
+        '<a href="/tutorial">Tutorial: App သုံးခု တည်ဆောက်ပါ</a> — counter၊ todo နှင့် multi-page app ကို အဆင့်ဆင့် ရှင်းပြထားသည်။',
+        '<a href="/recommended-path">Recommended Path</a> — ဤနေရာမှ အနည်းဆုံး API အစုနှင့် ပုံမှန် workflow။',
+        '<a href="/reactive">Reactive State</a> — အရာအားလုံး၏ အောက်ခံဖြစ်သော model။',
+        '<a href="/components">Components</a> နှင့် <a href="/templates">Templates &amp; Directives</a> — သင်၏ UI ကို ဖွဲ့စည်းပါ။',
+        '<a href="/router">Router</a>၊ <a href="/store">Store</a> နှင့် <a href="/data-fetching">Data Fetching</a> — full app တစ်ခုအထိ တိုးချဲ့ပါ။',
+      ],
+    ],
+  },
+  '/recommended-path': {
+    title: 'အကြံပြုလမ်းကြောင်း (Recommended Path)',
+    description: 'အနည်းဆုံး OneKit API အစုနှင့် ပုံမှန် workflow — install၊ create၊ reactive state၊ component/template၊ loader များပါသော router၊ store၊ ထို့နောက် build နှင့် test။',
+    keywords: 'အကြံပြုလမ်းကြောင်း recommended path minimal api workflow install create reactive component template router loader loading error store build test stable experimental',
+    blocks: [
+      'OneKit တွင် entrypoint 27 ခုနှင့် documented export 950 ခု ရှိသည် — ၎င်းတို့အများစုကို သင်မလိုအပ်ပါ။ ဤစာမျက်နှာသည် ထင်မြင်ချက်ပါသော ပုံမှန်လမ်းကြောင်းဖြစ်သည် — API အစုအသေးတစ်ခုကို သင်ပုံမှန်လက်ခံမည့် အစီအစဉ်အတိုင်း စီထားပြီး အပိုင်းတိုင်းကို <strong>Stable (တည်ငြိမ်ပြီး)</strong> သို့မဟုတ် <strong>Experimental (စမ်းသပ်ဆဲ)</strong> ဟု တံဆိပ်ကပ်ထားသည်။ ဥပမာတိုင်းကို ဤ site ပေါ်ရှိ ရှိပြီးသား guide များမှ ကူးယူထားသည်။',
+      'အနည်းဆုံး API အစု',
+      {
+        head: ['အဆင့်', 'ဤအရာများကို သင်ယူပါ', 'တံဆိပ်'],
+        rows: [
+          ['Reactive state', '<code>reactive</code>, <code>effect</code>, <code>computed</code> (သို့မဟုတ် beginner layer: <code>state</code>, <code>derive</code>, <code>watchEffect</code>)', '<strong>Stable</strong>'],
+          ['Component + template', '<code>template</code> ပါသော <code>createApp</code>၊ သို့မဟုတ် <code>defineComponent</code> / <code>register</code> / <code>create</code> / <code>mount</code>၊ <code>{{…}}</code>, <code>ok-if</code>, <code>ok-for</code>, <code>ok-model</code>, <code>ok-on</code>', '<strong>Stable</strong>'],
+          ['Router + data', '<code>createRouter</code>, route <code>loader</code>, <code>createRouterView</code>, <code>createLoadingBoundary</code>, <code>createErrorBoundary</code>', '<strong>Stable</strong> အခြေခံအဆင့်'],
+          ['မျှဝေထားသော state', '<code>defineStore</code> (state, getters, actions, <code>$patch</code>/<code>$reset</code>/<code>$subscribe</code>)', '<strong>Stable</strong>'],
+          ['Server data cache', '<code>createQueryClient</code> — loader/direct fetch များတွင် dedupe၊ stale-time သို့မဟုတ် invalidation လိုအပ်သောအခါမှသာ', '<strong>Stable</strong> အခြေခံအဆင့်'],
+          ['Forms', '<code>createForm</code> — form တစ်ခုတွင် typed values နှင့် validation လိုအပ်သောအခါမှသာ', '<strong>Stable</strong>'],
+          ['SSR / prerender / ISR / edge', '<code>renderToString</code> + hydration (Stable အခြေခံအဆင့်)၊ streaming၊ prerender/SSG၊ ISR၊ file-route composition၊ RSC ပုံစံ record များ၊ edge adapters', '<strong>Experimental</strong> — ရည်ရွယ်ချက်ရှိရှိ လက်ခံပါ၊ <a href="/ssr">SSR &amp; Prerender</a> ကို ကြည့်ပါ'],
+        ],
+      },
+      'ပုံမှန် application များအတွက် root (<code>getonekit</code>) မှ import လုပ်ပါ၊ tree-shaking boundary ကို ရှင်းလင်းစေလိုပါက subpath (<code>getonekit/reactive</code>, <code>getonekit/router</code>, <code>getonekit/store</code>…) ကို သုံးပါ။',
+      '1. Install လုပ်ပြီး create လုပ်ပါ — Stable',
+      'App အသစ် (Vite + TypeScript starter၊ starter toolchain အတွက် Node <code>^20.19.0 || &gt;=22.12.0</code>၊ library/CLI အတွက် <code>&gt;=20.19</code>) —',
+      'ရှိပြီးသား project: <code>npm i getonekit</code> ပြီး သင်သုံးသည်ကိုသာ import လုပ်ပါ။ သန့်ရှင်းသော install သည် <code>node_modules</code> package 2 ခု / ~12 MB ဖြစ်သည် (3.2.2 မှ စတင်ပြီး Rollup + TypeScript တို့သည် CLI library build များအတွက် optional peer များဖြစ်သည်)၊ reactive သာ runtime code သည် ~4 KB minified အထိ tree-shake ဖြစ်သည်။ <a href="/installation">Installation</a> ကို ကြည့်ပါ။',
+      '2. Reactive state ကို အရင်လုပ်ပါ — Stable',
+      'Reactive object တစ်ခုနှင့် effect တစ်ခုဖြင့် စတင်ပါ၊ ကိုယ်တိုင်ပြန်တွက်မည့်အစား derived တန်ဖိုးများအတွက် <code>computed()</code> ကို ထည့်ပါ —',
+      '3. Component နှင့် template — Stable',
+      'UI တွင် ဖွဲ့စည်းပုံ လိုအပ်လာသောအခါ template ပါသော root component တစ်ခုကို mount လုပ်ပါ။ <code>state()</code>/<code>derive()</code> တို့သည် ထို reactivity အပေါ်မှာပင် beginner layer ဖြစ်သည် —',
+      'ပြန်သုံးရန် သို့မဟုတ် props များ လိုအပ်သောအခါမှသာ <code>defineComponent</code>/<code>register</code>/<code>create</code>/<code>mount</code> ဖြင့် အမည်ပေးထားသော component များအဖြစ် ခွဲပါ — <a href="/components">Components</a> နှင့် <a href="/templates">Templates &amp; Directives</a> ကို ကြည့်ပါ။',
+      '4. Loader၊ loading နှင့် error state များပါသော router — Stable အခြေခံအဆင့်',
+      'App တွင် screen တစ်ခုထက်ပိုသောအခါ routing ကို ထည့်ပါ။ Data ကို component ထဲတွင် မဟုတ်ဘဲ route <code>loader</code> ထဲတွင် load လုပ်ပါ၊ commit ဖြစ်ပြီးသား match များကို <code>createRouterView()</code> ဖြင့် render လုပ်ပါ၊ စောင့်ဆိုင်းနေသော/ကျရှုံးသော loader များကို boundary primitive များဖြင့် စောင့်ကြည့်ပါ —',
+      'Loading boundary သည် နောက်ဆုံး loader ကြိုးပမ်းမှုကိုသာ စောင့်ကြည့်သောကြောင့် ဟောင်းသွားသော ပြီးဆုံးမှုများက လက်ရှိ data ကို အစားမထိုးပါ၊ error boundary က loader error ကို လက်ခံရရှိပြီး ပြန်ကြိုးစားရန် <code>reset()</code> ကို ထုတ်ပေးသည်။ <code>queryKey</code> မပါသော route များသည် ပုံမှန် cache မလုပ်သော loader အပြုအမူကို ဆက်ထိန်းထားသည်။ File-based route composition သည် <strong>Experimental</strong> ဖြစ်သည် — အထက်က ရှင်းလင်းသော route array သည် ပုံမှန်ဖြစ်သည်။ <a href="/router">Router</a> ကို ကြည့်ပါ။',
+      '5. မျှဝေထားသော state အတွက် store — Stable',
+      'Screen နှစ်ခုက လိုအပ်သည်အထိ state ကို local ထားပါ၊ ထို့နောက် ၎င်းကို store တစ်ခုထဲသို့ ရွှေ့ပါ။ Action များက <code>this.$state</code> ကို ပြောင်းလဲသည်၊ getter များသည် <code>.value</code> ဖြင့် ဖတ်ရသော computed ref များဖြစ်သည် —',
+      'Server data သည် ပုံမှန်အားဖြင့် store ထဲတွင် မရှိသင့်ပါ — ၎င်းကို route loader / <code>QueryClient</code> ထဲတွင် ထားပြီး client ပိုင်ဆိုင်သော state (cart၊ session UI၊ preferences) ကိုသာ store များထဲတွင် ထည့်ပါ။ <a href="/store">Store</a> နှင့် <a href="/data-fetching">Data Fetching</a> ကို ကြည့်ပါ။',
+      '6. Build နှင့် test — Stable',
+      'CLI က သင့် project script များထံသို့ လွှဲပေးပြီး exit code များကို ထိန်းသိမ်းထားသောကြောင့် CI က ပုံစံနှစ်မျိုးစလုံးကို ခေါ်နိုင်သည် —',
+      'သင်စမ်းသပ်ခဲ့သော <code>getonekit</code> version အတိအကျကို pin လုပ်ထားပါ။ <strong>Experimental</strong> surface တစ်ခုခု (streaming SSR၊ prerender/SSG၊ ISR၊ file routes၊ RSC ပုံစံ record များ၊ edge/provider adapters) ကို လက်ခံမီ ၎င်း၏စာမျက်နှာနှင့် <a href="/positioning">Positioning</a> ကွက်လပ်များကို ဖတ်ပါ — ထို API များသည် ပုံသဏ္ဌာန် ပြောင်းလဲနိုင်သေးသည်။',
+      { title: 'လမ်းကြောင်းတစ်ခုလုံးကို စာကြောင်းတစ်ကြောင်းဖြင့်', html: 'Install → create → <code>reactive</code>/<code>effect</code> → <code>createApp</code> + template → loading/error boundary များပါသော <code>createRouter</code> + loader → မျှဝေထားသော state အတွက် <code>defineStore</code> → <code>onekit build</code> / <code>onekit test</code>။ ကျန်အရာအားလုံးသည် opt-in ဖြစ်သည်။' },
+    ],
+  },
+  '/tutorial': {
+    title: 'Tutorial အပိုင်း 1: Counter',
+    description: 'Beginner tutorial — state၊ effect နှင့် button များပါသော createApp template ဖြင့် reactive counter တစ်ခု တည်ဆောက်ပါ။',
+    keywords: 'tutorial beginner counter build three apps state effect createApp template buttons learn step by step သင်ခန်းစာ အဆင့်ဆင့်',
+    blocks: [
+      '<strong>Tutorial: App သုံးခု တည်ဆောက်ပါ။</strong> အပိုင်းတို သုံးပိုင်းတွင် counter တစ်ခု၊ todo စာရင်းတစ်ခုနှင့် multi-page app တစ်ခုကို တည်ဆောက်ပါမည် — အပိုင်းတိုင်းက အလွှာတစ်ခု ထည့်ပေးသည် — reactive state၊ ထို့နောက် list များနှင့် input များ၊ ထို့နောက် routing နှင့် မျှဝေထားသော state ဖြစ်သည်။ ဤနေရာတွင် သုံးထားသော API တိုင်းသည် concept စာမျက်နှာများမှ Stable core API တစ်ခုဖြစ်သည်၊ Experimental ဘာမှ မလိုအပ်ပါ။',
+      { cards: [
+        { title: 'အပိုင်း 1: Counter (ဤစာမျက်နှာ)', html: 'Reactive state၊ effect တစ်ခုနှင့် button များပါသော template။ အသေးဆုံး ပြည့်စုံသော OneKit app။' },
+        { title: 'အပိုင်း 2: Todo စာရင်း', html: 'List state၊ <code>ok-model</code> input၊ <code>ok-for</code> row များနှင့် derived remaining count။' },
+        { title: 'အပိုင်း 3: Multi-page app', html: 'Params နှင့် loader ပါသော history routing၊ အပြင် store တစ်ခုထဲသို့ ရွှေ့ထားသော မျှဝေ state။' },
+      ] },
+      'မစတင်မီ',
+      [
+        'Node 20 လမ်းကြောင်းတွင် 20.19+ သို့မဟုတ် 22.12+ (starter toolchain အနိမ့်ဆုံးလိုအပ်ချက် — <a href="/installation">Installation</a> ကို ကြည့်ပါ)။',
+        'အခြေခံ HTML နှင့် JavaScript။ နမူနာများတွင် TypeScript ကို သုံးထားသော်လည်း အယူအဆတိုင်းသည် JavaScript တွင်လည်း အတူတူပင် အလုပ်လုပ်သည်။',
+        'အပိုင်းတိုင်းအတွက် 15 မိနစ်ခန့်။ ကူးထည့်မည့်အစား code ကို ကိုယ်တိုင်ရိုက်ပါ — သင်လုပ်မိပြီး ပြင်လိုက်သော အမှားများသည် သင်ယူမှု ဖြစ်ပေါ်ရာနေရာ ဖြစ်သည်။',
+      ],
+      'အဆင့် 1: App ကို scaffold လုပ်ပါ',
+      'Dev server က ထုတ်ပြသော URL ကို ဖွင့်ပါ။ Starter စာမျက်နှာကို မြင်ရပါမည်။ ဤနေရာမှစပြီး အဆင့်တိုင်းတွင် <code>src/main.ts</code> ၏ အကြောင်းအရာများကို အစားထိုးပြီး save လုပ်သောအခါ စာမျက်နှာ update ဖြစ်သွားသည်ကို ကြည့်ပါမည်။ <code>index.html</code> ထဲတွင် <code>id="app"</code> ပါသော element တစ်ခု ပါရှိကြောင်း သေချာပါစေ — ထိုနေရာသည် သင့် app mount လုပ်ရာနေရာ ဖြစ်သည်။',
+      'အဆင့် 2: State နှင့် effect',
+      'ပထမဦးစွာ component လုံးဝမပါသော counter — စောင့်ကြည့်ထားသော data နှင့် ၎င်းကို တုံ့ပြန်သော code သာ ဖြစ်သည်။ ဤ markup ကို <code>index.html</code> ၏ body ထဲတွင် ထည့်ပြီး TypeScript ကို <code>src/main.ts</code> ထဲတွင် ထည့်ပါ —',
+      'အပိုင်းတိုင်း လုပ်ဆောင်သည်မှာ —',
+      [
+        '<code>reactive({ count: 0 })</code> က စောင့်ကြည့်ထားသော state ကို ဖန်တီးသည်။ Effect တစ်ခုအတွင်း <code>state.count</code> ကို ဖတ်ခြင်းက ထို effect ကို subscribe လုပ်စေသည်၊ ၎င်းကို ရေးခြင်းက subscriber များကို အသိပေးသည်။',
+        '<code>effect(() =&gt; { ... })</code> က ချက်ချင်း run သည် — ထို့ကြောင့် စာမျက်နှာတွင် <code>0</code> ပြသည် — ပြီး <code>state.count</code> ကို ဖတ်ခဲ့ကြောင်း မှတ်တမ်းတင်ထားသည်။',
+        'Click handler များက နံပါတ်ကိုသာ ပြောင်းသည်။ ၎င်းတို့သည် DOM ကို ဘယ်သောအခါမှ မထိပါ။ ၎င်းဖတ်ခဲ့သော တန်ဖိုး ပြောင်းလဲသွားသောကြောင့် effect က ပြန် run ပြီး စာသားကို update လုပ်သည်။',
+        '<code>querySelector</code> နောက်က <code>!</code> သည် TypeScript အတွက် "ဤ element ရှိသည်" ဟု ဆိုလိုသည် — HTML ထဲတွင် id တစ်ခုကို အမည်ပြောင်းပါက ဤနေရာတွင်လည်း update လုပ်ပါ။',
+      ],
+      '+ နှင့် − ကို click လုပ်ပါ။ နံပါတ်က လိုက်ပါလာသည်။ ထို loop — <em>state ကို ပြောင်း၊ UI က လိုက်ပါ</em> — သည် နောက်အပိုင်းတိုင်း တည်ဆောက်ထားသော အယူအဆ ဖြစ်သည်။',
+      'အဆင့် 3: ထို counter ကိုပင် component template အဖြစ်',
+      'DOM node များကို ကိုယ်တိုင်ချိတ်ဆက်ခြင်းသည် နံပါတ်တစ်ခုအတွက် အလုပ်လုပ်သော်လည်း template တစ်ခုက HTML ပုံသဏ္ဌာန်ကို တစ်ကြိမ်ကြေညာပြီး OneKit က ၎င်းကို sync ဖြစ်အောင် ထိန်းထားပေးသည်။ <code>src/main.ts</code> ကို ဤအရာဖြင့် အစားထိုးပြီး <code>index.html</code> တွင် <code>&lt;div id="app"&gt;&lt;/div&gt;</code> ရှိကြောင်း သေချာပါစေ —',
+      [
+        '<code>state(0)</code> သည် primitive state ဖြစ်သည် — ရိုးရိုးနံပါတ်တစ်ခုကို တိုက်ရိုက်စောင့်ကြည့်၍ မရသောကြောင့် ၎င်းသည် ref တစ်ခုထဲတွင် နေထိုင်ပြီး <code>count.value</code> ကို ဖတ်/ရေးရသည်။ <code>state({ items: [] })</code> ကဲ့သို့ object state သည် <code>.value</code> မလိုအပ်ပါ — အပိုင်း 2 က ထိုပုံစံကို သုံးသည်။',
+        '<code>setup()</code> က state နှင့် handler function များကို ဖန်တီးပြီး template က သုံးနိုင်သမျှကို ပြန်ပေးသည်။ ပြန်မပေးထားပါက template က ၎င်းကို မမြင်နိုင်ပါ။',
+        '<code>{{count.value}}</code> က တန်ဖိုးကို ထုတ်ပြပြီး ပြောင်းလဲသောအခါ update လုပ်သည် — ဤသည်မှာ အဆင့် 2 မှ ကိုယ်တိုင်လုပ်သော <code>effect</code> ကို အစားထိုးခြင်း ဖြစ်သည်။',
+        '<code>ok-on.click="increment()"</code> က button ကို click လုပ်သောအခါ သင့် handler ကို ခေါ်သည်။ Expression သည် render လုပ်ချိန်တွင် မဟုတ်ဘဲ click လုပ်ချိန်တွင် run သည်။',
+        '<code>createApp(...).mount(\'#app\')</code> က component ကို စာမျက်နှာထဲသို့ ထည့်သည်။ Root component တစ်ခုသည် app အသေးတစ်ခုအတွက် လုံလောက်သည်။',
+      ],
+      { title: 'တိုက်ရိုက်: သင်အခုတင် တည်ဆောက်ခဲ့သော counter', blurb: 'Button များပါသော ထို reactive count အတိုင်းပင် ဤစာမျက်နှာပေါ်တွင် run နေသည်။ ၎င်း၏ အပြုအမူကို သင့် local version နှင့် နှိုင်းယှဉ်ပါ။' },
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong><code>.value</code> ကို မေ့သွားခြင်း။</strong> <code>count += 1</code> သည် ref ကို မပြောင်းပါ၊ <code>count.value += 1</code> က ပြောင်းသည်။ Template ထဲတွင်လည်း <code>{{count.value}}</code> ပင် ဖြစ်သည်။',
+        '<strong>Handler တစ်ခုကို <code>setup()</code> မှ ပြန်မပေးခြင်း။</strong> ထိုအခါ button က template ရှာမတွေ့နိုင်သော အရာတစ်ခုကို ခေါ်သည်။ State နှင့် function များကို အတူတကွ ပြန်ပေးပါ။',
+        '<strong><code>#app</code> element မရှိခြင်း။</strong> <code>mount(\'#app\')</code> သည် <code>index.html</code> ထဲတွင် ထို element လိုအပ်သည်၊ သင့် code တွင် error မရှိဘဲ စာမျက်နှာအလွတ် ဖြစ်နေခြင်းသည် mount target ပျောက်နေခြင်း သို့မဟုတ် အမည်မှားနေခြင်းကို ဆိုလိုတတ်သည်။',
+        '<strong>DOM ကိုလည်း ကိုယ်တိုင် update လုပ်ခြင်း။</strong> Template က state ကို ဖတ်ထားပါက ၎င်းသည် update ဖြစ်ပြီးသား ဖြစ်သည်။ ကိုယ်တိုင်စာသားရေးခြင်းသည် template နှင့် တိုက်ခိုက်ပြီး ဟောင်းသွားသည်။',
+      ],
+      'စမ်းကြည့်ပါ: လေ့ကျင့်ခန်းများ',
+      [
+        'ကိုယ်ပိုင် handler ပါသော <code>+10</code> button တစ်ခု ထည့်ပါ။',
+        'Derived တန်ဖိုးတစ်ခုကို သုံး၍ ဒုတိယစာကြောင်း <code>Double: {{...}}</code> ကို ပြပါ — <code>derive</code> ကို import လုပ်ပါ၊ <code>setup()</code> ထဲတွင် <code>const doubled = derive(() =&gt; count.value * 2)</code> ကို ဖန်တီးပါ၊ ၎င်းကို ပြန်ပေးပြီး <code>{{doubled.value}}</code> ကို ထုတ်ပြပါ။ ၎င်းကို ကိုယ်တိုင် ဘယ်သောအခါမှ update မလုပ်ရသည်ကို သတိပြုပါ။',
+        'ဘာကိုမှ disable မလုပ်ပါနှင့်၊ သို့သော် Reset button label ပြောင်းလဲမှုကို ဖျောက်ထားပါ — Reset ကို 0 အစား count ကို 100 သတ်မှတ်စေပြီး click မလုပ်မီ doubled စာကြောင်းက ဘာပြမည်ကို ခန့်မှန်းပါ။',
+      ],
+      { title: 'နောက်တစ်ခု', html: 'သင့် counter တွင် နံပါတ်တစ်ခု ရှိသည်။ <a href="/tutorial/todo">အပိုင်း 2</a> က ၎င်းကို ထည့်နိုင်၊ toggle လုပ်နိုင်၊ ဖယ်ရှားနိုင်သော စာရင်းတစ်ခုအဖြစ် တိုးချဲ့ပေးသည်။' },
+    ],
+  },
+  '/tutorial/todo': {
+    title: 'Tutorial အပိုင်း 2: Todo စာရင်း',
+    description: 'Beginner tutorial — list state၊ ok-model၊ ok-for၊ event delegation နှင့် derived remaining count ဖြင့် todo စာရင်းတစ်ခု တည်ဆောက်ပါ။',
+    keywords: 'tutorial beginner todo list ok-for ok-model ok-on derive computed remaining add toggle remove step by step သင်ခန်းစာ စာရင်း',
+    blocks: [
+      '<strong>သင်တည်ဆောက်မည့်အရာ:</strong> task များ ထည့်ရန် input တစ်ခု၊ ပြီးမြောက်ကြောင်း မှတ်သားရန် checkbox တစ်ခု၊ row တိုင်းအတွက် remove button တစ်ခုနှင့် live "remaining" count ပါသော todo စာရင်းတစ်ခု ဖြစ်သည်။ <strong>အပိုင်း 1 မှ အသစ်ဖြစ်လာသည်မှာ:</strong> object/list state၊ <code>ok-model</code> ဖြင့် two-way input binding၊ <code>ok-for</code> ဖြင့် row များ ထပ်ခါပြခြင်း နှင့် <code>derive()</code> ဖြင့် derived တန်ဖိုးတစ်ခု ဖြစ်သည်။',
+      'အဆင့် 1: စာရင်းကို state အဖြစ် ပုံစံချပါ',
+      'Todo တစ်ခုသည် <code>id</code>၊ <code>title</code> နှင့် <code>done</code> flag ပါသော object တစ်ခု ဖြစ်သည်။ စာရင်းကိုယ်တိုင်သည် object state ဖြစ်သောကြောင့် — counter နံပါတ်နှင့် မတူဘဲ — <code>.value</code> မပါဘဲ တိုက်ရိုက်ဖတ်ရသည် —',
+      [
+        '<code>state({ items: [...] })</code> က reactive object တစ်ခုကို ပြန်ပေးသည်၊ <code>todos.items</code> သည် စောင့်ကြည့်ထားသော array ဖြစ်သည်။',
+        '<code>draft</code> က user ရိုက်နေသည်ကို ထိန်းထားပြီး object တစ်ခုဖြစ်သောကြောင့် <code>ok-model</code> တွင် ပြန်ရေးရန် property path (<code>draft.title</code>) ရှိသည်။',
+        '<code>derive(...)</code> က စာရင်းမှ remaining count ကို တွက်ချက်သည်။ ၎င်းကို cache လုပ်ထားပြီး dependency တစ်ခု ပြောင်းလဲမှသာ ပြန်တွက်ကာ <code>remaining.value</code> အဖြစ် ဖတ်ရသည်။ ဤနံပါတ်ကို ကိုယ်တိုင် ဘယ်သောအခါမှ ထိန်းသိမ်းစရာ မလိုပါ။',
+        'Todo တိုင်းတွင် တည်ငြိမ်သော <code>id</code> တစ်ခု ရှိသည် — <code>ok-for</code> က ၎င်းကို row key အဖြစ် သုံးသောကြောင့် စာရင်း ပြောင်းလဲသောအခါ row များက ၎င်းတို့၏ identity ကို ထိန်းထားသည်။',
+      ],
+      'အဆင့် 2: ထည့်ပါ၊ toggle လုပ်ပါ၊ ဖယ်ရှားပါ',
+      'လုပ်ဆောင်ချက် သုံးခုကို state အပေါ်ရှိ ရိုးရိုး function များအဖြစ် ရေးပါ။ Add နှင့် remove က <code>todos.items</code> ကို array အသစ်တစ်ခုသို့ <strong>ပြန်သတ်မှတ်</strong>သည်ကို သတိပြုပါ — ထိုသည်မှာ collection ပြောင်းလဲသွားကြောင်း list binding ကို အသိပေးရန် ယုံကြည်ရသော နည်းလမ်းဖြစ်သည် —',
+      'ဘာကြောင့် handler များကို စာရင်းပေါ်တွင် ထားပြီး row ကို တည်နေရာဖြင့် ခွဲခြားသလဲ? getonekit 3.2.1 တွင် <code>ok-for</code> row တစ်ခုအတွင်းရှိ directive attribute များသည် မချိတ်ဆက်သောကြောင့် per-row <code>ok-on.click</code> သည် တိတ်တဆိတ် ဘာမှလုပ်မည် မဟုတ်ပါ။ ယနေ့ အလုပ်လုပ်သော ပုံစံမှာ <strong>event delegation</strong> ဖြစ်သည် — container <code>&lt;ul&gt;</code> ပေါ်ရှိ handler တစ်ခုက bubbled change/click event များကို လက်ခံပြီး ၎င်းတို့ မည်သည့် row မှ လာသည်ကို တွက်ထုတ်သည်။ Checkbox ကိုယ်တိုင်သည် ရိုးရိုး HTML ဖြစ်သည် — browser က ၎င်းကို toggle လုပ်ပြီး သင့် handler က ရလဒ်ကို state ထဲတွင် မှတ်တမ်းတင်သည်။',
+      'အဆင့် 3: အားလုံးကို ပေါင်းစပ်ပါ',
+      [
+        '<code>ok-model="draft.title"</code> က input ကို two-way bind လုပ်သည် — ရိုက်ခြင်းက <code>draft.title</code> ထဲသို့ ရေးပြီး <code>add()</code> ထဲတွင် <code>draft.title</code> ကို ရှင်းလင်းခြင်းက input ကို ရှင်းလင်းပေးသည်။',
+        '<code>ok-on.submit.prevent="add()"</code> က form submit ကို ကိုင်တွယ်ပြီး browser စာမျက်နှာ reload ကို တားဆီးသည် (<code>.prevent</code> modifier)။ ထို့ကြောင့် input ထဲတွင် Enter နှိပ်ခြင်းကလည်း task ကို ထည့်ပေးသည်။',
+        '<code>ok-for="todo in todos.items"</code> က item တိုင်းအတွက် <code>&lt;li&gt;</code> ကို ထပ်ခါပြသည်၊ row အတွင်းရှိ <code>{{todo.title}}</code> က ထို item ကို ဖတ်သည်။',
+        '<code>$event</code> သည် DOM event ဖြစ်ပြီး <code>&lt;ul&gt;</code> ပေါ်ရှိ သင့် delegation handler များထံသို့ ပေးပို့သည်။',
+        '<code>{{remaining.value}}</code> က item တစ်ခု ထည့်ခြင်း၊ toggle လုပ်ခြင်း သို့မဟုတ် ဖယ်ရှားခြင်း ဖြစ်တိုင်း အလိုအလျောက် update ဖြစ်သည် — အကြောင်းရင်းကို ခြေရာခံပါ — ထိုတစ်ခုချင်းစီက <code>derive</code> ဖတ်ခဲ့သော အရာတစ်ခုခုကို ပြောင်းလဲသည်။',
+      ],
+      { title: 'တိုက်ရိုက်: todo mini-app', blurb: 'ထိုစာရင်း၊ input နှင့် derived remaining count အတိုင်းပင် ဤနေရာတွင် run နေသည်။ Item များကို ထည့်ပါ၊ toggle လုပ်ပါ၊ ဖယ်ရှားပါ၊ ထို့နောက် သင့် version နှင့် နှိုင်းယှဉ်ပါ။' },
+      { title: 'ok-for row ကန့်သတ်ချက်၊ ရိုးသားစွာ', html: '<code>ok-for</code> အတွင်းရှိ per-row directive များ (ထပ်ခါပြထားသော row အတွင်းရှိ element များပေါ်က <code>ok-on</code> သို့မဟုတ် <code>ok-model</code> ကဲ့သို့) သည် 3.2.1 တွင် မချိတ်ဆက်ပါ — ထို့ကြောင့် ဤ tutorial က event များကို container ဆီသို့ delegate လုပ်ခြင်း ဖြစ်သည်။ Row များအတွင်း interpolation အလုပ်လုပ်ပြီး row များကို item <code>id</code> ဖြင့် key လုပ်ထားသည်။ <a href="/templates">Templates &amp; Directives</a> ကို ကြည့်ပါ။' },
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong>Array ထဲသို့ push လုပ်ပြီး စာရင်း ပြန် render ဖြစ်မည်ဟု မျှော်လင့်ခြင်း။</strong> Collection binding ကို အသိပေးရန် <code>todos.items = [...todos.items, item]</code> ကို ပြန်သတ်မှတ်ပါ (ဖယ်ရှားရန်အတွက် <code>filter</code>)။',
+        '<strong>ရိုးရိုး primitive ပေါ်တွင် <code>ok-model</code> သုံးခြင်း။</strong> ၎င်းသည် <code>draft.title</code> ကဲ့သို့ သတ်မှတ်နိုင်သော path တစ်ခု လိုအပ်သည်၊ ထို့ကြောင့် <code>draft</code> သည် object တစ်ခု ဖြစ်သည်။',
+        '<strong>ဘယ်သောအခါမှ မဖြစ်ပေါ်သော per-row <code>ok-on.click</code>။</strong> Row directive များ ချိတ်ဆက်သည်အထိ အထက်ကဲ့သို့ container delegation ကို သုံးပါ။',
+        '<strong>ထပ်နေသော သို့မဟုတ် ပျောက်နေသော id များ။</strong> Row များကို <code>id</code> ဖြင့် key လုပ်ထားသည်၊ id တစ်ခုကို မျှဝေထားသော todo နှစ်ခုက row identity ကို ရှုပ်ထွေးစေသည်။ <code>Date.now()</code> သည် tutorial အတွက် အဆင်ပြေပြီး အမှန်တကယ် app တစ်ခုက server id များ သို့မဟုတ် counter တစ်ခုကို သုံးသည်။',
+        '<strong><code>remaining</code> ကို ကိုယ်တိုင် ထိန်းသိမ်းခြင်း။</strong> နေရာသုံးနေရာတွင် <code>remainingCount += 1</code> ရေးနေသည်ကို တွေ့ပါက ၎င်းကို <code>derive</code> တစ်ခုဖြင့် အစားထိုးပါ။',
+      ],
+      'စမ်းကြည့်ပါ: လေ့ကျင့်ခန်းများ',
+      [
+        'Derived <code>total</code> တစ်ခု ထည့်ပြီး <code>{{remaining.value}} of {{total.value}} remaining</code> ကို ပြပါ။',
+        'စာရင်းအပြင်ဘက်တွင် "Clear completed" button တစ်ခု ထည့်ပြီး <code>todos.items</code> ကို မပြီးသေးသော todo များသာ ပါအောင် ပြန်သတ်မှတ်ပါ။',
+        'Todo တစ်ခုကို <code>done: true</code> ဖြင့် seed လုပ်ပြီး checkbox ကို သတိပြုပါ — ၎င်းကို ဘာကမှ bind မလုပ်ထားသောကြောင့် unchecked အဖြစ် စတင်သည်။ အထက်က ကန့်သတ်ချက်မှ အကြောင်းရင်းကို ရှင်းပြပါ — နှင့် remaining count က ဘာကြောင့် မှန်နေဆဲ ဖြစ်သလဲ ဆိုသည်ကိုပါ ရှင်းပြပါ။',
+      ],
+      { title: 'နောက်တစ်ခု', html: 'သင့် app သည် screen တစ်ခု ဖြစ်နေဆဲ ဖြစ်သည်။ <a href="/tutorial/multi-page">အပိုင်း 3</a> က ၎င်းကို အမှန်တကယ် URL များ၊ todo တိုင်းအတွက် detail စာမျက်နှာတစ်ခုနှင့် store တစ်ခုထဲတွင် မျှဝေထားသော state တို့ ပေးသည်။' },
+    ],
+  },
+  '/tutorial/multi-page': {
+    title: 'Tutorial အပိုင်း 3: Multi-Page App',
+    description: 'Beginner tutorial — params နှင့် loader ပါသော history routing၊ createRouterView rendering၊ navigate/subscribe နှင့် defineStore ထဲတွင် မျှဝေထားသော state။',
+    keywords: 'tutorial beginner multi page router createRouter history params loader createRouterView navigate subscribe defineStore shared state step by step သင်ခန်းစာ',
+    blocks: [
+      '<strong>သင်တည်ဆောက်မည့်အရာ:</strong> screen သုံးခုအဖြစ် တိုးချဲ့ထားသော todo app — home၊ todo တိုင်းအတွက် detail စာမျက်နှာ (<code>/todos/:id</code>) နှင့် settings — အမှန်တကယ် URL များ၊ back-button ပံ့ပိုးမှုနှင့် screen နှစ်ခုစလုံး မျှဝေထားသော store တစ်ခုထဲသို့ ရွှေ့ထားသော todo data တို့နှင့်အတူ ဖြစ်သည်။ <strong>အသစ်ဖြစ်လာသည်မှာ:</strong> history mode ထဲရှိ <code>createRouter</code>၊ route params၊ route <code>loader</code> တစ်ခု၊ <code>createRouterView</code> ဖြင့် rendering နှင့် <code>defineStore</code> ဖြစ်သည်။',
+      'အဆင့် 1: မျှဝေထားသော state ကို store တစ်ခုထဲသို့ ရွှေ့ပါ',
+      'အပိုင်း 2 တွင် todo များသည် component တစ်ခုအတွင်း နေထိုင်ခဲ့သည်။ Detail screen တစ်ခုကလည်း ၎င်းတို့ကို လိုအပ်သောကြောင့် data သည် store တစ်ခုသို့ ရွှေ့သွားသည် — မည်သည့် screen မဆို ဖတ်နိုင်သော အမည်ပေးထားသည့် နေရာတစ်ခုဖြစ်ပြီး action များမှတစ်ဆင့်သာ ပြောင်းလဲရသည် —',
+      [
+        '<code>defineStore(\'todos\', ...)</code> က store ကို အမည်တစ်ခုဖြင့် မှတ်ပုံတင်သည်၊ ထို store ကိုပင် အခြားနေရာတွင် <code>useStore</code> ဖြင့် ပြန်ရယူနိုင်သည်။',
+        'Action များက <code>this.$state</code> ကို ပြောင်းလဲသည်။ ပြောင်းလဲမှုများကို အမည်ပေးခြင်း (<code>todos.add(...)</code>) က update တိုင်းကို ရှာဖွေနိုင်အောင် ထိန်းထားသည်။',
+        'Getter များသည် computed ref များဖြစ်သည် — အပိုင်း 2 ရှိ <code>derive</code> ကဲ့သို့ပင် <code>.value</code> ဖြင့် <code>todos.remaining.value</code> ကို ဖတ်ပါ။ Remaining count သည် data နှင့်အတူ ရွှေ့သွားသည်။',
+        'အပိုင်း 2 တွင် local ဖြစ်နေခဲ့သည့်အရာ — draft input စာသား — သည် local အဖြစ် ဆက်ရှိနေသည်။ မျှဝေထားသော data သာလျှင် store တစ်ခုထဲတွင် ရှိသင့်သည်။',
+      ],
+      'အဆင့် 2: Loader ပါသော route များကို ကြေညာပါ',
+      'Route များသည် data ဖြစ်သည် — path pattern တစ်ခုနှင့် ရွေးချယ်နိုင်သော screen data ကို render မလုပ်မီ ပြင်ဆင်ပေးသော <code>loader</code> တစ်ခု ဖြစ်သည်။ Path တစ်ခုထဲရှိ <code>:id</code> သည် parameter တစ်ခုဖြစ်ပြီး loader အတွင်းတွင် <code>to.params.id</code> အဖြစ် ဖတ်ရသည် —',
+      [
+        '<code>mode: \'history\'</code> က <code>/todos/2</code> ကဲ့သို့ သန့်ရှင်းသော URL များကို ပေးသည်။ သင့် server သည် မသိသော path များအတွက် app ကို ပေးပို့ရမည်ဖြစ်ပြီး မဟုတ်ပါက deep link တစ်ခုတွင် refresh လုပ်ခြင်းက 404 ပြန်ပေးသည် — ထိုသို့ configure မလုပ်နိုင်ပါက <code>hash</code> mode ကို သုံးပါ။',
+        'Loader က screen လိုအပ်သော data ကို ပြန်ပေးသည်။ ဤနေရာတွင် ၎င်းက param မှ title တစ်ခုကို တည်ဆောက်သည်၊ အမှန်တကယ် app တစ်ခုတွင် ဤနေရာသည် record ကို <code>fetch</code> လုပ်မည့်နေရာဖြစ်ပြီး loader context က ပယ်ဖျက်နိုင်သော အလုပ်အတွက် abort <code>signal</code> ကိုလည်း ပေးသည်။',
+        'Data ကို render ပြီးနောက် မဟုတ်ဘဲ loader ထဲတွင် load လုပ်ခြင်းက screen သည် ၎င်း၏ data နှင့်အတူ ပေါ်လာပြီး <code>createLoadingBoundary</code>/<code>createErrorBoundary</code> က စောင့်ဆိုင်းမှုနှင့် ကျရှုံးမှုများကို လွှမ်းခြုံနိုင်သည်ဟု ဆိုလိုသည် — <a href="/router">Router</a> နှင့် <a href="/recommended-path">Recommended Path</a> ကို ကြည့်ပါ။',
+      ],
+      'အဆင့် 3: Match များကို render လုပ်ပြီး navigate လုပ်ပါ',
+      '<code>createRouterView</code> က commit ဖြစ်ပြီးသား route match များကို DOM target တစ်ခုသို့ ချိတ်ဆက်ပေးသည်၊ match တစ်ခု UI ဖြစ်လာပုံကို သင်ဆုံးဖြတ်သည်။ ဤနေရာတွင် screen တိုင်းသည် loader title ကို ပြသော ရိုးရိုး element တစ်ခု ဖြစ်သည် — လေ့ကျင့်ခန်းတစ်ခုအဖြစ် home screen အတွက် သင့်အပိုင်း 2 component ကို အစားထိုးထည့်ပါ —',
+      [
+        '<code>await router.start()</code> က လက်ရှိ URL ကို ဖြေရှင်းပြီး ပထမ match ကို render လုပ်သည်။ သင်မစတင်မချင်း ဘာမှ route မဖြစ်ပါ။',
+        '<code>router.navigate(path)</code> က စာမျက်နှာ reload မပါဘဲ ရွှေ့ပေးပြီး commit ဖြစ်ပြီးသား match ဖြင့် resolve ဖြစ်သည်၊ URL၊ view နှင့် back button တို့သည် သဘောတူညီနေဆဲ ဖြစ်သည်။',
+        '<code>router.subscribe((to, from) =&gt; ...)</code> က navigation တိုင်းကို သတိပြုသည် — title များ၊ analytics သို့မဟုတ် menu များ ပိတ်ခြင်းအတွက် အသုံးဝင်သည်။ ၎င်းက unsubscribe function တစ်ခုကို ပြန်ပေးသည်။',
+        'Cleanup သည် ရှင်းလင်းသည် — app scope ပြီးဆုံးသောအခါ <code>view.dispose()</code> နှင့် <code>router.stop()</code> ဖြစ်သည်။',
+      ],
+      'စမ်းကြည့်ပါ — app ကို load လုပ်ပါ၊ <code>/todos/2</code> သို့ navigate လုပ်ပါ၊ စာမျက်နှာကို refresh လုပ်ပါ (server fallback ဖြင့် သို့မဟုတ် <code>hash</code> mode တွင်)၊ ထို့နောက် back button ကို သုံးပါ။ အဆင့်တိုင်းက ကိုက်ညီသော screen ကို ပြသင့်သည် — ထိုသည်မှာ စာမျက်နှာတစ်ခုနှင့် app တစ်ခုအကြား ကွာခြားချက် ဖြစ်သည်။',
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong><code>router.start()</code> ကို မေ့သွားခြင်း။</strong> Router မစတင်မချင်း route များသည် အသက်မဝင်သော data ဖြစ်သည်။',
+        '<strong>Server fallback မပါသော history mode။</strong> Deep-link refresh 404 များသည် router bug မဟုတ်ဘဲ server configuration ပြဿနာတစ်ခု ဖြစ်သည်၊ <code>hash</code> mode က ၎င်းကို ရှောင်ရှားသည်။',
+        '<strong>Param များကို နံပါတ်များအဖြစ် ဖတ်ခြင်း။</strong> <code>to.params.id</code> သည် URL မှ string တစ်ခု ဖြစ်သည်၊ numeric id များနှင့် နှိုင်းယှဉ်မီ <code>Number(...)</code> ဖြင့် ပြောင်းပါ။',
+        '<strong>Loader ထဲတွင် မဟုတ်ဘဲ render ပြီးနောက် fetch လုပ်ခြင်း။</strong> Data အဆင်သင့် rendering၊ prefetch နှင့် boundary ကိုင်တွယ်မှုတို့ကို ဆုံးရှုံးသည်။',
+        '<strong>Store data ကို screen တိုင်းထဲသို့ ကူးယူခြင်း။</strong> Screen များက store တစ်ခုတည်းကို ဖတ်သည်၊ မိတ္တူများသည် လွဲချော်သွားသည်။ Screen တစ်ခုက derived view တစ်ခု လိုအပ်ပါက getter တစ်ခု ထည့်ပါ။',
+        '<strong>View/subscription ကို leak လုပ်ခြင်း။</strong> အထက်တွင် ပြထားသည့်အတိုင်း နှစ်ခုစလုံးကို app scope နှင့်အတူ dispose လုပ်ပါ။',
+      ],
+      'စမ်းကြည့်ပါ: လေ့ကျင့်ခန်းများ',
+      [
+        'Title element အစား home route ပေါ်တွင် သင့်အပိုင်း 2 todo component ကို render လုပ်ပြီး item များကို store မှ ဖတ်ပါ။',
+        'Detail loader က todo ကို <code>Number(to.params.id)</code> ဖြင့် store ထဲတွင် ရှာပြီး ၎င်း၏ title ကို ပြစေပါ၊ ကိုက်ညီမှု မရှိသောအခါ "not found" title ဖြင့် ပြပါ။',
+        'Guard တစ်ခု ထည့်ပါ — boolean flag တစ်ခု false ဖြစ်နေချိန်တွင် <code>\'/\'</code> (home သို့ redirect) ပြန်ပေးသော <code>/settings</code> ပေါ်ရှိ <code>beforeEnter</code> တစ်ခုဖြစ်ပြီး ထို့နောက် flag ကို လှန်ပြီး အပြုအမူ ပြောင်းလဲသွားသည်ကို ကြည့်ပါ။ Guard များကို <a href="/router">Router</a> စာမျက်နှာပေါ်တွင် လွှမ်းခြုံထားသည်။',
+        'Route များတစ်လျှောက် မြင်နေရသော header တစ်ခုထဲတွင် <code>todos.remaining.value</code> ကို ပြပြီး home မှ todo တစ်ခု ထည့်ပါ — header count သည် ကိုယ်တိုင် update မလုပ်ဘဲ လိုက်ပါလာရပါမည်။',
+      ],
+      'နောက်ထပ် ဘယ်ကိုသွားရမလဲ',
+      [
+        '<a href="/recommended-path">Recommended Path</a> — အနည်းဆုံး API အစုနှင့် ပုံမှန် workflow၊ ယခု သင်သည် ၎င်းအများစုကို သုံးပြီးပြီ ဖြစ်သည်။',
+        '<a href="/reactive">Reactive State</a>၊ <a href="/components">Components</a> နှင့် <a href="/templates">Templates &amp; Directives</a> — အပိုင်း 1–2 နောက်ကွယ်ရှိ concept စာမျက်နှာများ၊ အသေးစိတ်။',
+        '<a href="/router">Router</a> နှင့် <a href="/store">Store</a> — အပိုင်း 3 နောက်ကွယ်ရှိ guards၊ nested layouts၊ prefetch၊ plugins နှင့် SSR isolation။',
+        '<a href="/data-fetching">Data Fetching</a> နှင့် <a href="/forms">Forms</a> — loader များတွင် cache တစ်ခု လိုအပ်သောအခါနှင့် input များတွင် အမှန်တကယ် validation လိုအပ်သောအခါ။',
+        '<a href="/positioning">Positioning</a> — Experimental surface တစ်ခုခု (streaming SSR၊ prerender/SSG၊ ISR၊ file routes၊ edge adapters) ကို မလက်ခံမီ ရိုးသားသော stability တံဆိပ်များနှင့် ကွက်လပ်များ။',
+      ],
+      { title: 'သင် app သုံးခု တည်ဆောက်ခဲ့ပြီ', html: 'Counter တစ်ခု (state + template)၊ todo စာရင်းတစ်ခု (list များ၊ input များ၊ derived တန်ဖိုးများ) နှင့် multi-page app တစ်ခု (routing၊ loader များ၊ မျှဝေထားသော store)။ ထိုသည်မှာ OneKit ၏ Stable core ဖြစ်သည် — ဤ site ပေါ်ရှိ ကျန်အရာအားလုံးသည် ထိုအယူအဆများအပေါ်မှာပင် အသေးစိတ် ဖြစ်သည်။' },
+    ],
+  },
+  '/reactive': {
+    title: 'Reactive State',
+    description: 'reactive၊ effect၊ computed၊ watch၊ batch နှင့် nextTick — OneKit ၏ အလိုအလျောက် စောင့်ကြည့်သော Proxy reactivity။',
+    keywords: 'reactive effect computed watch batch nextTick snapshot bind proxy state derive beginner tutorial အခြေခံ',
+    blocks: [
+      'OneKit reactivity သည် Vue အစဉ်အလာအတိုင်း Proxy အခြေပြုပြီး အလိုအလျောက် စောင့်ကြည့်သည် — effect များက ၎င်းတို့ ဖတ်ခဲ့သော property အတိအကျကို မှတ်တမ်းတင်ပြီး ၎င်းတို့ ပြောင်းလဲမှသာ ပြန် run သည်။ ထိန်းသိမ်းရန် dependency array များ မရှိပါ။',
+      'အယူအဆကို ရိုးရိုးစကားဖြင့်',
+      '<strong>၎င်းသည် ဘာလဲ:</strong> data ကို <em>စောင့်ကြည့်ထားသော</em> အဖြစ် မှတ်သားရန် နည်းလမ်းတစ်ခု ဖြစ်သည်။ <strong>ဘာကြောင့်လဲ:</strong> ၎င်းမရှိပါက click handler တိုင်းက ပြောင်းလဲသွားသော တန်ဖိုးကို ပြသော DOM node တိုင်းကိုလည်း ရှာပြီး update လုပ်ရပါမည် — တစ်ခုကို မေ့သွားပါက screen က လိမ်ညာသည်။ Reactivity ဖြင့် update ကို effect သို့မဟုတ် template အဖြစ် တစ်ကြိမ်ရေးပြီး ၎င်းဖတ်ခဲ့သော data ပြောင်းလဲသောအခါ OneKit က ပြန် run ပေးသည်။',
+      [
+        '<code>reactive({ ... })</code> (သို့မဟုတ် beginner layer ထဲရှိ <code>state(...)</code>) ဖြင့် စောင့်ကြည့်ထားသော data ကို ဖန်တီးပါ။',
+        '၎င်းကို <code>effect(...)</code>၊ <code>computed(...)</code> သို့မဟုတ် template တစ်ခုအတွင်း ဖတ်ပါ။ ထိုဖတ်ခြင်းသည် OneKit က dependency ကို သိရှိပုံ ဖြစ်သည် — ထိန်းသိမ်းရန် စာရင်း မရှိပါ။',
+        'Data ကို မည်သည့်နေရာမှမဆို ပြောင်းပါ — click handler တစ်ခု၊ timer တစ်ခု၊ fetch callback တစ်ခု။ ပြောင်းလဲသွားသော property ကို ဖတ်ခဲ့သော effect များသာ ပြန် run သည်။',
+        'ပွားများမည့်အစား derive လုပ်ပါ — တန်ဖိုးတစ်ခုကို state မှ တွက်ချက်နိုင်ပါက (စုစုပေါင်း၊ remaining count) sync လွဲသွားနိုင်သော ဒုတိယမိတ္တူကို သိမ်းမည့်အစား <code>computed()</code>/<code>derive()</code> ကို သုံးပါ။',
+      ],
+      'reactive()',
+      '<code>reactive</code> က object တစ်ခုကို Proxy ဖြင့် ထုပ်ပိုးပြီး effect များက ဖတ်ခြင်းကို စောင့်ကြည့်သည်။ Nested object များကို ဝင်ရောက်သောအခါ ထုပ်ပိုးပြီး ထပ်ခါဝင်ရောက်ခြင်းက proxy identity ကို ထိန်းသိမ်းကာ effect များက ပြန် run တိုင်းမီ ဟောင်းသွားသော conditional dependency များကို ရှင်းလင်းပေးသည်။',
+      'effect()',
+      '<code>effect(fn)</code> က <code>fn</code> ကို ချက်ချင်း run သည်၊ ၎င်း၏ reactive ဖတ်ခြင်းများကို စောင့်ကြည့်ပြီး ပြောင်းလဲသောအခါ ပြန် run သည်။ ၎င်းက disposer တစ်ခုကို ပြန်ပေးသည်၊ <code>stop(runner)</code> ကလည်း effect တစ်ခုကို ရှင်းရှင်းလင်းလင်း ရပ်ပေးသည်။ Effect များသည် teardown အလုပ်အတွက် cleanup callback များကို မှတ်ပုံတင်နိုင်သည်။ <code>autorun</code> သည် alias တစ်ခုဖြစ်ပြီး ergonomic <code>watchEffect()</code> က ထိုအမျိုးအစား disposer ကိုပင် ပြန်ပေးသည်။',
+      'computed()',
+      '<code>computed</code> က <code>.value</code> property ပါသော lazy derived တန်ဖိုးတစ်ခုကို ဖန်တီးသည်။ Dependency တစ်ခု ပြောင်းလဲပြီးမှသာ ပြန်တွက်ပြီး ၎င်းကို ဖတ်သော effect များကို တန်ဖိုး အမှန်တကယ် ပြောင်းလဲမှသာ အသိပေးသည်။ <code>derive()</code> သည် ထိုအယူအဆအတွက်ပင် beginner-layer အမည် ဖြစ်သည်။',
+      { title: 'တိုက်ရိုက်: computed cart (စျေးဝယ်ခြင်း)', blurb: 'အရေအတွက်များကို ပြောင်းပါ — စာကြောင်းစုစုပေါင်းများ၊ subtotal၊ tax နှင့် grand total တို့အားလုံးသည် reactive cart တစ်ခုမှ derived လုပ်ထားသော <code>computed()</code> တန်ဖိုးများ ဖြစ်သည်။' },
+      'watch()',
+      '<code>watch</code> က property အမည်တစ်ခု၊ getter တစ်ခု သို့မဟုတ် object တစ်ခုကို သတိပြုသည်။ Callback က တန်ဖိုးအသစ်နှင့် ယခင်တန်ဖိုးများကို လက်ခံရရှိသည်။ Object source များကို ပုံမှန်အားဖြင့် နက်နက်ရှိုင်းရှိုင်း ဖြတ်သွားသည်၊ shallow အပြုအမူအတွက် <code>deep: false</code> ကို ပေးပါ။ ပြန်ပေးသော disposer က စောင့်ကြည့်ခြင်းကို ရပ်ပေးသည်။',
+      'batch()၊ nextTick()၊ snapshot()၊ bind()',
+      [
+        '<code>batch(fn)</code> — ပြောင်းလဲမှုများစွာကို update flush တစ်ခုအဖြစ် အုပ်စုဖွဲ့ပါ။',
+        '<code>nextTick()</code> — လက်ရှိ reactive flush ပြီးနောက် နောက် microtask ထဲတွင် အလုပ်ကို run ပါ (code က update ပြီးနောက် DOM ကို သတိပြုရသောအခါ သုံးပါ)။',
+        '<code>snapshot(obj)</code> — reactive state ၏ ဘေးကင်းသော deep clone တစ်ခု။',
+        '<code>bind(element, state, property, attribute?)</code> — DOM property တစ်ခုကို reactive state သို့ ချိတ်ဆက်ပါ။',
+      ],
+      'Primitive state',
+      'JavaScript သည် compiler transform မပါဘဲ ရိုးရိုး <code>count++</code> binding ကို runtime signal တစ်ခု update လုပ်စေရန် မလုပ်နိုင်သောကြောင့် OneKit သည် ရှင်းလင်းနေဆဲ ဖြစ်သည် — <code>state(0)</code> က <code>.value</code> property ပါသော ref တစ်ခုကို ပြန်ပေးပြီး <code>state({...})</code> က ပုံမှန် reactive proxy ကို ပြန်ပေးသည်။ ခန့်မှန်းနိုင်ပြီး type-safe ဖြစ်ခြင်းက magic syntax ထက် သာလွန်သည်။',
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong>Reactive state ကို destructure လုပ်ပြီး update များ မျှော်လင့်ခြင်း။</strong> <code>const { count } = state</code> က နံပါတ်ကို ကူးထုတ်သည်၊ နောက်ပိုင်း <code>state.count</code> ပြောင်းလဲမှုများသည် သင့်မိတ္တူဆီသို့ ရောက်မည် မဟုတ်ပါ။ သင်သုံးရာနေရာတွင် <code>state.count</code> ကို ဖတ်ပါ။',
+        '<strong>Effect/template အပြင်ဘက်တွင် state ကို ဖတ်ပြီး ၎င်း လတ်ဆတ်နေမည်ဟု မျှော်လင့်ခြင်း။</strong> ရိုးရိုး <code>const label = state.label</code> သည် snapshot တစ်ခု ဖြစ်သည်။ လတ်ဆတ်မှုသည် OneKit စောင့်ကြည့်သော အရာတစ်ခုအတွင်း ဖတ်ခြင်းမှ လာသည်။',
+        '<strong><code>.value</code> ကို မေ့သွားခြင်း။</strong> <code>computed()</code>၊ <code>derive()</code> နှင့် primitive <code>state(0)</code> တို့သည် <code>.value</code> ကို ထုတ်ပေးသည်၊ reactive object များက မထုတ်ပေးပါ။',
+        '<strong>Derived data ကို ကိုယ်တိုင် သိမ်းခြင်း။</strong> <code>price</code> နှင့် <code>quantity</code> ဘေးရှိ ကိုယ်တိုင်ထိန်းသိမ်းထားသော <code>total</code> တစ်ခုသည် နောက်ဆုံးတွင် ၎င်းတို့နှင့် သဘောမတူညီတော့ပါ။ ထိုသည်မှာ <code>computed()</code> က တားဆီးပေးသော အရာအတိအကျ ဖြစ်သည်။',
+        '<strong>သက်တမ်းရှည် effect များကို ဘယ်သောအခါမှ dispose မလုပ်ခြင်း။</strong> <code>effect()</code> နှင့် <code>watch()</code> တို့သည် disposer တစ်ခုကို ပြန်ပေးသည် — ပိုင်ဆိုင်သော screen သို့မဟုတ် scope ပျောက်သွားသောအခါ ၎င်းကို ခေါ်ပါ။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'အထက်က cart playground ထဲတွင် အရေအတွက်တစ်ခုကို 0 သတ်မှတ်ပြီး စုစုပေါင်းတိုင်း လိုက်ပါလာသည်ကို ကြည့်ပါ။ ထို့နောက် click မလုပ်မီ စျေးနှုန်းပြောင်းလဲမှုတစ်ခုက မည်သည့်နံပါတ်များကို ရွှေ့မည်ကို ခန့်မှန်းပါ — ထိုခန့်မှန်းချက်သည် သင့်ခေါင်းထဲရှိ dependency graph ဖြစ်သည်။' },
+      { title: 'Granular import', html: 'ဤစာမျက်နှာပေါ်ရှိ အရာအားလုံးကို အသေးဆုံး bundle ဖြစ်နိုင်ရန် လိုချင်ပါက <code>getonekit/reactive</code> မှ ရရှိနိုင်သည်။' },
+    ],
+  },
+  '/components': {
+    title: 'Components',
+    description: 'defineComponent၊ register၊ create နှင့် mount — props၊ data၊ methods နှင့် lifecycle hook များ။',
+    keywords: 'components defineComponent register create mount props lifecycle data methods unmount destroy beginner tutorial အခြေခံ',
+    blocks: [
+      'Component definition တစ်ခုက props၊ local state၊ template သို့မဟုတ် render function တစ်ခု၊ methods၊ dependency injection နှင့် lifecycle hook များကို ကြေညာသည်။ Definition များသည် ရိုးရိုး object များဖြစ်သည် — class hierarchy မရှိပါ၊ compiler မလိုအပ်ပါ။',
+      'Component တစ်ခုဆိုတာ ဘာလဲ၊ ဘယ်အချိန်မှာ လိုအပ်သလဲ',
+      '<strong>၎င်းသည် ဘာလဲ:</strong> ကိုယ်ပိုင် state (<code>data</code> သို့မဟုတ် <code>setup</code>)၊ input များ (<code>props</code>)၊ အပြုအမူ (<code>methods</code>) နှင့် HTML ပုံသဏ္ဌာန် (<code>template</code>) ပါသော အမည်ပေးထားပြီး ပြန်သုံးနိုင်သော UI အပိုင်းတစ်ခု ဖြစ်သည်။ <strong>ဘာကြောင့်လဲ:</strong> component အဖြစ် တစ်ကြိမ်ရေးထားသော counter တစ်ခုသည် စာမျက်နှာတစ်ခုပေါ်တွင် သုံးကြိမ် ပေါ်လာနိုင်ပြီး တစ်ခုချင်းစီက ကိုယ်ပိုင် count ကို ထိန်းထားကာ မတော်တဆ variable များ မျှဝေနေသော ကူးထည့်ထားသည့် code အစား ဖြစ်သည်။',
+      'သင့်ပထမ screen အတွက် component များ မလိုအပ်ပါ — template တစ်ခုပါသော <code>createApp(...)</code> သည် လုံလောက်သည် (Quick Start၊ Tutorial အပိုင်း 1)။ ထို UI အတူတူ ထပ်ခါပေါ်လာသောအခါ သို့မဟုတ် screen တစ်ခုက ခွဲလိုက်ခြင်းက ဖတ်ရလွယ်စေလောက်အောင် ကြီးလာသောအခါ အမည်ပေးထားသော component များဆီသို့ လှမ်းပါ။',
+      [
+        '<strong>Define</strong> လုပ်ပါ — component ကို ရိုးရိုး object တစ်ခုအဖြစ် — အမည်၊ props၊ data၊ template၊ methods။',
+        '<strong>Register</strong> လုပ်ပါ — runtime က ရှာဖွေနိုင်ရန် အမည်တစ်ခုအောက်တွင်။',
+        '<strong>Create</strong> လုပ်ပါ — instance တစ်ခုကို prop တန်ဖိုးများ ပေးပို့၍။',
+        '<strong>Mount</strong> လုပ်ပါ — instance ကို DOM element တစ်ခုထဲသို့၊ ပျောက်သွားသင့်သောအခါ <strong>unmount</strong> လုပ်ပါ၊ သို့မှသာ listener များနှင့် effect များကို ရှင်းလင်းပေးသည်။',
+      ],
+      'Define၊ register၊ create၊ mount',
+      [
+        '<code>defineComponent(def)</code> — typed identity helper တစ်ခု၊ registration side effect များ မရှိပါ။',
+        '<code>register(name, def)</code> — အမည်ပေးထားသော definition တစ်ခုကို သိမ်းသည်။',
+        '<code>create(name, props?, slots?)</code> — component instance တစ်ခုကို ပြန်ပေးသည်၊ သို့မဟုတ် မသိသော အမည်အတွက် <code>null</code> ပြန်ပေးသည်။',
+        '<code>mount(instanceOrName, target)</code> — target သည် selector၊ Element သို့မဟုတ် ShadowRoot ဖြစ်နိုင်သည်။',
+        '<code>unmount(instance)</code> — <code>destroy</code> ၏ alias၊ listener များနှင့် DOM reference များကို ရှင်းလင်းပေးသည်။',
+      ],
+      'Props',
+      'Prop တစ်ခုကို type string တစ်ခု သို့မဟုတ် definition object တစ်ခုဖြင့် ကြေညာသည်။ ပံ့ပိုးထားသော type အမည်များမှာ <code>string</code>၊ <code>number</code>၊ <code>boolean</code>၊ <code>object</code>၊ <code>array</code>၊ <code>function</code> နှင့် <code>symbol</code> ဖြစ်သည်။ Definition များတွင် <code>required</code>၊ <code>default</code> နှင့် <code>validator</code> ပါဝင်နိုင်သည်၊ prop များကို validate လုပ်ပြီး instance state ကို instance တိုင်းအတွက် သီးခြားထိန်းထားသည်။',
+      'Lifecycle',
+      'Lifecycle အစီအစဉ်မှာ <code>beforeCreate</code>၊ <code>created</code>၊ <code>beforeMount</code>၊ <code>mounted</code>၊ <code>beforeUpdate</code>၊ <code>updated</code>၊ <code>beforeUnmount</code> နှင့် <code>unmounted</code> ဖြစ်သည်။ Composition ပုံစံ helper များ — <code>setupComponent</code>၊ <code>onMounted</code>၊ <code>onUpdated</code>၊ <code>onDestroyed</code>၊ <code>onPropsChanged</code> — ကို component setup flow တစ်ခုအတွင်း ရရှိနိုင်သည် —',
+      'createApp shortcut',
+      'Application တစ်ခု၏ root အတွက် <code>createApp(definition).mount(target)</code> က definition နှင့် mounting ကို ပေါင်းစပ်ပေးသည် — <a href="/quick-start">Quick Start</a> ဥပမာကို ကြည့်ပါ။ Remount လုပ်ခြင်းက ယခင် instance ကို leak မလုပ်ဘဲ ဖျက်ပစ်သည်။',
+      'Web Components',
+      'OneKit component များကို <code>getonekit/web-components</code> မှ <code>registerWebComponent</code> / <code>OneKitWebComponent</code> မှတစ်ဆင့် native custom element များအဖြစ်လည်း ထုတ်ပေးနိုင်ပြီး prop type အလိုက် attribute coercion (boolean/number/JSON၊ attribute တစ်ခုကို ဖယ်ရှားခြင်းက default များကို ပြန်ထားပေးသည်) နှင့် move/reconnect ရှင်သန်မှုတို့ ပါရှိသည်။',
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong>Instance များအကြား data object တစ်ခုတည်းကို မျှဝေခြင်း။</strong> <code>data</code> သည် instance တိုင်းအတွက် object အသစ်တစ်ခုကို ပြန်ပေးသော function တစ်ခုဖြစ်ရသည့် အကြောင်းရင်း ရှိသည် — အကြိမ်တိုင်း object အသစ်တစ်ခုကို ပြန်ပေးပါ၊ module-level constant တစ်ခုကို ပြန်မပေးပါနှင့်။',
+        '<strong>Prop များကို ပြောင်းလဲခြင်း။</strong> Prop များသည် parent မှ input များ ဖြစ်သည်။ ပြင်ဆင်နိုင်သော တန်ဖိုးများကို component ၏ ကိုယ်ပိုင် state ထဲတွင် ထားပြီး parent က prop အသစ်များ ပေးပို့ပါစေ။',
+        '<strong>ဥပမာက ပြထားသည့်နေရာတွင် <code>data</code>/<code>methods</code> ပုံစံထဲရှိ <code>this.update()</code> ကို မေ့သွားခြင်း</strong> သို့မဟုတ် reactive <code>setup</code> state က template ကို သင့်အတွက် update လုပ်ပြီးသားနေရာတွင် ၎င်းကို ခေါ်ခြင်း။ သင်ကူးယူခဲ့သော ဥပမာ၏ ပုံစံကို လိုက်လုပ်ပါ။',
+        '<strong>Unmount မလုပ်ဘဲ နှစ်ကြိမ် mount လုပ်ခြင်း။</strong> <code>createApp</code> မှတစ်ဆင့် remount လုပ်ခြင်းက ယခင် instance ကို ဖျက်ပစ်သည်၊ ကိုယ်တိုင် <code>mount</code>/<code>unmount</code> ဖြင့်ဆိုလျှင် ထို cleanup သည် သင့်တာဝန် ဖြစ်သည်။',
+        '<strong>Prop type များနှင့် default များကို ကျော်သွားခြင်း။</strong> ကြေညာထားသော <code>type</code>/<code>default</code>/<code>validator</code> တစ်ခုက ရှုပ်ထွေးသော စာမျက်နှာအလွတ်တစ်ခုကို စောစီးပြီး ဖတ်ရလွယ်သော ကျရှုံးမှုတစ်ခုအဖြစ် ပြောင်းပေးသည်။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'အထက်က ဥပမာမှ <code>Counter</code> instance နှစ်ခုကို မတူညီသော <code>step</code> prop များဖြင့် ဖန်တီးပြီး နှစ်ခုစလုံးကို mount လုပ်ပါ။ တစ်ခုကို click လုပ်ခြင်းက အခြားတစ်ခုကို မရွှေ့ရပါ — ထိုလွတ်လပ်မှုသည် component များ၏ ရည်ရွယ်ချက် ဖြစ်သည်။' },
+      { title: 'Template များ သို့မဟုတ် render function များ', html: 'Directive များပါသော <code>template</code> string တစ်ခု (နောက်စာမျက်နှာ)၊ <code>render()</code> function တစ်ခု၊ JSX သို့မဟုတ် VDOM <code>h()</code> helper ကို သုံးပါ — ၎င်းတို့သည် app တစ်ခုထဲတွင် ပေါင်းစပ်နိုင်သည်။' },
+    ],
+  },
+  '/templates': {
+    title: 'Templates & Directives',
+    description: 'Interpolation၊ ok-if၊ ok-for၊ ok-model၊ ok-bind၊ ok-on၊ custom directive များ၊ .okjs SFC များနှင့် JSX။',
+    keywords: 'templates directives ok-if ok-for ok-model ok-bind ok-on compileTemplate registerDirective okjs jsx h vdom beginner tutorial အခြေခံ',
+    blocks: [
+      'Component definition များသည် ပုံမှန်အားဖြင့် <code>template</code> property ကို သုံးသည်၊ standalone template များကို <code>compileTemplate</code> ဖြင့် တိုက်ရိုက် compile လုပ်နိုင်သည်။ Interpolation က <code>{{expression}}</code> ကို သုံးပြီး directive များသည် <code>ok-*</code> attribute များ ဖြစ်သည်။',
+      'Template တစ်ခုကို ဘယ်လိုဖတ်ရမလဲ',
+      '<strong>၎င်းသည် ဘာလဲ:</strong> ထပ်တိုးချက် သုံးခုပါသော HTML ဖြစ်သည်။ <strong>ဘာကြောင့်လဲ:</strong> HTML string များကို ရေးပြီး listener တိုင်းကို ကိုယ်တိုင်ချိတ်ဆက်ခြင်းသည် button တစ်ခုထက်ပိုပါက မချဲ့ထွင်နိုင်ပါ၊ template တစ်ခုက ပုံသဏ္ဌာန်ကို တစ်ကြိမ်ကြေညာပြီး OneKit က ၎င်းကို state နှင့် sync ဖြစ်အောင် ထိန်းထားပေးသည်။',
+      [
+        '<code>{{expression}}</code> က state မှ တန်ဖိုးတစ်ခုကို ထုတ်ပြပြီး ထိုတန်ဖိုး ပြောင်းလဲသောအခါ update လုပ်သည်။ ၎င်းသည် စာသားထဲတွင် အလုပ်လုပ်ပြီး attribute တန်ဖိုးများအတွင်း မလုပ်ပါ — attribute များအတွက် <code>ok-bind</code> ကို သုံးပါ။',
+        '<code>ok-*</code> attribute များသည် directive များ ဖြစ်သည် — <code>ok-if</code> က ပြသည်/ဖျောက်သည်၊ <code>ok-for</code> က ထပ်ခါပြသည်၊ <code>ok-model</code> က input တစ်ခုကို two-way bind လုပ်သည်၊ <code>ok-on.click</code> က click တစ်ခုကို ကိုင်တွယ်သည်။',
+        'Expression များသည် သေးငယ်ပြီး ကန့်သတ်ထားသော language တစ်ခု ဖြစ်သည် — <code>increment()</code> သို့မဟုတ် <code>toggle(todo)</code> ကဲ့သို့ property path များနှင့် method call များဖြစ်ပြီး မည်သည့် JavaScript statement မဆို မဟုတ်ပါ။ ထိုကန့်သတ်ချက်သည် ပျောက်နေသော feature တစ်ခု မဟုတ်ဘဲ security feature တစ်ခု ဖြစ်သည်။',
+      ],
+      'Template တိုင်းအတွက် လက်တွေ့ကျသော ဖတ်ရှုမှုအစီအစဉ်မှာ — interpolation များကို ရှာပါ (မည်သည့် data ကို ပြသလဲ)၊ ထို့နောက် <code>ok-on</code> handler များ (user က ဘာလုပ်နိုင်သလဲ)၊ ထို့နောက် <code>ok-if</code>/<code>ok-for</code> (အရာများ ဘယ်အချိန်နှင့် ဘယ်နှစ်ကြိမ် ပေါ်လာသလဲ) ဖြစ်သည်။',
+      'Built-in directive များ',
+      {
+        head: ['Directive', 'ရည်ရွယ်ချက်', 'ဥပမာ'],
+        rows: [
+          ['<code>ok-if</code>', 'Expression သည် truthy ဖြစ်မှသာ element ကို render လုပ်ပါ', '<code>&lt;p ok-if="user"&gt;Hello&lt;/p&gt;</code>'],
+          ['<code>ok-show</code>', 'Element ကို မဖယ်ရှားဘဲ မြင်နိုင်မှုကို toggle လုပ်ပါ', '<code>&lt;p ok-show="open"&gt;…&lt;/p&gt;</code>'],
+          ['<code>ok-for</code>', 'Array တစ်ခုထဲရှိ item တိုင်းအတွက် ထပ်ခါပြပါ (keyed)', '<code>&lt;li ok-for="todo in todos.items"&gt;{{todo.title}}&lt;/li&gt;</code>'],
+          ['<code>ok-bind.&lt;attr&gt;</code>', 'Attribute တစ်ခုကို expression တစ်ခုသို့ bind လုပ်ပါ', '<code>&lt;a ok-bind.href="url"&gt;Link&lt;/a&gt;</code>'],
+          ['<code>ok-model</code>', 'Input တစ်ခုကို သတ်မှတ်နိုင်သော property path တစ်ခုသို့ two-way bind လုပ်ပါ', '<code>&lt;input ok-model="user.name"&gt;</code>'],
+          ['<code>ok-on.&lt;event&gt;</code>', 'Event handler တစ်ခု ချိတ်ဆက်ပါ (<code>.prevent</code> / <code>.stop</code> modifier များ)', '<code>&lt;button ok-on.click="increment()"&gt;+&lt;/button&gt;</code>'],
+        ],
+      },
+      'Custom directive များ',
+      '<code>registerDirective(name, handler)</code> က template များထဲတွင် <code>ok-&lt;name&gt;</code> အဖြစ် သုံးနိုင်သော directive တစ်ခုကို မှတ်ပုံတင်သည် (သို့မဟုတ် အစားထိုးသည်) ပြီး unregister function တစ်ခုကို ပြန်ပေးသည်။ Kebab-case directive အမည်များကို ပံ့ပိုးထားသည်၊ <code>unregisterDirective</code> နှင့် <code>hasDirective</code> က API ကို ပြည့်စုံစေသည်။ Handler များသည် <code>bind</code>/<code>update</code>/<code>unbind</code> အဆင့်များပါသော typed <code>DirectiveContext</code> တစ်ခုကို လက်ခံရရှိသည်။',
+      '.okjs single-file component များ',
+      'Vite plugin ဖြင့် <code>.okjs</code> ဖိုင်များက script နှင့် template ကို ဖိုင်တစ်ခုတည်းတွင် ပေါင်းစပ်ထားပြီး HMR ပံ့ပိုးမှုပါရှိသည် —',
+      'JSX နှင့် VDOM',
+      'JSX ကို ဦးစားပေးသလား? OneKit တွင် automatic JSX runtime ပါရှိသည် — TypeScript ထဲတွင် <code>"jsx": "react-jsx"</code> နှင့် <code>"jsxImportSource": "getonekit"</code> ကို သတ်မှတ်ပါ၊ သို့မဟုတ် <code>getonekit/jsx-runtime</code> မှ <code>jsx</code>/<code>jsxs</code>/<code>Fragment</code> ကို import လုပ်ပါ။ Intrinsic element များကို typed လုပ်ထားသည် (~110 HTML/SVG tag များ attribute များ၊ event handler များ၊ <code>children</code>၊ <code>key</code> နှင့် ref များနှင့်အတူ)၊ ထို့ကြောင့် မသိသော tag များနှင့် မှားယွင်းသော attribute type များသည် compile error များ ဖြစ်သည်။ VDOM helper များမှာ <code>h</code>၊ <code>createElement</code>၊ <code>render</code> နှင့် <code>patch</code> ဖြစ်ပြီး keyed children၊ prop ဖယ်ရှားခြင်း၊ event-handler အစားထိုးခြင်း၊ style diffing နှင့် ref များ ပါရှိသည် —',
+      { title: 'ok-for item တစ်ခုအတွင်းရှိ directive များ (3.2.1)', html: 'getonekit 3.2.1 တွင် <code>ok-for</code> item တစ်ခု၏ <em>အတွင်း</em> ထားသော directive attribute များ — ထပ်ခါပြထားသော row အတွင်းရှိ element များပေါ်က <code>ok-on</code> သို့မဟုတ် <code>ok-model</code> ကဲ့သို့ — သည် မချိတ်ဆက်ပါ။ Row အတွင်း interpolation အလုပ်လုပ်ပြီး row တိုင်းကို item <code>id</code> ရှိပါက ၎င်းဖြင့် key လုပ်ထားသည်။ Handler များကို list container ပေါ်တွင် ထားပြီး <a href="/tutorial/todo">Tutorial အပိုင်း 2</a> လုပ်သည့်အတိုင်း event မှ row ကို ခွဲခြားပါ။' },
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong>သတ်မှတ်၍မရသော expression ပါသော <code>ok-model</code>။</strong> ၎င်းသည် <code>user.name</code> သို့မဟုတ် <code>draft.title</code> ကဲ့သို့ ပြန်ရေးနိုင်သော property path တစ်ခု လိုအပ်သည် — function call တစ်ခု သို့မဟုတ် computed တန်ဖိုးတစ်ခု မဟုတ်ပါ။',
+        '<strong>Attribute interpolation။</strong> <code>href="{{url}}"</code> ကို compile မလုပ်ပါ၊ <code>ok-bind.href="url"</code> ဟု ရေးပါ။',
+        '<strong>ကွင်းစကွင်းပိတ် ကွာခြားချက်ကို မေ့သွားခြင်း။</strong> <code>ok-on.click="increment()"</code> က သင့် handler ကို ခေါ်သည်၊ expression ကို template render လုပ်ချိန်တွင် မဟုတ်ဘဲ event ဖြစ်ပေါ်ချိန်တွင် အကဲဖြတ်သည်။',
+        '<strong>တည်ငြိမ်သော id များ မပါဘဲ list item များကို အစားထိုးခြင်း။</strong> ထပ်ခါပြထားသော item များကို <code>id</code> တစ်ခု ပေးပါ၊ သို့မှသာ keyed row များက စာရင်း ပြောင်းလဲသောအခါ ၎င်းတို့၏ DOM node (နှင့် focus/checkbox state) ကို ထိန်းထားသည်။',
+        '<strong>Expression များထဲတွင် statement များ ထည့်ခြင်း။</strong> အဆင့်များစွာပါသော logic ကို <code>setup</code>/<code>methods</code> ထဲရှိ အမည်ပေးထားသော handler တစ်ခုသို့ ရွှေ့ပြီး template မှ ၎င်းကို ခေါ်ပါ။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'အထက်က <code>compileTemplate</code> ဥပမာကို ယူပြီး <code>ok-if</code> စာပိုဒ်တစ်ခုနှင့် <code>user.name</code> path တစ်ခုသို့ bind လုပ်ထားသော <code>ok-model</code> input တစ်ခု ထည့်ပါ။ Input ထဲတွင် ရိုက်ပြီး interpolation လိုက်ပါလာသည်ကို ကြည့်ပါ။' },
+      { title: 'မယုံကြည်ရသော HTML ကို template များမှ ဝေးဝေးထားပါ', html: 'OneKit က component HTML ကို sanitize လုပ်သည်၊ VDOM နှင့် SSR boundary များတွင် မလုံခြုံသော URL/event/CSS တန်ဖိုးများကို စစ်ထုတ်သည်၊ dynamic template အကဲဖြတ်ခြင်းကို ကန့်သတ်ထားသည် — သို့သော် application များသည် ပြင်ပ content ကို validate လုပ်ရဆဲဖြစ်ပြီး မယုံကြည်ရသော data ကို raw-markup helper များထံသို့ ဘယ်သောအခါမှ မပေးရပါ။ Production တွင် Content Security Policy တစ်ခုကို configure လုပ်ပါ။' },
+    ],
+  },
+};
+
+// Placeholder component: satisfies the .okjs component contract.
+// This component is never registered or mounted; see the header note.
+export default {
+  name: 'DocsContentMmA',
+  data: () => ({}),
+};
+</script>
+
+<template>
+  <div></div>
+</template>

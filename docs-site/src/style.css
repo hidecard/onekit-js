@@ -1,3 +1,6 @@
+/* Myanmar (Burmese) font — must stay the first import so it loads
+   before Tailwind's generated rules. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+Myanmar:wght@400;500;600;700;800&display=swap");
 @import "tailwindcss";
 
 /* Components are .okjs single-file components; make sure Tailwind
@@ -8,7 +11,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Noto Sans Myanmar", Padauk, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --color-brand-50: #eef6ff;
   --color-brand-100: #d9eaff;
@@ -68,6 +71,43 @@ body { @apply bg-white text-slate-800 antialiased dark:bg-[#0b1220] dark:text-sl
 .rail { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / 0.4) transparent; }
 .rail::-webkit-scrollbar { width: 6px; }
 .rail::-webkit-scrollbar-thumb { @apply rounded-full bg-slate-300 dark:bg-slate-700; }
+
+/* ---------- Myanmar (Burmese) typography ---------- */
+/* Burmese stacked glyphs need taller line boxes than Latin text or
+   they clip/collide, and letter-spacing breaks glyph shaping, so
+   html.lang-mm (set pre-paint in index.html, toggled in App.okjs)
+   loosens leading and drops tracking. Code blocks keep their tight
+   mono leading — code stays English. */
+html.lang-mm body { line-height: 1.8; }
+html.lang-mm .doc { font-size: 1.05rem; }
+html.lang-mm .doc p,
+html.lang-mm .doc li { line-height: 1.9; }
+html.lang-mm .doc h1,
+html.lang-mm .doc h2,
+html.lang-mm .doc h3 { line-height: 1.55; }
+html.lang-mm .doc td,
+html.lang-mm .doc th { line-height: 1.85; }
+html.lang-mm .doc a span,
+html.lang-mm .doc button,
+html.lang-mm .doc label { line-height: 1.75; }
+html.lang-mm .nav-link,
+html.lang-mm .toc-link { line-height: 1.85; }
+html.lang-mm aside p { line-height: 1.85; }
+/* Header nav labels must not wrap inside the fixed-height header;
+   Burmese labels are wider, so the primary nav yields to the
+   sidebar below 1440px in Myanmar mode. */
+header nav a { white-space: nowrap; }
+@media (max-width: 1439px) {
+  html.lang-mm header nav { display: none; }
+}
+/* Burmese hero headline: smaller on phones so stacked glyphs
+   stay readable instead of towering. */
+@media (max-width: 640px) {
+  html.lang-mm .doc section h1 { font-size: 1.85rem; line-height: 1.5; }
+}
+html.lang-mm .tracking-tight,
+html.lang-mm .tracking-wide,
+html.lang-mm .tracking-wider { letter-spacing: normal; }
 
 @keyframes fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .page-enter { animation: fade-up 0.25s ease both; }

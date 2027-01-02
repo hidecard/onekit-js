@@ -1,5 +1,6 @@
 <script lang="ts">
-// Documentation content for the OneKit JS docs site, as a .okjs module.
+// Documentation content for the OneKit JS docs site (20 pages, including
+// the 3-page beginner Tutorial section), as a .okjs module.
 // The named exports below (PAGES, SECTIONS, pageByPath, Block, Page) are
 // the real API of this file; App.okjs imports them. The .okjs compiler
 // requires every file to be a component with a template block, so the
@@ -49,8 +50,9 @@ const warn = (title: string, html: string): Block => ({ kind: 'callout', tone: '
 const tip = (title: string, html: string): Block => ({ kind: 'callout', tone: 'tip', title, html });
 const table = (head: string[], rows: string[][]): Block => ({ kind: 'table', head, rows });
 const play = (id: 'counter' | 'todo' | 'cart' | 'form' | 'query', title: string, blurb: string): Block => ({ kind: 'playground', id, title, blurb });
+const cards = (items: { title: string; html: string; href: string }[]): Block => ({ kind: 'cards', cards: items });
 
-export const SECTIONS = ['Get Started', 'Core Concepts', 'Data & Forms', 'Server', 'Reference'] as const;
+export const SECTIONS = ['Get Started', 'Tutorial', 'Core Concepts', 'Data & Forms', 'Server', 'Reference'] as const;
 
 export const PAGES: Page[] = [
   {
@@ -58,12 +60,21 @@ export const PAGES: Page[] = [
     title: 'Introduction',
     section: 'Get Started',
     description: 'OneKit JS is a TypeScript-first reactive UI runtime — router, store, query and forms in one package, with SSR and deployment adapters labelled Experimental.',
-    keywords: 'onekit introduction overview framework reactive typescript getonekit',
+    keywords: 'onekit introduction overview framework reactive typescript getonekit beginner tutorial learn',
     blocks: [
       p('<strong>OneKit JS</strong> is a TypeScript-first reactive UI runtime with router, store, QueryClient, forms and security helpers in <strong>one package</strong> with granular entrypoints, plus a Fetch-compatible server API. SSR string rendering has a Stable baseline; streaming SSR, prerender/SSG, ISR, RSC-style records and edge/deployment adapters are <strong>Experimental</strong>. There is no React, Vue or Svelte dependency underneath, and it is not a drop-in React, Next.js or NestJS replacement.'),
       p('You can start with a single <code>reactive</code> object and grow into component-, route- and server-based projects without adopting a large runtime or a prescribed architecture. This documentation site is itself built with OneKit + Tailwind CSS — the counter below, the routing, the search and the theme toggle are all live OneKit state.'),
       code('bash', 'npm i getonekit', 'Install'),
       play('counter', 'Live: reactive counter', 'Powered by <code>reactive()</code> + <code>effect()</code> from <code>getonekit/reactive</code>, running on this page right now.'),
+      h2('beginner-mental-model', 'The beginner mental model'),
+      p('If you are new to frameworks, hold on to one sentence: <strong>you change state, and OneKit updates the parts of the page that read that state.</strong> You do not manually find DOM nodes and rewrite their text after every click. State is the source of truth; the screen is a reflection of it.'),
+      list([
+        '<strong>State</strong> is your data: a count, a list of todos, the current user.',
+        '<strong>An effect</strong> is code that reads state and does something with it — for example, writing the count into a heading. OneKit remembers what the effect read and re-runs it when that data changes.',
+        '<strong>A component</strong> packages state, a template (the HTML shape) and event handlers into one reusable piece of UI.',
+        '<strong>The router, store, query client and forms</strong> are the same idea at app scale: routes decide which screen shows, a store shares state between screens, the query client caches server data, and forms track values plus validation errors.',
+      ], true),
+      p('You do not need all of that on day one. The learning order on this site is deliberate: install, run a counter, build the three <a href="/tutorial">Tutorial</a> apps, then read the concept pages for whichever piece you are using.'),
       h2('what-is-included', 'What is included'),
       table(['Area', 'What you get', 'Entrypoint'], [
         ['Reactivity', '<code>reactive</code>, <code>effect</code>, <code>computed</code>, <code>watch</code>, <code>batch</code>, <code>nextTick</code>', '<code>getonekit/reactive</code>'],
@@ -87,6 +98,14 @@ export const PAGES: Page[] = [
       ]),
       h2('requirements', 'Requirements'),
       p('Node.js floor is split: the library and CLI need <strong>&gt;= 20.19</strong> (<code>engines: &gt;=20.19</code>), while generated starter projects use Vite 7 and declare <code>engines: ^20.19.0 || &gt;=22.12.0</code> — so starter development/build needs Node 20.19+ on the 20 line, or 22.12+ (Node 18/21 and 22.0–22.11 are not supported for the starter toolchain). TypeScript declarations ship in the package — no separate <code>@types</code> package is needed. OneKit is MIT licensed.'),
+      h2('common-mistakes', 'Common mistakes for new readers'),
+      list([
+        '<strong>Trying to learn all 27 entrypoints first.</strong> The <a href="/recommended-path">Recommended Path</a> names the small set you actually need; the rest is opt-in.',
+        '<strong>Treating Experimental as Stable.</strong> Streaming SSR, prerender/SSG, ISR, file-route composition, RSC-style records and edge adapters may still change shape — the labels on each page say which is which.',
+        '<strong>Expecting a React/Next.js clone.</strong> OneKit has its own reactivity and template model; concepts transfer, APIs do not copy over one-for-one.',
+        '<strong>Updating the DOM by hand after changing state.</strong> If an effect or template reads the state, it updates itself — manual DOM writes usually mean the state was not reactive (see <a href="/reactive">Reactive State</a>).',
+      ]),
+      tip('Try it', 'Click the live counter above a few times, then open the <a href="/tutorial">Tutorial</a> and build that same counter yourself, line by line.'),
       tip('New here?', 'Follow <a href="/installation">Installation</a>, the <a href="/quick-start">Quick Start</a>, then the <a href="/recommended-path">Recommended Path</a> — the minimal API set and default workflow, with Stable vs Experimental labels.'),
     ],
   },
@@ -95,8 +114,19 @@ export const PAGES: Page[] = [
     title: 'Installation',
     section: 'Get Started',
     description: 'Install getonekit from npm, scaffold a new app with the creator, or load the browser build from a CDN.',
-    keywords: 'install npm getonekit create-onekit cdn unpkg setup node',
+    keywords: 'install npm getonekit create-onekit cdn unpkg setup node beginner tutorial',
     blocks: [
+      p('<strong>What this page does:</strong> gets <code>getonekit</code> onto your machine in one of three ways. <strong>Why there are three:</strong> a brand-new app wants a ready-made project scaffold; an existing project only wants the library; a five-minute experiment wants no build tools at all. Pick exactly one row:'),
+      table(['Your situation', 'Use', 'You get'], [
+        ['Starting a new app', '<code>npx @zepalang/create-onekit my-app</code>', 'A Vite + TypeScript starter with OneKit wired in'],
+        ['Adding OneKit to a project you already have', '<code>npm i getonekit</code>', 'Just the library; you keep your own tooling'],
+        ['Trying it in a single HTML file', 'The CDN build below', 'A global <code>OneKit</code> object, no bundler'],
+      ]),
+      list([
+        'Check your Node version first with <code>node --version</code> — the starter needs Node 20.19+ on the 20 line, or 22.12+ (see <a href="/">Requirements</a>).',
+        'Run the command for your row from the folder where the project should live.',
+        'Start the dev server (<code>npm run dev</code> in a scaffolded app) and open the URL it prints. If the starter page appears, installation worked — everything after this is writing code.',
+      ], true),
       h2('existing-project', 'Add to an existing project'),
       code('bash', 'npm i getonekit'),
       p('Import only the features you use. The root entrypoint is tree-shakeable, and feature subpaths make the boundary explicit:'),
@@ -127,11 +157,20 @@ onekit create my-app`),
   });
 \u003c/script>`),
       p('The renderer filters user-controlled URL/event/style values by policy, but never pass untrusted input to raw-markup helpers.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Running <code>npx onekit</code>.</strong> As the warning above explains, that looks for a different package. Use <code>npx @zepalang/create-onekit</code>.',
+        '<strong>Skipping <code>npm install</code> inside the new folder.</strong> The scaffold creates files; dependencies still need installing before <code>npm run dev</code> works.',
+        '<strong>Using an old Node.</strong> Node 18, 21 and 22.0–22.11 are not supported for the starter toolchain, even though the library itself needs only &gt;= 20.19.',
+        '<strong>Installing <code>@types/...</code> packages for OneKit.</strong> TypeScript declarations ship inside <code>getonekit</code>; there is nothing extra to add.',
+        '<strong>Importing everything from the root in size-sensitive code.</strong> It works, but a subpath import such as <code>getonekit/reactive</code> makes the tree-shaking boundary explicit.',
+      ]),
+      tip('Try it', 'Scaffold a throwaway app, run <code>npm run dev</code>, change one word of text in the starter, and watch the page update. That edit-save-refresh loop is your whole workflow from here.'),
       h2('bundle-size', 'Bundle size, honestly'),
       p('The full root bundle is not small: <code>dist/onekit.esm.min.js</code> is about 188 KB (~58 KB gzip). ESM consumers get per-module output with a truthful <code>sideEffects</code> allowlist, so tree-shaking works — importing only <code>{ reactive, effect }</code> measures roughly <strong>4.0 KB minified / 1.7 KB gzip</strong> (Rollup). Prefer subpath imports such as <code>getonekit/reactive</code> in size-sensitive code.'),
       p('Install footprint, measured: a clean <code>npm i getonekit</code> installs <strong>2 packages, ~12 MB</strong> of <code>node_modules</code> (from 3.2.2; Rollup + TypeScript for CLI library builds are optional peers). The runtime bundle is tree-shaken: reactive-only imports measure <strong>~4 KB minified</strong>.'),
       h2('version', 'Version'),
-      p('This documentation covers <strong>getonekit 3.2.1</strong>. Pin the exact version you tested. Release notes are on the <a href="/changelog">Changelog</a> page.'),
+      p('This documentation covers <strong>getonekit 3.2.2</strong>. Pin the exact version you tested. Release notes are on the <a href="/changelog">Changelog</a> page.'),
     ],
   },
   {
@@ -139,8 +178,9 @@ onekit create my-app`),
     title: 'Quick Start',
     section: 'Get Started',
     description: 'Build your first OneKit app: reactive state, a component, and a store-backed todo list.',
-    keywords: 'quick start tutorial counter todo first app createApp state derive',
+    keywords: 'quick start tutorial beginner counter todo first app createApp state derive learn',
     blocks: [
+      p('<strong>What you will build:</strong> a running starter app, a reactive counter, the same idea as a component, and a store-backed todo list. <strong>Why this order:</strong> each step adds exactly one new concept, so when something breaks you know which step caused it. If you want the slower, explained-every-line version, do the <a href="/tutorial">Tutorial</a> after this page.'),
       h2('scaffold', '1. Scaffold and run'),
       code('bash', `npx @zepalang/create-onekit my-app
 cd my-app
@@ -170,6 +210,7 @@ effect(() => {
 app.addEventListener('click', () => {
   state.count += 1;
 });`, 'src/main.ts'),
+      p('Read that code line by line: <code>reactive({ count: 0 })</code> creates tracked state; <code>effect(...)</code> runs once immediately (so the button shows <code>Count: 0</code>) and records that it read <code>state.count</code>; the click handler only changes the number. Nobody updates the button text by hand — the effect re-runs because the value it read changed. That loop — <em>change state, UI follows</em> — is the whole framework in miniature.'),
       play('counter', 'Try it live', 'The same pattern, running here: a reactive count, an effect that renders it, and buttons that mutate state.'),
       h2('beginner-api', '3. The beginner-first app API'),
       p('For a new application, the ergonomic layer keeps the concepts small: <code>state()</code> for state (objects become reactive proxies, primitives become explicit <code>.value</code> refs), <code>derive()</code> for derived values, <code>watchEffect()</code> for effects, and <code>createApp()</code> to mount:'),
@@ -216,8 +257,17 @@ effect(() => {
   document.querySelector('#summary')!.textContent = remaining + ' remaining';
 });`),
       play('todo', 'Live: todo mini-app', 'A reactive list with a <code>computed()</code> remaining count. Add, toggle and remove items — the summary updates itself.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Forgetting <code>.value</code> on primitive state.</strong> <code>state(0)</code> and <code>derive(...)</code> hold their result in <code>.value</code>; object state such as <code>state({ items: [] })</code> is read directly, with no <code>.value</code>.',
+        '<strong>Mounting to an element that does not exist.</strong> <code>app.mount(\'#app\')</code> needs an element with <code>id="app"</code> in your <code>index.html</code>.',
+        '<strong>Editing state but seeing no update.</strong> Check the value is actually reactive (created with <code>reactive()</code>/<code>state()</code>) and that the template or effect reads it — unread state has nothing to update.',
+        '<strong>Reaching for a store immediately.</strong> Local state first; a store earns its place when two screens share the same data (Tutorial Part 3 shows that moment).',
+      ]),
+      tip('Try it', 'In the counter code, change the starting count to 10 and the label to your own words. Then add a second button that subtracts 1 — you only need one more click handler that changes <code>state.count</code>.'),
       h2('next-steps', 'Next steps'),
       list([
+        '<a href="/tutorial">Tutorial: Build Three Apps</a> — counter, todo and a multi-page app, explained step by step.',
         '<a href="/recommended-path">Recommended Path</a> — the minimal API set and default workflow from here.',
         '<a href="/reactive">Reactive State</a> — the model underneath everything.',
         '<a href="/components">Components</a> and <a href="/templates">Templates &amp; Directives</a> — structure your UI.',
@@ -364,13 +414,395 @@ onekit preview # validates dist exists, then delegates to preview`),
     ],
   },
   {
+    path: '/tutorial',
+    title: 'Tutorial Part 1: Counter',
+    section: 'Tutorial',
+    description: 'Beginner tutorial: build a reactive counter with state, an effect, and a createApp template with buttons.',
+    keywords: 'tutorial beginner counter build three apps state effect createApp template buttons learn step by step',
+    blocks: [
+      p('<strong>Tutorial: Build Three Apps.</strong> In three short parts you will build a counter, a todo list, and a multi-page app — each part adds one layer: reactive state, then lists and inputs, then routing and shared state. Every API used here is a Stable core API from the concept pages; nothing Experimental is required.'),
+      cards([
+        { title: 'Part 1: Counter (this page)', html: 'Reactive state, an effect, and a template with buttons. The smallest complete OneKit app.', href: '/tutorial' },
+        { title: 'Part 2: Todo list', html: 'List state, <code>ok-model</code> input, <code>ok-for</code> rows, and a derived remaining count.', href: '/tutorial/todo' },
+        { title: 'Part 3: Multi-page app', html: 'History routing with params and a loader, plus shared state moved into a store.', href: '/tutorial/multi-page' },
+      ]),
+      h2('prerequisites', 'Before you start'),
+      list([
+        'Node 20.19+ on the 20 line, or 22.12+ (the starter toolchain floor — see <a href="/installation">Installation</a>).',
+        'Basic HTML and JavaScript. TypeScript is used in the samples, but every idea works the same in JavaScript.',
+        'About 15 minutes per part. Type the code yourself instead of pasting — the mistakes you make and fix are where the learning happens.',
+      ]),
+      h2('step-1-scaffold', 'Step 1: Scaffold the app'),
+      code('bash', `npx @zepalang/create-onekit my-app
+cd my-app
+npm install
+npm run dev`),
+      p('Open the URL the dev server prints. You should see the starter page. From here you will replace the contents of <code>src/main.ts</code> in each step and watch the page update on save. Make sure <code>index.html</code> contains an element with <code>id="app"</code> — that is where your app mounts.'),
+      h2('step-2-state-effect', 'Step 2: State plus an effect'),
+      p('First, the counter with no component at all — just watched data and code that reacts to it. Put this markup in <code>index.html</code> inside the body, and the TypeScript in <code>src/main.ts</code>:'),
+      code('html', `<main>
+  <p id="value">0</p>
+  <button id="decrement" type="button">-</button>
+  <button id="increment" type="button">+</button>
+</main>`),
+      code('ts', `import { effect, reactive } from 'getonekit';
+
+const state = reactive({ count: 0 });
+const value = document.querySelector<HTMLParagraphElement>('#value')!;
+
+effect(() => {
+  value.textContent = String(state.count);
+});
+
+document.querySelector<HTMLButtonElement>('#increment')!.addEventListener('click', () => {
+  state.count += 1;
+});
+
+document.querySelector<HTMLButtonElement>('#decrement')!.addEventListener('click', () => {
+  state.count -= 1;
+});`, 'src/main.ts'),
+      p('What each piece does:'),
+      list([
+        '<code>reactive({ count: 0 })</code> creates watched state. Reading <code>state.count</code> inside an effect subscribes that effect; writing it notifies subscribers.',
+        '<code>effect(() =&gt; { ... })</code> runs immediately — so the page shows <code>0</code> — and records that it read <code>state.count</code>.',
+        'The click handlers only change the number. They never touch the DOM. The effect re-runs and updates the text because the value it read changed.',
+        'The <code>!</code> after <code>querySelector</code> is TypeScript for "this element exists" — if you rename an id in the HTML, update it here too.',
+      ], true),
+      p('Click + and −. The number follows. That loop — <em>change state, UI follows</em> — is the idea every later part builds on.'),
+      h2('step-3-template', 'Step 3: The same counter as a component template'),
+      p('Hand-wiring DOM nodes works for one number, but a template declares the HTML shape once and lets OneKit keep it synced. Replace <code>src/main.ts</code> with this, and make sure <code>index.html</code> has <code>&lt;div id="app"&gt;&lt;/div&gt;</code>:'),
+      code('ts', `import { createApp, state } from 'getonekit';
+
+const app = createApp({
+  setup: () => {
+    const count = state(0);
+
+    function increment() {
+      count.value += 1;
+    }
+    function decrement() {
+      count.value -= 1;
+    }
+    function reset() {
+      count.value = 0;
+    }
+
+    return { count, increment, decrement, reset };
+  },
+  template: \`
+    <main>
+      <p>Count: {{count.value}}</p>
+      <button ok-on.click="decrement()" type="button">-</button>
+      <button ok-on.click="reset()" type="button">Reset</button>
+      <button ok-on.click="increment()" type="button">+</button>
+    </main>
+  \`,
+});
+
+app.mount('#app');`, 'src/main.ts'),
+      list([
+        '<code>state(0)</code> is primitive state: because a plain number cannot be watched directly, it lives in a ref and you read/write <code>count.value</code>. Object state such as <code>state({ items: [] })</code> needs no <code>.value</code> — Part 2 uses that form.',
+        '<code>setup()</code> creates the state and the handler functions, then returns everything the template may use. If it is not returned, the template cannot see it.',
+        '<code>{{count.value}}</code> prints the value and updates when it changes — this replaces the manual <code>effect</code> from Step 2.',
+        '<code>ok-on.click="increment()"</code> calls your handler when the button is clicked. The expression runs on click, not on render.',
+        '<code>createApp(...).mount(\'#app\')</code> puts the component into the page. One root component is all a small app needs.',
+      ], true),
+      play('counter', 'Live: the counter you just built', 'The same reactive count with buttons, running on this page. Compare its behaviour with your local version.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Forgetting <code>.value</code>.</strong> <code>count += 1</code> does not change the ref; <code>count.value += 1</code> does. In the template it is also <code>{{count.value}}</code>.',
+        '<strong>Not returning a handler from <code>setup()</code>.</strong> The button then calls something the template cannot find. Return state and functions together.',
+        '<strong>No <code>#app</code> element.</strong> <code>mount(\'#app\')</code> needs that element in <code>index.html</code>; a blank page with no error in your code often means the mount target is missing or misnamed.',
+        '<strong>Updating the DOM by hand as well.</strong> If the template reads the state, it already updates. Manual text writes fight the template and go stale.',
+      ]),
+      h2('exercises', 'Try it: exercises'),
+      list([
+        'Add a <code>+10</code> button with its own handler.',
+        'Show a second line, <code>Double: {{...}}</code>, using a derived value: import <code>derive</code>, create <code>const doubled = derive(() =&gt; count.value * 2)</code> in <code>setup()</code>, return it, and print <code>{{doubled.value}}</code>. Notice you never update it by hand.',
+        'Disable nothing, but hide the Reset button label change: make Reset set the count to 100 instead of 0, and predict what the doubled line shows before you click.',
+      ], true),
+      tip('Next', 'Your counter has one number. <a href="/tutorial/todo">Part 2</a> grows it into a list you can add to, toggle and remove from.'),
+    ],
+  },
+  {
+    path: '/tutorial/todo',
+    title: 'Tutorial Part 2: Todo List',
+    section: 'Tutorial',
+    description: 'Beginner tutorial: build a todo list with list state, ok-model, ok-for, event delegation and a derived remaining count.',
+    keywords: 'tutorial beginner todo list ok-for ok-model ok-on derive computed remaining add toggle remove step by step',
+    blocks: [
+      p('<strong>What you will build:</strong> a todo list with an input to add tasks, a checkbox to mark them done, a remove button per row, and a live "remaining" count. <strong>What is new since Part 1:</strong> object/list state, two-way input binding with <code>ok-model</code>, repeating rows with <code>ok-for</code>, and a derived value with <code>derive()</code>.'),
+      h2('step-1-state', 'Step 1: Model the list as state'),
+      p('A todo is an object with an <code>id</code>, a <code>title</code> and a <code>done</code> flag. The list itself is object state, so — unlike the counter number — it is read directly without <code>.value</code>:'),
+      code('ts', `type Todo = { id: number; title: string; done: boolean };
+
+const todos = state({
+  items: [
+    { id: 1, title: 'Read Tutorial Part 1', done: false },
+    { id: 2, title: 'Build the todo list', done: false },
+  ] as Todo[],
+});
+const draft = state({ title: '' });
+const remaining = derive(() => todos.items.filter((todo) => !todo.done).length);`),
+      list([
+        '<code>state({ items: [...] })</code> returns a reactive object; <code>todos.items</code> is the watched array.',
+        '<code>draft</code> holds what the user is typing, as an object so <code>ok-model</code> has a property path (<code>draft.title</code>) to write back to.',
+        '<code>derive(...)</code> computes the remaining count from the list. It is cached, recalculates only when a dependency changes, and is read as <code>remaining.value</code>. You never maintain this number by hand.',
+        'Every todo has a stable <code>id</code> — <code>ok-for</code> uses it as the row key, so rows keep their identity when the list changes.',
+      ], true),
+      h2('step-2-actions', 'Step 2: Add, toggle and remove'),
+      p('Write the three operations as plain functions over the state. Notice add and remove <strong>reassign</strong> <code>todos.items</code> to a new array — that is the reliable way to notify a list binding that the collection changed:'),
+      code('ts', `function add() {
+  const title = draft.title.trim();
+  if (!title) return;
+  todos.items = [...todos.items, { id: Date.now(), title, done: false }];
+  draft.title = '';
+}
+
+function onListChange(event: Event) {
+  const target = event.target as HTMLInputElement;
+  const row = target.closest('li');
+  if (!row || !row.parentElement) return;
+  const index = Array.from(row.parentElement.children).indexOf(row);
+  const item = todos.items[index];
+  if (item) item.done = target.checked;
+}
+
+function onListClick(event: Event) {
+  const button = (event.target as HTMLElement).closest('[data-remove]');
+  const row = button?.closest('li');
+  if (!row || !row.parentElement) return;
+  const index = Array.from(row.parentElement.children).indexOf(row);
+  todos.items = todos.items.filter((_, i) => i !== index);
+}`),
+      p('Why handlers on the list, identifying the row by position? In getonekit 3.2.1, directive attributes inside an <code>ok-for</code> row do not attach, so a per-row <code>ok-on.click</code> would silently do nothing. The pattern that works today is <strong>event delegation</strong>: one handler on the container <code>&lt;ul&gt;</code> receives bubbled change/click events and works out which row they came from. The checkbox itself is plain HTML — the browser toggles it, and your handler records the result in state.'),
+      h2('step-3-template', 'Step 3: Put it together'),
+      code('ts', `import { createApp, derive, state } from 'getonekit';
+
+type Todo = { id: number; title: string; done: boolean };
+
+const app = createApp({
+  setup: () => {
+    const todos = state({
+      items: [
+        { id: 1, title: 'Read Tutorial Part 1', done: false },
+        { id: 2, title: 'Build the todo list', done: false },
+      ] as Todo[],
+    });
+    const draft = state({ title: '' });
+    const remaining = derive(() => todos.items.filter((todo) => !todo.done).length);
+
+    function add() {
+      const title = draft.title.trim();
+      if (!title) return;
+      todos.items = [...todos.items, { id: Date.now(), title, done: false }];
+      draft.title = '';
+    }
+
+    function onListChange(event: Event) {
+      const target = event.target as HTMLInputElement;
+      const row = target.closest('li');
+      if (!row || !row.parentElement) return;
+      const index = Array.from(row.parentElement.children).indexOf(row);
+      const item = todos.items[index];
+      if (item) item.done = target.checked;
+    }
+
+    function onListClick(event: Event) {
+      const button = (event.target as HTMLElement).closest('[data-remove]');
+      const row = button?.closest('li');
+      if (!row || !row.parentElement) return;
+      const index = Array.from(row.parentElement.children).indexOf(row);
+      todos.items = todos.items.filter((_, i) => i !== index);
+    }
+
+    return { todos, draft, remaining, add, onListChange, onListClick };
+  },
+  template: \`
+    <main>
+      <h1>Todos</h1>
+      <form ok-on.submit.prevent="add()">
+        <input ok-model="draft.title" type="text" placeholder="Add a task" aria-label="New task" />
+        <button type="submit">Add</button>
+      </form>
+      <ul ok-on.change="onListChange($event)" ok-on.click="onListClick($event)">
+        <li ok-for="todo in todos.items">
+          <label>
+            <input type="checkbox" />
+            <span>{{todo.title}}</span>
+          </label>
+          <button type="button" data-remove>Remove</button>
+        </li>
+      </ul>
+      <p>{{remaining.value}} remaining</p>
+    </main>
+  \`,
+});
+
+app.mount('#app');`, 'src/main.ts'),
+      list([
+        '<code>ok-model="draft.title"</code> two-way binds the input: typing writes into <code>draft.title</code>, and clearing <code>draft.title</code> in <code>add()</code> clears the input.',
+        '<code>ok-on.submit.prevent="add()"</code> handles the form submit and prevents the browser page reload (the <code>.prevent</code> modifier). Pressing Enter in the input therefore adds the task too.',
+        '<code>ok-for="todo in todos.items"</code> repeats the <code>&lt;li&gt;</code> per item; <code>{{todo.title}}</code> inside the row reads that item.',
+        '<code>$event</code> is the DOM event, passed to your delegation handlers on the <code>&lt;ul&gt;</code>.',
+        '<code>{{remaining.value}}</code> updates itself whenever an item is added, toggled or removed — trace why: each of those changes something <code>derive</code> read.',
+      ], true),
+      play('todo', 'Live: todo mini-app', 'The same list, input and derived remaining count, running here. Add, toggle and remove items, then compare with your version.'),
+      warn('The ok-for row limitation, honestly', 'Per-row directives inside <code>ok-for</code> (such as <code>ok-on</code> or <code>ok-model</code> on elements within the repeated row) do not attach in 3.2.1 — that is why this tutorial delegates events to the container. Interpolation inside rows works, and rows are keyed by item <code>id</code>. See <a href="/templates">Templates &amp; Directives</a>.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Pushing into the array and expecting the list to re-render.</strong> Reassign <code>todos.items = [...todos.items, item]</code> (and <code>filter</code> for removal) so the collection binding is notified.',
+        '<strong><code>ok-model</code> on a bare primitive.</strong> It needs an assignable path such as <code>draft.title</code>; that is why <code>draft</code> is an object.',
+        '<strong>Per-row <code>ok-on.click</code> that never fires.</strong> Use container delegation as above until row directives attach.',
+        '<strong>Duplicate or missing ids.</strong> Rows are keyed by <code>id</code>; two todos sharing an id confuse row identity. <code>Date.now()</code> is fine for a tutorial, a real app uses server ids or a counter.',
+        '<strong>Maintaining <code>remaining</code> by hand.</strong> If you find yourself writing <code>remainingCount += 1</code> in three places, replace it with one <code>derive</code>.',
+      ]),
+      h2('exercises', 'Try it: exercises'),
+      list([
+        'Add a derived <code>total</code> and show <code>{{remaining.value}} of {{total.value}} remaining</code>.',
+        'Add a "Clear completed" button outside the list that reassigns <code>todos.items</code> to only the unfinished todos.',
+        'Seed one todo with <code>done: true</code> and observe the checkbox: it starts unchecked because nothing binds it. Explain, from the limitation above, why — and why the remaining count is still correct.',
+      ], true),
+      tip('Next', 'Your app is still one screen. <a href="/tutorial/multi-page">Part 3</a> gives it real URLs, a detail page per todo, and shared state in a store.'),
+    ],
+  },
+  {
+    path: '/tutorial/multi-page',
+    title: 'Tutorial Part 3: Multi-Page App',
+    section: 'Tutorial',
+    description: 'Beginner tutorial: history routing with params and a loader, createRouterView rendering, navigate/subscribe, and shared state in defineStore.',
+    keywords: 'tutorial beginner multi page router createRouter history params loader createRouterView navigate subscribe defineStore shared state step by step',
+    blocks: [
+      p('<strong>What you will build:</strong> the todo app grown into three screens — home, a detail page per todo (<code>/todos/:id</code>), and settings — with real URLs, back-button support, and the todo data moved into a store both screens share. <strong>What is new:</strong> <code>createRouter</code> in history mode, route params, a route <code>loader</code>, rendering with <code>createRouterView</code>, and <code>defineStore</code>.'),
+      h2('step-1-store', 'Step 1: Move shared state into a store'),
+      p('In Part 2 the todos lived inside one component. A detail screen also needs them, so the data moves to a store — one named home that any screen can read, changed only through actions:'),
+      code('ts', `import { defineStore } from 'getonekit';
+
+type Todo = { id: number; title: string; done: boolean };
+
+const todos = defineStore('todos', () => ({
+  state: () => ({
+    items: [
+      { id: 1, title: 'Read Tutorial Part 1', done: false },
+      { id: 2, title: 'Build the todo list', done: false },
+    ] as Todo[],
+  }),
+  getters: {
+    remaining: (state) => (state.items as Todo[]).filter((todo) => !todo.done).length,
+  },
+  actions: {
+    add(title: unknown) {
+      const text = String(title).trim();
+      if (!text) return;
+      const items = this.$state.items as Todo[];
+      this.$state.items = [...items, { id: Date.now(), title: text, done: false }];
+    },
+  },
+}));
+
+todos.add('Ship the multi-page app');
+console.log(todos.remaining.value);`),
+      list([
+        '<code>defineStore(\'todos\', ...)</code> registers the store under a name; the same store can be retrieved elsewhere with <code>useStore</code>.',
+        'Actions mutate <code>this.$state</code>. Naming changes (<code>todos.add(...)</code>) keeps every update findable.',
+        'Getters are computed refs — read <code>todos.remaining.value</code>, with <code>.value</code>, just like <code>derive</code> in Part 2. The remaining count moved with the data.',
+        'What stayed local in Part 2 — the draft input text — stays local. Only shared data belongs in a store.',
+      ], true),
+      h2('step-2-router', 'Step 2: Declare routes with a loader'),
+      p('Routes are data: a path pattern, and optionally a <code>loader</code> that prepares the screen data before it renders. <code>:id</code> in a path is a parameter, read inside the loader as <code>to.params.id</code>:'),
+      code('ts', `import { createElement, createRouter, createRouterView } from 'getonekit';
+
+const router = createRouter([
+  { path: '/', loader: () => ({ title: 'Home' }) },
+  {
+    path: '/todos/:id',
+    loader: ({ to }) => ({ title: 'Todo ' + to.params.id }),
+  },
+  { path: '/settings', loader: () => ({ title: 'Settings' }) },
+], { mode: 'history' });`),
+      list([
+        '<code>mode: \'history\'</code> gives clean URLs such as <code>/todos/2</code>. Your server must serve the app for unknown paths, or a refresh on a deep link returns 404 — use <code>hash</code> mode if you cannot configure that.',
+        'The loader returns the data the screen needs. Here it builds a title from the param; in a real app this is where you would <code>fetch</code> the record, and the loader context also provides an abort <code>signal</code> for cancellable work.',
+        'Loading data in the loader (not after render) means the screen appears with its data, and <code>createLoadingBoundary</code>/<code>createErrorBoundary</code> can cover the wait and failures — see <a href="/router">Router</a> and the <a href="/recommended-path">Recommended Path</a>.',
+      ], true),
+      h2('step-3-render', 'Step 3: Render matches and navigate'),
+      p('<code>createRouterView</code> binds committed route matches to a DOM target; you decide how a match becomes UI. Here each screen is a simple element showing the loader title — swap in your Part 2 component for the home screen as an exercise:'),
+      code('ts', `const view = createRouterView(router, {
+  target: document.querySelector('#app')!,
+  render: ({ route, data }) => createElement(
+    'main',
+    { 'data-route': route.path },
+    typeof data === 'object' && data !== null && 'title' in data
+      ? String(data.title)
+      : route.path,
+  ),
+});
+
+const unsubscribe = router.subscribe((to, from) => {
+  console.log('navigated', from?.fullPath, '->', to.fullPath);
+});
+
+await router.start();
+
+document.querySelector('#to-settings')?.addEventListener('click', () => {
+  void router.navigate('/settings');
+});
+document.querySelector('#to-todo')?.addEventListener('click', () => {
+  void router.navigate('/todos/2');
+});
+
+// When the app scope is disposed:
+// unsubscribe(); view.dispose(); router.stop();`),
+      list([
+        '<code>await router.start()</code> resolves the current URL and renders the first match. Nothing routes until you start it.',
+        '<code>router.navigate(path)</code> moves without a page reload and resolves with the committed match; the URL, the view and the back button stay in agreement.',
+        '<code>router.subscribe((to, from) =&gt; ...)</code> observes every navigation — useful for titles, analytics or closing menus. It returns an unsubscribe function.',
+        'Cleanup is explicit: <code>view.dispose()</code> and <code>router.stop()</code> when the app scope ends.',
+      ], true),
+      p('Try it: load the app, navigate to <code>/todos/2</code>, refresh the page (with a server fallback, or in <code>hash</code> mode), then use the back button. Each step should show the matching screen — that is the difference between a page and an app.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Forgetting <code>router.start()</code>.</strong> Routes are inert data until the router starts.',
+        '<strong>History mode with no server fallback.</strong> Deep-link refresh 404s are a server configuration issue, not a router bug; <code>hash</code> mode avoids it.',
+        '<strong>Reading params as numbers.</strong> <code>to.params.id</code> is a string from the URL; convert with <code>Number(...)</code> before comparing with numeric ids.',
+        '<strong>Fetching after render instead of in the loader.</strong> You lose data-ready rendering, prefetch and boundary handling.',
+        '<strong>Copying store data into each screen.</strong> Screens read the one store; copies drift. If a screen needs a derived view, add a getter.',
+        '<strong>Leaking the view/subscription.</strong> Dispose both with the app scope, as shown above.',
+      ]),
+      h2('exercises', 'Try it: exercises'),
+      list([
+        'Render your Part 2 todo component on the home route instead of the title element, reading items from the store.',
+        'Make the detail loader look the todo up in the store by <code>Number(to.params.id)</code> and show its title, with a "not found" title when there is no match.',
+        'Add a guard: a <code>beforeEnter</code> on <code>/settings</code> that returns <code>\'/\'</code> (redirect home) while a boolean flag is false, then flip the flag and watch the behaviour change. Guards are covered on the <a href="/router">Router</a> page.',
+        'Show <code>todos.remaining.value</code> in a header that stays visible across routes, and add a todo from home — the header count must follow without any manual update.',
+      ], true),
+      h2('where-next', 'Where to go next'),
+      list([
+        '<a href="/recommended-path">Recommended Path</a> — the minimal API set and default workflow, now that you have used most of it.',
+        '<a href="/reactive">Reactive State</a>, <a href="/components">Components</a> and <a href="/templates">Templates &amp; Directives</a> — the concept pages behind Parts 1–2, in depth.',
+        '<a href="/router">Router</a> and <a href="/store">Store</a> — guards, nested layouts, prefetch, plugins and SSR isolation behind Part 3.',
+        '<a href="/data-fetching">Data Fetching</a> and <a href="/forms">Forms</a> — when loaders need a cache, and when inputs need real validation.',
+        '<a href="/positioning">Positioning</a> — honest stability labels and gaps before you adopt any Experimental surface (streaming SSR, prerender/SSG, ISR, file routes, edge adapters).',
+      ]),
+      tip('You built three apps', 'A counter (state + template), a todo list (lists, inputs, derived values) and a multi-page app (routing, loaders, shared store). That is the Stable core of OneKit — everything else on this site is depth on those same ideas.'),
+    ],
+  },
+  {
     path: '/reactive',
     title: 'Reactive State',
     section: 'Core Concepts',
     description: 'reactive, effect, computed, watch, batch and nextTick — OneKit auto-tracked Proxy reactivity.',
-    keywords: 'reactive effect computed watch batch nextTick snapshot bind proxy state derive',
+    keywords: 'reactive effect computed watch batch nextTick snapshot bind proxy state derive beginner tutorial',
     blocks: [
       p('OneKit reactivity is Proxy-based and auto-tracked, in the Vue tradition: effects record exactly which properties they read, and re-run only when those change. There are no dependency arrays to maintain.'),
+      h2('beginner-model', 'The idea, in plain words'),
+      p('<strong>What it is:</strong> a way to mark data as <em>watched</em>. <strong>Why:</strong> without it, every click handler must also find and update every DOM node that shows the changed value — and forget one, and the screen lies. With reactivity you write the update once, as an effect or template, and OneKit re-runs it when the data it read changes.'),
+      list([
+        'Create watched data with <code>reactive({ ... })</code> (or <code>state(...)</code> in the beginner layer).',
+        'Read it inside <code>effect(...)</code>, <code>computed(...)</code>, or a template. That read is how OneKit learns the dependency — there is no list to maintain.',
+        'Change the data from anywhere: a click handler, a timer, a fetch callback. Only the effects that read the changed property re-run.',
+        'Derive, do not duplicate: if a value can be calculated from state (a total, a remaining count), use <code>computed()</code>/<code>derive()</code> instead of storing a second copy that can drift out of sync.',
+      ], true),
       h2('reactive', 'reactive()'),
       p('<code>reactive</code> wraps an object in a Proxy and tracks reads made by effects. Nested objects are wrapped when accessed, repeated access preserves proxy identity, and effects clean up stale conditional dependencies before each rerun.'),
       code('ts', `import { reactive, effect } from 'getonekit';
@@ -432,6 +864,15 @@ const plainState = snapshot(state);
 bind('#name', state, 'label', 'value');`),
       h2('primitive-state', 'Primitive state'),
       p('JavaScript cannot make an ordinary <code>count++</code> binding update a runtime signal without a compiler transform, so OneKit stays explicit: <code>state(0)</code> returns a ref with a <code>.value</code> property, while <code>state({...})</code> returns the normal reactive proxy. Predictable and type-safe beats magic syntax.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Destructuring reactive state and expecting updates.</strong> <code>const { count } = state</code> copies the number out; later changes to <code>state.count</code> will not reach your copy. Read <code>state.count</code> where you use it.',
+        '<strong>Reading state outside an effect/template and expecting it to stay fresh.</strong> A plain <code>const label = state.label</code> is a snapshot. Freshness comes from reading inside something OneKit tracks.',
+        '<strong>Forgetting <code>.value</code>.</strong> <code>computed()</code>, <code>derive()</code> and primitive <code>state(0)</code> expose <code>.value</code>; reactive objects do not.',
+        '<strong>Storing derived data by hand.</strong> A manually maintained <code>total</code> next to <code>price</code> and <code>quantity</code> will eventually disagree with them. That is exactly what <code>computed()</code> prevents.',
+        '<strong>Never disposing long-lived effects.</strong> <code>effect()</code> and <code>watch()</code> return a disposer — call it when the owning screen or scope goes away.',
+      ]),
+      tip('Try it', 'In the cart playground above, set a quantity to 0 and watch every total follow. Then predict, before clicking, which numbers a price change would move — that prediction is the dependency graph in your head.'),
       note('Granular import', 'Everything on this page is available from <code>getonekit/reactive</code> if you want the smallest possible bundle.'),
     ],
   },
@@ -440,9 +881,18 @@ bind('#name', state, 'label', 'value');`),
     title: 'Components',
     section: 'Core Concepts',
     description: 'defineComponent, register, create and mount — props, data, methods and lifecycle hooks.',
-    keywords: 'components defineComponent register create mount props lifecycle data methods unmount destroy',
+    keywords: 'components defineComponent register create mount props lifecycle data methods unmount destroy beginner tutorial',
     blocks: [
       p('A component definition declares props, local state, a template or render function, methods, dependency injection, and lifecycle hooks. Definitions are plain objects — no class hierarchy, no compiler required.'),
+      h2('beginner-model', 'What a component is, and when you need one'),
+      p('<strong>What it is:</strong> one named, reusable piece of UI with its own state (<code>data</code> or <code>setup</code>), inputs (<code>props</code>), behaviour (<code>methods</code>) and HTML shape (<code>template</code>). <strong>Why:</strong> a counter written once as a component can appear three times on a page, each keeping its own count, instead of copy-pasted code sharing variables by accident.'),
+      p('You do not need components for your first screen — <code>createApp(...)</code> with one template is enough (Quick Start, Tutorial Part 1). Reach for named components when the same UI repeats, or when a screen grows large enough that splitting it makes it easier to read.'),
+      list([
+        '<strong>Define</strong> the component as a plain object: name, props, data, template, methods.',
+        '<strong>Register</strong> it under a name so the runtime can find it.',
+        '<strong>Create</strong> an instance, passing prop values.',
+        '<strong>Mount</strong> the instance into a DOM element; <strong>unmount</strong> it when it should go away, so listeners and effects are cleaned up.',
+      ], true),
       h2('define-register-mount', 'Define, register, create, mount'),
       code('ts', `import { defineComponent, register, create, mount, unmount } from 'getonekit';
 
@@ -513,6 +963,15 @@ if (instance) {
       p('For the root of an application, <code>createApp(definition).mount(target)</code> combines definition and mounting — see the <a href="/quick-start">Quick Start</a> example. Remounting destroys the previous instance instead of leaking it.'),
       h2('web-components', 'Web Components'),
       p('OneKit components can also be exposed as native custom elements via <code>registerWebComponent</code> / <code>OneKitWebComponent</code> from <code>getonekit/web-components</code>, with attribute coercion per prop type (boolean/number/JSON; removing an attribute restores defaults) and move/reconnect survival.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Sharing one data object between instances.</strong> <code>data</code> is a function returning a fresh object per instance for a reason — return a new object each time, do not return a module-level constant.',
+        '<strong>Mutating props.</strong> Props are inputs from the parent. Keep editable values in the component own state and let the parent pass new props.',
+        '<strong>Forgetting <code>this.update()</code> in the <code>data</code>/<code>methods</code> style</strong> where the example shows it, or calling it where reactive <code>setup</code> state already updates the template for you. Follow the style of the example you copied.',
+        '<strong>Mounting twice without unmounting.</strong> Remounting through <code>createApp</code> destroys the previous instance; with manual <code>mount</code>/<code>unmount</code>, that cleanup is yours.',
+        '<strong>Skipping prop types and defaults.</strong> A declared <code>type</code>/<code>default</code>/<code>validator</code> turns a confusing blank screen into an early, readable failure.',
+      ]),
+      tip('Try it', 'Create two <code>Counter</code> instances from the example above with different <code>step</code> props and mount both. Clicking one must not move the other — that independence is the point of components.'),
       note('Templates or render functions', 'Use a <code>template</code> string with directives (next page), a <code>render()</code> function, JSX, or the VDOM <code>h()</code> helper — they compose in one app.'),
     ],
   },
@@ -521,7 +980,7 @@ if (instance) {
     title: 'Templates & Directives',
     section: 'Core Concepts',
     description: 'Interpolation, ok-if, ok-for, ok-model, ok-bind, ok-on, custom directives, .okjs SFCs and JSX.',
-    keywords: 'templates directives ok-if ok-for ok-model ok-bind ok-on compileTemplate registerDirective okjs jsx h vdom',
+    keywords: 'templates directives ok-if ok-for ok-model ok-bind ok-on compileTemplate registerDirective okjs jsx h vdom beginner tutorial',
     blocks: [
       p('Component definitions normally use the <code>template</code> property; standalone templates can be compiled directly with <code>compileTemplate</code>. Interpolation uses <code>{{expression}}</code>, and directives are <code>ok-*</code> attributes.'),
       code('ts', `import { compileTemplate } from 'getonekit';
@@ -532,6 +991,14 @@ const element = compileTemplate(
 );
 
 document.querySelector('#app')?.appendChild(element);`),
+      h2('beginner-model', 'How to read a template'),
+      p('<strong>What it is:</strong> HTML with three additions. <strong>Why:</strong> writing HTML strings and wiring every listener by hand does not scale past one button; a template declares the shape once and OneKit keeps it in sync with state.'),
+      list([
+        '<code>{{expression}}</code> prints a value from state, and updates when that value changes. It works in text, not inside attribute values — use <code>ok-bind</code> for attributes.',
+        '<code>ok-*</code> attributes are directives: <code>ok-if</code> shows/hides, <code>ok-for</code> repeats, <code>ok-model</code> two-way binds an input, <code>ok-on.click</code> handles a click.',
+        'Expressions are a small, restricted language — property paths and method calls such as <code>increment()</code> or <code>toggle(todo)</code>, not arbitrary JavaScript statements. That restriction is a security feature, not a missing feature.',
+      ], true),
+      p('A practical reading order for any template: find the interpolations (what data is shown), then the <code>ok-on</code> handlers (what the user can do), then <code>ok-if</code>/<code>ok-for</code> (when and how often things appear).'),
       h2('built-in-directives', 'Built-in directives'),
       table(['Directive', 'Purpose', 'Example'], [
         ['<code>ok-if</code>', 'Render the element only when the expression is truthy', '<code>&lt;p ok-if="user"&gt;Hello&lt;/p&gt;</code>'],
@@ -573,6 +1040,16 @@ const view = h('main', { class: 'shell' },
 );
 
 document.querySelector('#app')?.appendChild(render(view));`),
+      warn('Directives inside an ok-for item (3.2.1)', 'In getonekit 3.2.1, directive attributes placed <em>inside</em> an <code>ok-for</code> item — such as <code>ok-on</code> or <code>ok-model</code> on elements within the repeated row — do not attach. Interpolation inside the row works, and each row is keyed by the item <code>id</code> when present. Put handlers on the list container instead and identify the row from the event, as <a href="/tutorial/todo">Tutorial Part 2</a> does.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong><code>ok-model</code> with a non-assignable expression.</strong> It needs a property path it can write back to, such as <code>user.name</code> or <code>draft.title</code> — not a function call or a computed value.',
+        '<strong>Attribute interpolation.</strong> <code>href="{{url}}"</code> is not compiled; write <code>ok-bind.href="url"</code>.',
+        '<strong>Forgetting the parentheses difference.</strong> <code>ok-on.click="increment()"</code> calls your handler; the expression is evaluated when the event fires, not when the template renders.',
+        '<strong>Replacing list items without stable ids.</strong> Give repeated items an <code>id</code> so keyed rows keep their DOM node (and focus/checkbox state) when the list changes.',
+        '<strong>Putting statements in expressions.</strong> Move multi-step logic into a named handler in <code>setup</code>/<code>methods</code> and call it from the template.',
+      ]),
+      tip('Try it', 'Take the <code>compileTemplate</code> example above and add an <code>ok-if</code> paragraph plus an <code>ok-model</code> input bound to a <code>user.name</code> path. Type in the input and watch the interpolation follow.'),
       warn('Keep untrusted HTML out of templates', 'OneKit sanitizes component HTML, filters unsafe URL/event/CSS values at VDOM and SSR boundaries, and restricts dynamic template evaluation — but applications must still validate external content and never pass untrusted data to raw-markup helpers. Configure a Content Security Policy in production.'),
     ],
   },
@@ -581,9 +1058,19 @@ document.querySelector('#app')?.appendChild(render(view));`),
     title: 'Router',
     section: 'Core Concepts',
     description: 'createRouter with history/hash/memory modes, params, guards, loaders, nested layouts and file routes.',
-    keywords: 'router createRouter routes params guards loader navigate hash history memory file routes prefetch layouts',
+    keywords: 'router createRouter routes params guards loader navigate hash history memory file routes prefetch layouts beginner tutorial',
     blocks: [
       p('The router is factory-based and renderer-agnostic: it resolves navigation and data first, then your application decides how a matched route becomes UI. This documentation site itself runs on <code>createRouter</code> in history mode — every page is a real OneKit route (e.g. /router).'),
+      h2('beginner-model', 'What the router does for you'),
+      p('<strong>What it is:</strong> the piece that maps the URL to a screen. <strong>Why:</strong> without it, a multi-screen app becomes manual show/hide code, the back button breaks, and nobody can link to a specific screen. With it, <code>/users/42</code> is a real address: shareable, bookmarkable, and navigable with back/forward.'),
+      list([
+        'Declare routes as data: a <code>path</code> pattern, optionally a <code>loader</code> that fetches the screen data, and optionally guards.',
+        'Start the router once with <code>router.start()</code>; it reads the current URL and resolves the first match.',
+        'Render committed matches with <code>createRouterView()</code> (or your own <code>subscribe</code> callback).',
+        'Move between screens with <code>router.navigate(path)</code> instead of reloading the page.',
+        'Load data in the route <code>loader</code>, not after the screen appears — the screen then renders with its data, and loading/error boundaries can cover the wait.',
+      ], true),
+      p('Choose the mode by environment: <code>history</code> for normal websites (clean URLs; your server must serve the app for unknown paths), <code>hash</code> when you cannot configure the server, <code>memory</code> for tests and SSR where there is no address bar.'),
       h2('basic-routing', 'Basic routing'),
       code('ts', `import { createRouter } from 'getonekit';
 
@@ -665,6 +1152,15 @@ const routes = createFileRoutes(modules, { root: '/src/pages' });
 const manifest = createRouteManifest(routes);
 const href = routeHref('/users/:id', { id: 42 }); // /users/42`),
       p('Use <code>defineRoute(path, options)</code> to retain a route literal TypeScript type, and <code>routeHref</code> with <code>RouteParamsFor&lt;Path&gt;</code> for typed parameters. The Vite plugin can also generate a declaration-only <code>virtual:onekit/routes.d.ts</code> module with the route-path union and per-path loader/component types. File-route composition is labelled Experimental.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Forgetting <code>await router.start()</code>.</strong> Declaring routes does nothing until the router starts and resolves the current URL.',
+        '<strong>Reading params from the wrong place.</strong> Inside a loader or guard they arrive as <code>to.params.id</code> (typed from the path literal); the committed match is also available after <code>navigate()</code> resolves.',
+        '<strong>Fetching in the component instead of the loader.</strong> It works, but you lose prefetch, boundary handling and the data-ready first render the loader gives you.',
+        '<strong>History mode without a server fallback.</strong> Refreshing on <code>/users/42</code> asks the server for that path; if it returns 404 instead of your app, routing appears broken. Use <code>hash</code> mode or configure the fallback.',
+        '<strong>Leaking subscriptions.</strong> <code>subscribe(...)</code> returns an unsubscribe function, and a router view has <code>dispose()</code> — call them with your app scope, and <code>router.stop()</code> at shutdown.',
+      ]),
+      tip('Try it', 'In the basic example, navigate to <code>/users/42?tab=posts</code>, then press the browser back button. The URL, the match and your subscriber log should all agree — that agreement is the router job.'),
       note('SSR handoff', '<code>Router.dehydrate()</code>/<code>hydrate()</code> carry a versioned route-data snapshot so a trusted SSR match can be reused once by the client without rerunning loaders. See <a href="/ssr">SSR &amp; Prerender</a>.'),
     ],
   },
@@ -673,9 +1169,17 @@ const href = routeHref('/users/:id', { id: 42 }); // /users/42`),
     title: 'Store',
     section: 'Core Concepts',
     description: 'defineStore and createStore — state, getters, actions, plugins, and per-request registries for SSR.',
-    keywords: 'store defineStore createStore useStore state getters actions patch reset subscribe plugins registry',
+    keywords: 'store defineStore createStore useStore state getters actions patch reset subscribe plugins registry beginner tutorial',
     blocks: [
       p('Stores hold global state with actions and getters. Define one with a setup callback or a definition object; retrieve it anywhere with <code>useStore</code>.'),
+      h2('beginner-model', 'When state should become a store'),
+      p('<strong>What it is:</strong> shared state with a name, plus the actions allowed to change it and getters that derive from it. <strong>Why:</strong> local component state is invisible to other screens. The moment a cart count must show in the header <em>and</em> on the checkout screen, the data needs one home both can read — that home is a store.'),
+      list([
+        '<strong>Keep it local</strong> while one component owns the data (a counter, a draft input).',
+        '<strong>Move it to a store</strong> when two or more screens/components read or change the same data.',
+        '<strong>Keep server data out by default:</strong> fetched records belong in route loaders / <code>QueryClient</code>; stores hold client-owned state such as a cart, session UI or preferences.',
+        'Change store state through <strong>actions</strong> (<code>cart.add(...)</code>) so every change has a name you can log, test and find later.',
+      ]),
       h2('define-a-store', 'Define a store'),
       code('ts', `import { defineStore } from 'getonekit';
 
@@ -731,6 +1235,15 @@ pluginManager.use({
 di.provide('apiBase', 'https://api.example.com');
 const base = di.get('apiBase');`),
       p('Store plugins register with <code>addStorePlugin(plugin)</code>. The <code>DependencyInjector</code> and singleton <code>di</code> provide service registration and resolution, and the same injector is reused through each server request context.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Reading a getter without <code>.value</code>.</strong> Getters are computed refs: <code>cart.total.value</code>, not <code>cart.total</code>.',
+        '<strong>Mutating <code>$state</code> from random components.</strong> It is reactive and will update the UI, but unnamed changes are hard to trace. Prefer an action; use <code>$patch</code> for deliberate partial updates.',
+        '<strong>Expecting <code>$reset()</code> to keep extra keys.</strong> It restores the initial shape and removes keys that were not in it.',
+        '<strong>One global store for server requests.</strong> On the server, use a per-request registry (below) so one visitor state never leaks into another response.',
+        '<strong>Putting fetched server records in a store and hand-syncing them.</strong> That duplicates the cache <code>QueryClient</code> already maintains — see <a href="/data-fetching">Data Fetching</a>.',
+      ]),
+      tip('Try it', 'Add a <code>clear()</code> action to the cart store that empties <code>items</code>, then call <code>cart.$reset()</code> and compare. Both empty the cart; only one also restores every other initial value.'),
       h2('ssr-isolation', 'SSR isolation'),
       p('For SSR or concurrent requests, create a separate registry per request so state and plugins never cross request boundaries:'),
       code('ts', `import { createStoreRegistry } from 'getonekit';
@@ -748,9 +1261,23 @@ requestStores.dispose();`),
     title: 'Data Fetching',
     section: 'Data & Forms',
     description: 'QueryClient: dedupe, stale-time, tags, mutations with optimistic updates, opt-in gcTime/maxEntries eviction and serial mutation queues.',
-    keywords: 'query QueryClient fetch mutation optimistic gcTime maxEntries LRU queue staleTime invalidate tags persistence',
+    keywords: 'query QueryClient fetch mutation optimistic gcTime maxEntries LRU queue staleTime invalidate tags persistence beginner tutorial',
     blocks: [
       p('The <code>getonekit/query</code> entrypoint provides a framework-neutral <code>QueryClient</code>: request deduplication, stale-time reads, subscribers, manual <code>setData()</code>, invalidation, retry, cancellation, mutation lifecycle hooks, shared cache tags, opt-in cache eviction, and an opt-in serial mutation queue. It is intentionally a small primitive rather than a replacement for a whole server-state ecosystem.'),
+      h2('beginner-model', 'Which tool for which data'),
+      p('<strong>What this page is:</strong> the cache for data that lives on a server. <strong>Why a cache at all:</strong> two screens asking for the same todos should not mean two network requests, a screen you just visited should not refetch instantly, and after you change data on the server the old copy must be marked stale. <code>QueryClient</code> handles dedupe, stale-time and invalidation so you do not hand-roll them.'),
+      list([
+        '<strong>Route loader</strong> — data one screen needs before it renders. Start here; it is the default.',
+        '<strong><code>QueryClient</code></strong> — the same server data needed in several places, or needing dedupe, stale-time, tags or optimistic updates.',
+        '<strong>Store</strong> — client-owned state (cart, preferences), not a copy of server records.',
+        '<strong>Plain <code>fetch</code> in a handler</strong> — one-off actions with no caching need, such as a fire-and-forget POST.',
+      ]),
+      list([
+        'Create one client for the app: <code>createQueryClient()</code> (one per SSR request on the server).',
+        'Fetch with a <strong>key</strong> that names the data, including its parameters: <code>[\'todos\', userId]</code>. Same key, same cache entry.',
+        'Set <code>staleTime</code> to how long the data may be reused without refetching.',
+        'After a change, <code>invalidateQueries(key)</code> (or a shared tag) so the next read refetches instead of serving the old copy.',
+      ], true),
       h2('fetching', 'Fetching'),
       code('ts', `import { createQueryClient } from 'getonekit';
 
@@ -808,6 +1335,15 @@ const queries = createQueryClient({
 
 await queries.fetch(['account'], loadAccount, { tags: ['account'], revalidate: 30_000 });
 // Call queries.dispose() when the application scope is destroyed.`),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Keys that omit parameters.</strong> <code>[\'todos\']</code> for every user means user B can be served user A cached list. Put every input that changes the result into the key.',
+        '<strong>Forgetting to invalidate after a mutation.</strong> The server changed; the cache did not. Invalidate the key or tag in <code>onSuccess</code>.',
+        '<strong>Treating <code>staleTime</code> as forever.</strong> Inside the window reads are served from cache by design — if the screen must be fresh, shorten it or invalidate.',
+        '<strong>Expecting the mutation queue to survive reloads or tabs.</strong> It is in-memory only, as the warning above states.',
+        '<strong>Persisting secrets.</strong> Persisted query state goes to browser storage; tokens and sensitive data never belong there.',
+      ]),
+      tip('Try it', 'In the live playground above, fetch twice inside <code>staleTime</code> and notice the instant second read, then invalidate and fetch again to feel the refetch. That difference is the cache working.'),
       p('Never persist authentication tokens or other sensitive data in browser storage, and use one client per SSR request.'),
     ],
   },
@@ -816,9 +1352,19 @@ await queries.fetch(['account'], loadAccount, { tags: ['account'], revalidate: 3
     title: 'Forms',
     section: 'Data & Forms',
     description: 'createForm: typed values, touched state, sync/async validation, guarded submit and reset.',
-    keywords: 'forms createForm validation touched submit reset FormValidator errors',
+    keywords: 'forms createForm validation touched submit reset FormValidator errors beginner tutorial',
     blocks: [
       p('The <code>getonekit/forms</code> entrypoint provides typed values, touched state, synchronous or asynchronous validation, guarded submit, reset, and subscriptions. Schema adapters can be layered on top without coupling the framework to a validation library.'),
+      h2('beginner-model', 'What createForm tracks for you'),
+      p('<strong>What it is:</strong> the state machine behind a form — current <code>values</code>, validation <code>errors</code>, which fields the user has <code>touched</code>, whether it is <code>submitting</code>, and whether it is <code>valid</code>. <strong>Why:</strong> hand-rolled forms usually show errors before the user has typed anything, submit twice on a double click, or forget to clear errors after fixing a field. <code>createForm</code> makes those states explicit.'),
+      list([
+        'Create the form with initial values and a validator that returns a field-to-message map (empty object means valid).',
+        'Update fields with <code>setField(field, value)</code> as the user types; call <code>touch(field)</code> when they leave a field.',
+        'Show an error only when its field is touched — that one rule removes most form annoyance.',
+        'Submit with <code>form.submit(handler)</code>: validation runs first, and your handler only runs when valid, with <code>submitting</code> set while it works.',
+        '<code>reset()</code> returns to the initial values and clears errors/touched.',
+      ], true),
+      p('In a template, <code>ok-model</code> binds an input to a state path, while <code>createForm</code> is a separate object — they do not wire themselves together. Connect them in a handler: read the input event, then call <code>form.setField(\'email\', value)</code>. That explicit step is where trimming or formatting belongs too.'),
       h2('create-form', 'createForm()'),
       code('ts', `import { createForm } from 'getonekit/forms';
 
@@ -840,6 +1386,15 @@ await form.submit((values) => saveUser(values));`),
       ]),
       p('The validator returns a <code>FormErrors&lt;T&gt;</code> map (field → message) or a promise of one, so server-side checks fit the same shape. In templates, <code>ok-model</code> two-way binds inputs to state.'),
       play('form', 'Live: validated form', 'A real <code>createForm()</code> from <code>getonekit/forms</code>. Errors appear after touch; submit is guarded by validation.'),
+      h2('common-mistakes', 'Common mistakes'),
+      list([
+        '<strong>Showing every error immediately.</strong> Gate each message on <code>touched</code> so a fresh form does not greet the user with red text.',
+        '<strong>Calling your save function directly instead of <code>form.submit(...)</code>.</strong> You would skip validation and the <code>submitting</code> guard against double submits.',
+        '<strong>A validator that returns a string or throws for normal invalid input.</strong> Return a map such as <code>{ email: \'Enter a valid email\' }</code>, or a promise of one for server checks.',
+        '<strong>Expecting <code>ok-model</code> to update the form object by itself.</strong> Bind the input to state, and call <code>setField</code> from your handler, as described above.',
+        '<strong>Forgetting the JS-off limit.</strong> These are client-side forms; there is no progressive-enhancement form action today (see the warning below).',
+      ]),
+      tip('Try it', 'In the live form below, submit with an invalid email, then fix it one character at a time. Notice when the error appears and disappears — that timing is <code>touched</code> plus validation doing their jobs.'),
       warn('No JS-off form actions', 'OneKit forms are client form state + validation. There is no SvelteKit-style progressive-enhancement form action today — if JavaScript-off submission is a hard requirement, that is a known gap (see <a href="/positioning">Positioning</a>).'),
     ],
   },

@@ -1,0 +1,249 @@
+<script lang="ts">
+// Myanmar (Burmese) version of the OneKit JS documentation content.
+// The named exports below (PAGES_MM, SECTIONS_MM, MM_DICT,
+// TRANSLATION_STATS, untranslatedCountFor, hasUntranslatedFor) are
+// the real API of this file; App.okjs imports them. The .okjs
+// compiler requires every file to be a component with a template
+// block, so the placeholder component at the bottom is never
+// registered or mounted and the template is intentionally empty.
+//
+// How it works: PAGES_MM is derived from the English PAGES in
+// content.okjs plus the translation dictionaries in
+// content-mm-a.okjs / content-mm-b.okjs. Routes (paths) and code
+// blocks are identical in both languages — code stays English and is
+// reused verbatim. Each dictionary entry's `blocks` array aligns to
+// the NON-CODE blocks of its English page, in order (see the header
+// of content-mm-a.okjs for the full alignment contract). A null,
+// missing or shape-mismatched entry keeps the English block and is
+// counted as untranslated, so a partial translation degrades
+// gracefully instead of breaking the page. Extra dictionary keys or
+// entries (e.g. for a page/block that no longer exists) are ignored.
+import { PAGES, SECTIONS, type Block, type Page } from './content.okjs';
+import { MM_A } from './content-mm-a.okjs';
+import { MM_B } from './content-mm-b.okjs';
+
+// One translated block, aligned to a non-code English block. The
+// shape depends on the English block kind:
+//   h2/h3 -> string, p -> string (HTML), list -> string[],
+//   callout -> { title, html }, table -> { head, rows },
+//   playground -> { title, blurb }, cards -> { cards: [...] }.
+// null means "not translated yet" (English block kept, counted).
+export type MmBlock =
+  | string
+  | string[]
+  | { title: string; html: string }
+  | { title: string; blurb: string }
+  | { head: string[]; rows: string[][] }
+  | { cards: { title: string; html: string }[] }
+  | null;
+
+export interface MmPage {
+  title: string;
+  description: string;
+  /** Optional extra Burmese search terms. */
+  keywords?: string;
+  /** Aligned to the non-code blocks of the English page, in order. */
+  blocks: MmBlock[];
+}
+
+/** Merged translation dictionary, keyed by page path. */
+export const MM_DICT: Record<string, MmPage> = { ...MM_A, ...MM_B };
+
+/** Sidebar section names in Burmese, keyed by the English name. */
+export const SECTION_NAMES_MM: Record<string, string> = {
+  'Get Started': 'စတင်ရန်',
+  Tutorial: 'လက်တွေ့သင်ခန်းစာ',
+  'Core Concepts': 'အခြေခံအယူအဆများ',
+  'Data & Forms': 'ဒေတာနှင့် ဖောင်များ',
+  Server: 'ဆာဗာ',
+  Reference: 'ကိုးကားရန်',
+};
+
+export const SECTIONS_MM: string[] = SECTIONS.map(
+  (section) => SECTION_NAMES_MM[section] ?? section,
+);
+
+function sectionMm(section: string): string {
+  return SECTION_NAMES_MM[section] ?? section;
+}
+
+/* ------------------------------------------------- shape validation */
+// The dictionaries are hand-edited data; validate defensively so a
+// malformed entry falls back to English instead of crashing render.
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/**
+ * Translate one English block with its dictionary entry.
+ * Returns the translated block, or null when the entry is missing,
+ * null or shape-mismatched (caller keeps English and counts it).
+ * Code blocks never reach here — they are reused verbatim.
+ */
+function translateBlock(block: Block, entry: MmBlock | undefined): Block | null {
+  if (entry === null || entry === undefined) return null;
+  switch (block.kind) {
+    case 'h2':
+    case 'h3':
+      return typeof entry === 'string' && entry.trim()
+        ? { ...block, text: entry }
+        : null;
+    case 'p':
+      return typeof entry === 'string' && entry.trim()
+        ? { kind: 'p', html: entry }
+        : null;
+    case 'list':
+      return isStringArray(entry) && entry.length === block.items.length
+        ? { kind: 'list', items: entry, ordered: block.ordered }
+        : null;
+    case 'callout':
+      return isRecord(entry) &&
+        typeof entry.title === 'string' &&
+        typeof entry.html === 'string'
+        ? { kind: 'callout', tone: block.tone, title: entry.title, html: entry.html }
+        : null;
+    case 'table':
+      return isRecord(entry) &&
+        isStringArray(entry.head) &&
+        entry.head.length === block.head.length &&
+        Array.isArray(entry.rows) &&
+        entry.rows.length === block.rows.length &&
+        entry.rows.every(
+          (row, i) => isStringArray(row) && row.length === block.rows[i].length,
+        )
+        ? { kind: 'table', head: entry.head, rows: entry.rows as string[][] }
+        : null;
+    case 'playground':
+      return isRecord(entry) &&
+        typeof entry.title === 'string' &&
+        typeof entry.blurb === 'string'
+        ? { kind: 'playground', id: block.id, title: entry.title, blurb: entry.blurb }
+        : null;
+    case 'cards':
+      return isRecord(entry) &&
+        Array.isArray(entry.cards) &&
+        entry.cards.length === block.cards.length &&
+        entry.cards.every(
+          (card) =>
+            isRecord(card) &&
+            typeof card.title === 'string' &&
+            typeof card.html === 'string',
+        )
+        ? {
+            kind: 'cards',
+            // Hrefs always come from the English cards, by index, so
+            // a translation can never break or reroute a link.
+            cards: block.cards.map((card, i) => ({
+              title: (entry.cards as { title: string }[])[i].title,
+              html: (entry.cards as { html: string }[])[i].html,
+              href: card.href,
+            })),
+          }
+        : null;
+    case 'code':
+      return block;
+  }
+}
+
+/* -------------------------------------------------------- transform */
+let translatedBlocks = 0;
+let totalBlocks = 0;
+const untranslatedByPath = new Map<string, number>();
+const hasUntranslatedByPath = new Map<string, boolean>();
+
+export const PAGES_MM: Page[] = PAGES.map((page) => {
+  const dict = MM_DICT[page.path] as MmPage | undefined;
+  const dictBlocks = Array.isArray(dict?.blocks) ? dict.blocks : [];
+  let entryIndex = 0;
+  let untranslated = 0;
+
+  const blocks = page.blocks.map((block) => {
+    if (block.kind === 'code') return block; // code stays English
+    totalBlocks += 1;
+    const translated = dict ? translateBlock(block, dictBlocks[entryIndex]) : null;
+    entryIndex += 1;
+    if (translated) {
+      translatedBlocks += 1;
+      return translated;
+    }
+    untranslated += 1;
+    return block;
+  });
+
+  const hasTitle = isNonEmptyString(dict?.title);
+  const hasDescription = isNonEmptyString(dict?.description);
+  untranslatedByPath.set(page.path, untranslated);
+  hasUntranslatedByPath.set(
+    page.path,
+    !dict || untranslated > 0 || !hasTitle || !hasDescription,
+  );
+
+  if (!dict) {
+    // No translation yet: English page, Burmese section name.
+    return { ...page, section: sectionMm(page.section), blocks };
+  }
+  const title = hasTitle ? dict.title : page.title;
+  const description = hasDescription ? dict.description : page.description;
+  return {
+    path: page.path,
+    title,
+    section: sectionMm(page.section),
+    description,
+    // English keywords stay searchable in Burmese mode, plus any
+    // extra Burmese terms and the translated title/description.
+    keywords: `${page.keywords} ${dict.keywords ?? ''} ${title} ${description}`,
+    blocks,
+  };
+});
+
+/**
+ * Translation coverage, blocks only: translated vs total NON-CODE
+ * blocks across all pages (titles/descriptions and code blocks are
+ * not counted). `percent` is rounded to one decimal place.
+ */
+export const TRANSLATION_STATS: {
+  translatedBlocks: number;
+  totalBlocks: number;
+  percent: number;
+} = {
+  translatedBlocks,
+  totalBlocks,
+  percent:
+    totalBlocks === 0
+      ? 100
+      : Math.round((translatedBlocks / totalBlocks) * 1000) / 10,
+};
+
+/** Untranslated non-code blocks on a page (0 when fully translated). */
+export function untranslatedCountFor(path: string): number {
+  return untranslatedByPath.get(path) ?? 0;
+}
+
+/**
+ * True while a page still shows any English in Burmese mode: no
+ * dictionary entry, an untranslated/mismatched block, or a missing
+ * translated title/description. App.okjs uses this for the
+ * "translation in progress" banner; it clears automatically once
+ * the page is fully translated.
+ */
+export function hasUntranslatedFor(path: string): boolean {
+  return hasUntranslatedByPath.get(path) ?? true;
+}
+
+// Placeholder component: satisfies the .okjs component contract.
+// This component is never registered or mounted; see the header note.
+export default {
+  name: 'DocsContentMm',
+  data: () => ({}),
+};
+</script>
+
+<template>
+  <div></div>
+</template>

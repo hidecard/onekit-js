@@ -7,6 +7,15 @@
 // State: component state + getonekit/reactive effects.
 // Playgrounds: src/components/*.okjs, mounted into page placeholders.
 //
+// Languages: English + Myanmar (Burmese). The header EN | မြန်မာ
+// toggle switches UI chrome (the UI dict below), page content
+// (PAGES vs PAGES_MM from content-mm.okjs), nav/TOC/pager and the
+// document title/meta, in place on the same route; the choice
+// persists in localStorage ('onekit-docs-lang'). Search and the
+// sidebar filter match BOTH languages regardless of UI language.
+// Playgrounds remount on switch and read the saved language
+// themselves. Untranslated Burmese pages show an honest banner.
+//
 // Template-engine limits that shape this file (verified against
 // getonekit@3.2.1, see README "Template limitations"):
 //  - There is no built-in ok-html directive, and the template
@@ -21,7 +30,8 @@
 //    so dynamic lists with links/attributes (sidebar nav, search
 //    results, TOC) also render through ok-html from reactive state.
 //    Everything else — shell structure, search input, theme and
-//    sidebar toggles, playground controls — is template syntax.
+//    language toggles, sidebar toggle, playground controls — is
+//    template syntax.
 import { effect } from 'getonekit/reactive';
 import { createRouter } from 'getonekit/router';
 import { registerDirective } from 'getonekit/template';
@@ -30,7 +40,8 @@ import { create, destroy, mount, register } from 'getonekit/components';
 // this app's own code; the .okjs compiler itself imports
 // defineComponent from the package root.
 import { version as VERSION } from 'getonekit/package.json';
-import { PAGES, SECTIONS, pageByPath, type Block, type Page } from './content.okjs';
+import { PAGES, SECTIONS, type Block, type Page } from './content.okjs';
+import { PAGES_MM, SECTIONS_MM, hasUntranslatedFor } from './content-mm.okjs';
 import CounterPlayground from './components/CounterPlayground.okjs';
 import TodoPlayground from './components/TodoPlayground.okjs';
 import CartPlayground from './components/CartPlayground.okjs';
@@ -39,6 +50,141 @@ import QueryPlayground from './components/QueryPlayground.okjs';
 
 const GITHUB_URL = 'https://github.com/hidecard/onekit-js';
 const NPM_URL = 'https://www.npmjs.com/package/getonekit';
+const LANG_STORAGE_KEY = 'onekit-docs-lang';
+
+type Lang = 'en' | 'mm';
+
+/* ------------------------------------------------------------ UI strings */
+// Every piece of shell chrome, in both languages. The fields are
+// spread into component state (see data()) so template interpolation
+// and ok-bind.placeholder / ok-bind.aria-label update reactively on
+// a language switch; setLang() re-assigns them.
+const UI_EN = {
+  skip: 'Skip to Quick Start',
+  homeLabel: 'OneKit JS documentation home',
+  openNav: 'Open navigation',
+  primaryNavLabel: 'Primary',
+  navLearn: 'Learn',
+  navApi: 'API',
+  navWhy: 'Why OneKit',
+  navChangelog: 'Changelog',
+  searchPlaceholder: 'Search docs…  ( / )',
+  searchLabel: 'Search documentation',
+  themeLabel: 'Toggle color theme',
+  npmLabel: 'OneKit on npm',
+  githubLabel: 'OneKit on GitHub',
+  langLabel: 'Language',
+  sidebarLabel: 'Documentation navigation',
+  builtTitle: 'Built with OneKit',
+  builtBodyPre: 'This site runs on ',
+  builtBodyPost: ' + Tailwind CSS. No React, no Vue.',
+  whyDogfood: 'Why dogfood? →',
+  footerLicense: 'MIT licensed',
+  footerNote:
+    'Documentation examples are taken from the repository guides. Experimental surfaces are labelled as such.',
+  onThisPage: 'On this page',
+  previous: 'Previous',
+  next: 'Next',
+  paginationLabel: 'Pagination',
+  copy: 'Copy',
+  copied: 'Copied',
+  copyCode: 'Copy code',
+  copyInstall: 'Copy install command',
+  liveBadge: 'Live · OneKit',
+  heroLine1: 'Reactive UI, router, store and forms.',
+  heroLine2: 'One package, honest labels.',
+  heroSub:
+    'A TypeScript-first reactive UI runtime with router, store, QueryClient and forms in one package — plus a Fetch-compatible server API. Streaming SSR, prerender/SSG, ISR and edge adapters are Experimental, not Next.js/Nuxt-grade yet. This docs site is built with OneKit itself.',
+  getStarted: 'Get started',
+  logoAlt: 'OneKit JS logo',
+  statVersion: 'Version',
+  statEntrypoints: 'Entrypoints',
+  statExports: 'Documented exports',
+  statDeps: 'UI framework deps',
+  noResults: 'No results. Try “router”, “query” or “forms”.',
+  noPagesMatch: 'No pages match your search.',
+  banner: 'Part of this page is still in English — translation in progress.',
+  docTitleHome: 'OneKit JS — Documentation',
+};
+type UiStrings = typeof UI_EN;
+
+const UI_MM: UiStrings = {
+  skip: 'Quick Start သို့ ကျော်သွားရန်',
+  homeLabel: 'OneKit JS စာရွက်စာတမ်း ပင်မစာမျက်နှာ',
+  openNav: 'လမ်းညွှန်မီနူး ဖွင့်ရန်',
+  primaryNavLabel: 'အဓိက လမ်းညွှန်',
+  navLearn: 'သင်ယူရန်',
+  navApi: 'API',
+  navWhy: 'ဘာကြောင့် OneKit လဲ',
+  navChangelog: 'ပြောင်းလဲမှုမှတ်တမ်း',
+  searchPlaceholder: 'စာရွက်စာတမ်းရှာရန်…  ( / )',
+  searchLabel: 'စာရွက်စာတမ်းများ ရှာရန်',
+  themeLabel: 'အရောင်အပြင်အဆင် ပြောင်းရန်',
+  npmLabel: 'npm ပေါ်ရှိ OneKit',
+  githubLabel: 'GitHub ပေါ်ရှိ OneKit',
+  langLabel: 'ဘာသာစကား ရွေးရန်',
+  sidebarLabel: 'စာရွက်စာတမ်း လမ်းညွှန်',
+  builtTitle: 'OneKit ဖြင့် တည်ဆောက်ထားသည်',
+  builtBodyPre: 'ဤဆိုက်သည် ',
+  builtBodyPost: ' + Tailwind CSS ဖြင့် လည်ပတ်နေသည်။ React မပါ၊ Vue မပါ။',
+  whyDogfood: 'ဘာကြောင့် ကိုယ်တိုင်သုံးသလဲ? →',
+  footerLicense: 'MIT လိုင်စင်',
+  footerNote:
+    'စာရွက်စာတမ်းများပါ ဥပမာများကို repository လမ်းညွှန်များမှ ယူထားသည်။ စမ်းသပ်ဆဲ (Experimental) အပိုင်းများကို ထိုသို့ အမှတ်အသားပြုထားသည်။',
+  onThisPage: 'ဤစာမျက်နှာတွင်',
+  previous: 'ယခင်စာမျက်နှာ',
+  next: 'နောက်စာမျက်နှာ',
+  paginationLabel: 'စာမျက်နှာ လမ်းညွှန်',
+  copy: 'ကူးယူရန်',
+  copied: 'ကူးယူပြီး',
+  copyCode: 'ကုဒ် ကူးယူရန်',
+  copyInstall: 'တပ်ဆင်ရန် command ကို ကူးယူရန်',
+  liveBadge: 'တိုက်ရိုက် · OneKit',
+  heroLine1: 'Reactive UI, router, store နှင့် forms။',
+  heroLine2: 'package တစ်ခုတည်း၊ ရိုးသားပွင့်လင်းစွာ ဖော်ပြထားသည်။',
+  heroSub:
+    'Router, store, QueryClient နှင့် forms တို့ package တစ်ခုတည်းတွင် ပါဝင်သော TypeScript-first reactive UI runtime ဖြစ်ပြီး Fetch-compatible server API လည်း ပါဝင်သည်။ Streaming SSR, prerender/SSG, ISR နှင့် edge adapter များသည် Experimental အဆင့်သာဖြစ်သေးပြီး Next.js/Nuxt အဆင့်သို့ မရောက်သေးပါ။ ဤစာရွက်စာတမ်းဆိုက်ကိုယ်တိုင်ကိုလည်း OneKit ဖြင့် တည်ဆောက်ထားသည်။',
+  getStarted: 'စတင်ရန်',
+  logoAlt: 'OneKit JS လိုဂို',
+  statVersion: 'ဗားရှင်း',
+  statEntrypoints: 'Entrypoint များ',
+  statExports: 'စာရွက်စာတမ်းပါ export များ',
+  statDeps: 'UI framework မှီခိုမှု',
+  noResults: 'ရလဒ် မတွေ့ပါ။ “router”, “query” သို့မဟုတ် “forms” ဟု စမ်းရှာကြည့်ပါ။',
+  noPagesMatch: 'ရှာဖွေမှုနှင့် ကိုက်ညီသော စာမျက်နှာ မရှိပါ။',
+  banner:
+    'ဤစာမျက်နှာ၏ တစ်စိတ်တစ်ပိုင်းသည် အင်္ဂလိပ်ဘာသာဖြင့် ရှိနေသေးသည် — မြန်မာဘာသာပြန်ဆိုမှု ဆောင်ရွက်နေဆဲ ဖြစ်ပါသည်။',
+  docTitleHome: 'OneKit JS — စာရွက်စာတမ်းများ',
+};
+
+const UI: Record<Lang, UiStrings> = { en: UI_EN, mm: UI_MM };
+
+function initialLang(): Lang {
+  try {
+    return localStorage.getItem(LANG_STORAGE_KEY) === 'mm' ? 'mm' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+function applyLangToDocument(lang: Lang): void {
+  document.documentElement.lang = lang === 'mm' ? 'my' : 'en';
+  document.documentElement.classList.toggle('lang-mm', lang === 'mm');
+}
+
+function pagesFor(lang: Lang): Page[] {
+  return lang === 'mm' ? PAGES_MM : PAGES;
+}
+function sectionsFor(lang: Lang): readonly string[] {
+  return lang === 'mm' ? SECTIONS_MM : SECTIONS;
+}
+function langBtnClass(active: boolean): string {
+  return `rounded-md px-2 py-1 text-xs font-semibold transition ${
+    active
+      ? 'bg-brand-600 text-white'
+      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+  }`;
+}
 
 /* ------------------------------------------------------- ok-html directive */
 // Raw-HTML rendering for trusted, site-authored markup (docs prose and
@@ -128,7 +274,7 @@ function highlight(codeText: string, lang: string): string {
 let codeSeq = 0;
 const codeStore = new Map<string, string>();
 
-function renderBlock(block: Block): string {
+function renderBlock(block: Block, ui: UiStrings): string {
   switch (block.kind) {
     case 'h2':
       return `<h2 id="${block.id}">${escapeHtml(block.text)}</h2>`;
@@ -147,8 +293,8 @@ function renderBlock(block: Block): string {
       <figure class="code-block">
         <figcaption class="flex items-center justify-between border-b border-slate-800 px-4 py-2">
           <span class="font-mono text-xs text-slate-400">${escapeHtml(block.title ?? block.lang)}</span>
-          <button type="button" data-copy="${id}" class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white" aria-label="Copy code">
-            ${ICONS.copy}<span>Copy</span>
+          <button type="button" data-copy="${id}" class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white" aria-label="${escapeHtml(ui.copyCode)}">
+            ${ICONS.copy}<span>${escapeHtml(ui.copy)}</span>
           </button>
         </figcaption>
         <pre><code>${highlight(block.code, block.lang)}</code></pre>
@@ -175,7 +321,7 @@ function renderBlock(block: Block): string {
         <header class="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900">
           <span class="text-accent-500">${ICONS.zap}</span>
           <h3 class="!m-0 text-sm font-semibold text-slate-900 dark:text-white">${escapeHtml(block.title)}</h3>
-          <span class="ml-auto rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">Live · OneKit</span>
+          <span class="ml-auto shrink-0 rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">${escapeHtml(ui.liveBadge)}</span>
         </header>
         <div class="px-4 pt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">${block.blurb}</div>
         <div class="p-4" data-playground="${block.id}"></div>
@@ -192,93 +338,193 @@ function renderBlock(block: Block): string {
   }
 }
 
-function heroHtml(): string {
+function heroHtml(ui: UiStrings): string {
   const installId = `code-${++codeSeq}`;
   codeStore.set(installId, 'npm i getonekit');
   return `
   <section class="relative mb-10 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-700 via-brand-600 to-teal-500 px-6 py-10 text-white sm:px-10">
     <div class="pointer-events-none absolute -right-10 -top-10 h-48 w-48 rounded-full bg-white/10"></div>
     <div class="pointer-events-none absolute -bottom-16 right-32 h-40 w-40 rounded-full bg-white/10"></div>
-    <img src="/logo.png" alt="OneKit JS logo" class="h-16 w-16 rounded-2xl shadow-lg" width="64" height="64" />
-    <h1 class="mt-5 max-w-xl text-4xl font-extrabold tracking-tight sm:text-5xl">Reactive UI, router, store and forms.<br />One package, honest labels.</h1>
-    <p class="mt-4 max-w-xl text-base leading-7 !text-brand-50">A TypeScript-first reactive UI runtime with router, store, QueryClient and forms in one package — plus a Fetch-compatible server API. Streaming SSR, prerender/SSG, ISR and edge adapters are Experimental, not Next.js/Nuxt-grade yet. This docs site is built with OneKit itself.</p>
+    <img src="/logo.png" alt="${escapeHtml(ui.logoAlt)}" class="h-16 w-16 rounded-2xl shadow-lg" width="64" height="64" />
+    <h1 class="mt-5 max-w-xl text-4xl font-extrabold tracking-tight sm:text-5xl">${escapeHtml(ui.heroLine1)}<br />${escapeHtml(ui.heroLine2)}</h1>
+    <p class="mt-4 max-w-xl text-base leading-7 !text-brand-50">${escapeHtml(ui.heroSub)}</p>
     <div class="mt-6 flex flex-wrap items-center gap-3">
-      <a href="/quick-start" class="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold !text-brand-700 shadow !no-underline hover:bg-brand-50">Get started ${ICONS.arrowRight}</a>
+      <a href="/quick-start" class="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold !text-brand-700 shadow !no-underline hover:bg-brand-50">${escapeHtml(ui.getStarted)} ${ICONS.arrowRight}</a>
       <span class="inline-flex items-center gap-2 rounded-xl bg-slate-950/40 px-4 py-2.5 font-mono text-sm">
         npm i getonekit
-        <button type="button" data-copy="${installId}" class="rounded p-1 hover:bg-white/20" aria-label="Copy install command">${ICONS.copy}</button>
+        <button type="button" data-copy="${installId}" class="rounded p-1 hover:bg-white/20" aria-label="${escapeHtml(ui.copyInstall)}">${ICONS.copy}</button>
       </span>
     </div>
     <dl class="mt-8 flex flex-wrap gap-x-10 gap-y-3 text-sm">
-      <div><dt class="text-brand-100">Version</dt><dd class="font-mono text-lg font-bold">${VERSION}</dd></div>
-      <div><dt class="text-brand-100">Entrypoints</dt><dd class="font-mono text-lg font-bold">27</dd></div>
-      <div><dt class="text-brand-100">Documented exports</dt><dd class="font-mono text-lg font-bold">950</dd></div>
-      <div><dt class="text-brand-100">UI framework deps</dt><dd class="font-mono text-lg font-bold">0</dd></div>
+      <div><dt class="text-brand-100">${escapeHtml(ui.statVersion)}</dt><dd class="font-mono text-lg font-bold">${VERSION}</dd></div>
+      <div><dt class="text-brand-100">${escapeHtml(ui.statEntrypoints)}</dt><dd class="font-mono text-lg font-bold">27</dd></div>
+      <div><dt class="text-brand-100">${escapeHtml(ui.statExports)}</dt><dd class="font-mono text-lg font-bold">950</dd></div>
+      <div><dt class="text-brand-100">${escapeHtml(ui.statDeps)}</dt><dd class="font-mono text-lg font-bold">0</dd></div>
     </dl>
   </section>`;
 }
 
-function pageHtml(page: Page): string {
-  const index = PAGES.indexOf(page);
-  const prev = PAGES[index - 1];
-  const next = PAGES[index + 1];
+function pageHtml(page: Page, lang: Lang): string {
+  const ui = UI[lang];
+  const pages = pagesFor(lang);
+  const index = pages.findIndex((candidate) => candidate.path === page.path);
+  const prev = pages[index - 1];
+  const next = pages[index + 1];
+  // Honest partial-translation notice; disappears on its own once
+  // content-mm has a complete entry for this page.
+  const banner =
+    lang === 'mm' && hasUntranslatedFor(page.path)
+      ? `<div role="note" class="mb-8 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-7 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">${escapeHtml(ui.banner)}</div>`
+      : '';
   const pager = `
-    <nav class="mt-14 grid gap-4 border-t border-slate-200 pt-8 sm:grid-cols-2 dark:border-slate-800" aria-label="Pagination">
+    <nav class="mt-14 grid gap-4 border-t border-slate-200 pt-8 sm:grid-cols-2 dark:border-slate-800" aria-label="${escapeHtml(ui.paginationLabel)}">
       ${prev ? `<a href="${prev.path}" class="group rounded-2xl border border-slate-200 p-4 no-underline transition hover:border-brand-300 dark:border-slate-800 dark:hover:border-brand-500/50">
-        <span class="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400">${ICONS.arrowLeft} Previous</span>
+        <span class="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400">${ICONS.arrowLeft} ${escapeHtml(ui.previous)}</span>
         <span class="mt-1 block font-semibold text-slate-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-300">${escapeHtml(prev.title)}</span></a>` : '<span></span>'}
       ${next ? `<a href="${next.path}" class="group rounded-2xl border border-slate-200 p-4 text-right no-underline transition hover:border-brand-300 dark:border-slate-800 dark:hover:border-brand-500/50">
-        <span class="flex items-center justify-end gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Next ${ICONS.arrowRight}</span>
+        <span class="flex items-center justify-end gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400">${escapeHtml(ui.next)} ${ICONS.arrowRight}</span>
         <span class="mt-1 block font-semibold text-slate-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-300">${escapeHtml(next.title)}</span></a>` : '<span></span>'}
     </nav>`;
   return `
     <div class="page-enter">
-      ${page.path === '/' ? heroHtml() : ''}
+      ${page.path === '/' ? heroHtml(ui) : ''}
+      ${banner}
       <p class="text-sm font-bold uppercase tracking-wider text-brand-600 dark:text-brand-400">${escapeHtml(page.section)}</p>
       <h1 class="mt-2 text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">${escapeHtml(page.title)}</h1>
       <p class="mt-3 text-lg leading-8 text-slate-600 dark:text-slate-400">${escapeHtml(page.description)}</p>
       <div class="mt-4 border-b border-slate-200 pb-2 dark:border-slate-800"></div>
-      ${page.blocks.map(renderBlock).join('')}
+      ${page.blocks.map((block) => renderBlock(block, ui)).join('')}
       ${pager}
     </div>`;
 }
 
 /* ---------------------------------------------------------- nav and search */
-function searchResultsFor(query: string): Page[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const score = (page: Page) =>
-    page.title.toLowerCase().includes(q) ? 0
-    : page.keywords.toLowerCase().includes(q) ? 1
-    : `${page.section} ${page.description}`.toLowerCase().includes(q) ? 2
-    : 3;
-  return PAGES.filter((page) => score(page) < 3)
-    .sort((a, b) => score(a) - score(b))
-    .slice(0, 8);
+// One bilingual index entry per page: search and the sidebar filter
+// match English AND Burmese text whatever the UI language is, while
+// results display in the current language. Ranking: title >
+// keywords > description/section > body/code.
+interface SearchEntry {
+  path: string;
+  title: string;
+  keywords: string;
+  descSection: string;
+  body: string;
+  code: string;
+  nav: string;
 }
 
-function navHtmlFor(path: string, query: string): string {
+function stripHtml(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+}
+
+function blockSearchText(block: Block): { body: string; code: string } {
+  switch (block.kind) {
+    case 'h2':
+    case 'h3':
+      return { body: block.text, code: '' };
+    case 'p':
+      return { body: stripHtml(block.html), code: '' };
+    case 'list':
+      return { body: stripHtml(block.items.join(' ')), code: '' };
+    case 'callout':
+      return { body: `${block.title} ${stripHtml(block.html)}`, code: '' };
+    case 'table':
+      return {
+        body: stripHtml([...block.head, ...block.rows.flat()].join(' ')),
+        code: '',
+      };
+    case 'playground':
+      return { body: `${block.title} ${stripHtml(block.blurb)}`, code: '' };
+    case 'cards':
+      return {
+        body: stripHtml(block.cards.map((card) => `${card.title} ${card.html}`).join(' ')),
+        code: '',
+      };
+    case 'code':
+      return { body: '', code: block.code };
+  }
+}
+
+function pageBodyText(page: Page): { body: string; code: string } {
+  const parts = page.blocks.map(blockSearchText);
+  return {
+    body: parts.map((part) => part.body).join(' '),
+    code: parts.map((part) => part.code).join('\n'),
+  };
+}
+
+const mmByPath = new Map(PAGES_MM.map((page) => [page.path, page]));
+const SEARCH_INDEX: SearchEntry[] = PAGES.map((en) => {
+  const mm = mmByPath.get(en.path) ?? en;
+  const enText = pageBodyText(en);
+  const mmText = pageBodyText(mm);
+  const title = `${en.title} ${mm.title}`.toLowerCase();
+  const keywords = `${en.keywords} ${mm.keywords}`.toLowerCase();
+  const descSection =
+    `${en.description} ${mm.description} ${en.section} ${mm.section}`.toLowerCase();
+  return {
+    path: en.path,
+    title,
+    keywords,
+    descSection,
+    body: `${enText.body} ${mmText.body}`.toLowerCase(),
+    // Code is shared verbatim between languages; index it once.
+    code: enText.code.toLowerCase(),
+    nav: `${title} ${keywords} ${descSection}`,
+  };
+});
+const searchEntryByPath = new Map(SEARCH_INDEX.map((entry) => [entry.path, entry]));
+
+function displayPage(path: string, lang: Lang): Page {
+  return pagesFor(lang).find((page) => page.path === path) ?? pagesFor(lang)[0];
+}
+
+function searchResultsFor(query: string, lang: Lang): Page[] {
   const q = query.trim().toLowerCase();
-  return SECTIONS.map((section) => {
-    const pages = PAGES.filter(
+  if (!q) return [];
+  const score = (entry: SearchEntry) =>
+    entry.title.includes(q) ? 0
+    : entry.keywords.includes(q) ? 1
+    : entry.descSection.includes(q) ? 2
+    : entry.body.includes(q) || entry.code.includes(q) ? 3
+    : 4;
+  return SEARCH_INDEX.filter((entry) => score(entry) < 4)
+    .sort((a, b) => score(a) - score(b))
+    .slice(0, 8)
+    .map((entry) => displayPage(entry.path, lang));
+}
+
+function navHtmlFor(path: string, query: string, lang: Lang): string {
+  const q = query.trim().toLowerCase();
+  const pages = pagesFor(lang);
+  return sectionsFor(lang).map((section) => {
+    const sectionPages = pages.filter(
       (page) =>
         page.section === section &&
-        (!q || `${page.title} ${page.keywords} ${page.description}`.toLowerCase().includes(q)),
+        (!q || (searchEntryByPath.get(page.path)?.nav ?? '').includes(q)),
     );
-    if (!pages.length) return '';
+    if (!sectionPages.length) return '';
     return `<div class="mb-6">
-      <p class="mb-2 px-3 text-xs font-bold uppercase tracking-wider text-slate-400">${section}</p>
-      ${pages
+      <p class="mb-2 px-3 text-xs font-bold uppercase tracking-wider text-slate-400">${escapeHtml(section)}</p>
+      ${sectionPages
         .map(
           (page) =>
             `<a href="${page.path}" class="nav-link ${page.path === path ? 'active' : ''}" ${page.path === path ? 'aria-current="page"' : ''}>${escapeHtml(page.title)}</a>`,
         )
         .join('')}
     </div>`;
-  }).join('') || '<p class="px-3 text-sm text-slate-500">No pages match your search.</p>';
+  }).join('') || `<p class="px-3 text-sm text-slate-500">${escapeHtml(UI[lang].noPagesMatch)}</p>`;
 }
 
-function searchHtmlFor(results: Page[]): string {
+function searchHtmlFor(results: Page[], lang: Lang): string {
   return results.length
     ? results
         .map(
@@ -289,7 +535,7 @@ function searchHtmlFor(results: Page[]): string {
           </a>`,
         )
         .join('')
-    : '<p class="px-4 py-3 text-sm text-slate-500">No results. Try “router”, “query” or “forms”.</p>';
+    : `<p class="px-4 py-3 text-sm text-slate-500">${escapeHtml(UI[lang].noResults)}</p>`;
 }
 
 const SIDEBAR_BASE =
@@ -299,25 +545,36 @@ const SIDEBAR_BASE =
 export default {
   name: 'DocsApp',
 
-  data: () => ({
-    path: '/',
-    query: '',
-    dark: document.documentElement.classList.contains('dark'),
-    sidebarOpen: false,
-    searchOpen: false,
-    showSearch: false,
-    pageHtml: '',
-    navHtml: '',
-    tocHtml: '',
-    searchHtml: '',
-    themeIconHtml: '',
-    version: VERSION,
-    menuIcon: ICONS.menu,
-    searchIcon: ICONS.search,
-    githubIcon: ICONS.github,
-    githubUrl: GITHUB_URL,
-    npmUrl: NPM_URL,
-  }),
+  data: () => {
+    const lang = initialLang();
+    return {
+      path: '/',
+      query: '',
+      lang,
+      // UI chrome strings for the current language, as flat state
+      // fields so template bindings update on switch (see UI dict).
+      ...UI[lang],
+      enBtnClass: langBtnClass(lang === 'en'),
+      mmBtnClass: langBtnClass(lang === 'mm'),
+      enPressed: lang === 'en' ? 'true' : 'false',
+      mmPressed: lang === 'mm' ? 'true' : 'false',
+      dark: document.documentElement.classList.contains('dark'),
+      sidebarOpen: false,
+      searchOpen: false,
+      showSearch: false,
+      pageHtml: '',
+      navHtml: '',
+      tocHtml: '',
+      searchHtml: '',
+      themeIconHtml: '',
+      version: VERSION,
+      menuIcon: ICONS.menu,
+      searchIcon: ICONS.search,
+      githubIcon: ICONS.github,
+      githubUrl: GITHUB_URL,
+      npmUrl: NPM_URL,
+    };
+  },
 
   methods: {
     sidebarClass(this: any) {
@@ -332,13 +589,41 @@ export default {
     toggleTheme(this: any) {
       this.state.dark = !this.state.dark;
     },
+    setLangEn(this: any) {
+      this.setLang('en');
+    },
+    setLangMm(this: any) {
+      this.setLang('mm');
+    },
+    setLang(this: any, lang: Lang) {
+      if (this.state.lang === lang) return;
+      // Persist first: playgrounds read the saved language when they
+      // remount during the re-render below.
+      try {
+        localStorage.setItem(LANG_STORAGE_KEY, lang);
+      } catch {
+        /* storage unavailable */
+      }
+      this.state.lang = lang;
+      for (const [key, value] of Object.entries(UI[lang])) {
+        this.state[key] = value;
+      }
+      this.state.enBtnClass = langBtnClass(lang === 'en');
+      this.state.mmBtnClass = langBtnClass(lang === 'mm');
+      this.state.enPressed = lang === 'en' ? 'true' : 'false';
+      this.state.mmPressed = lang === 'mm' ? 'true' : 'false';
+      applyLangToDocument(lang);
+      // Re-render the current page in place (same route, playgrounds
+      // remount in the new language; no navigation).
+      this.renderPageFor(this.state.path);
+    },
     onSearchFocus(this: any) {
       this.state.searchOpen = true;
     },
     onSearchKeydown(this: any, event: KeyboardEvent) {
       const input = event.target as HTMLInputElement;
       if (event.key === 'Enter') {
-        const first = searchResultsFor(this.state.query)[0];
+        const first = searchResultsFor(this.state.query, this.state.lang)[0];
         if (first) {
           void this._router.navigate(first.path);
           this.state.searchOpen = false;
@@ -353,10 +638,14 @@ export default {
       }
     },
     renderPageFor(this: any, path: string) {
-      const page = pageByPath(path);
+      const lang = this.state.lang as Lang;
+      const page = displayPage(path, lang);
       this.state.path = page.path;
-      if (this._lastRenderedPath === page.path) return;
-      this._lastRenderedPath = page.path;
+      // Dedupe per language+path, so a language switch re-renders
+      // the same route while router echoes stay no-ops.
+      const renderKey = `${lang}:${page.path}`;
+      if (this._lastRenderedKey === renderKey) return;
+      this._lastRenderedKey = renderKey;
 
       (this._playgroundCleanups as Array<() => void>).forEach((cleanup) => cleanup());
       this._playgroundCleanups = [];
@@ -365,8 +654,9 @@ export default {
 
       // Assigning pageHtml flushes the ok-html directive synchronously,
       // so playground placeholders exist right after this line.
-      this.state.pageHtml = pageHtml(page);
-      document.title = page.path === '/' ? 'OneKit JS — Documentation' : `${page.title} · OneKit JS`;
+      this.state.pageHtml = pageHtml(page, lang);
+      document.title =
+        page.path === '/' ? UI[lang].docTitleHome : `${page.title} · OneKit JS`;
       const meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
       if (meta) meta.content = page.description;
 
@@ -417,9 +707,10 @@ export default {
       const copyBtn = target.closest<HTMLElement>('[data-copy]');
       if (copyBtn) {
         const text = codeStore.get(copyBtn.dataset.copy!) ?? '';
+        const copiedLabel = UI[this.state.lang as Lang].copied;
         const done = () => {
           const original = copyBtn.innerHTML;
-          copyBtn.innerHTML = `${ICONS.check}<span>Copied</span>`;
+          copyBtn.innerHTML = `${ICONS.check}<span>${escapeHtml(copiedLabel)}</span>`;
           setTimeout(() => { copyBtn.innerHTML = original; }, 1600);
         };
         if (navigator.clipboard?.writeText) {
@@ -447,8 +738,11 @@ export default {
 
   mounted(this: any) {
     this._playgroundCleanups = [];
-    this._lastRenderedPath = null;
+    this._lastRenderedKey = null;
     this._tocObserver = null;
+    // index.html already applied the saved language before first
+    // paint; keep the document in sync with component state.
+    applyLangToDocument(this.state.lang as Lang);
 
     const router = createRouter(
       PAGES.map((page) => ({ path: page.path, meta: { title: page.title } })),
@@ -464,16 +758,17 @@ export default {
       this.renderPageFor(to.path);
     });
 
-    // Sidebar nav + search dropdown follow path/query/searchOpen.
+    // Sidebar nav + search dropdown follow path/query/searchOpen/lang.
     // Only the ok-html containers update; the search input itself is
     // template-bound and keeps focus while typing.
     effect(() => {
       const path = this.state.path as string;
       const query = this.state.query as string;
       const searchOpen = this.state.searchOpen as boolean;
-      this.state.navHtml = navHtmlFor(path, query);
+      const lang = this.state.lang as Lang;
+      this.state.navHtml = navHtmlFor(path, query, lang);
       this.state.showSearch = searchOpen && query.trim().length > 0;
-      this.state.searchHtml = searchHtmlFor(searchResultsFor(query));
+      this.state.searchHtml = searchHtmlFor(searchResultsFor(query, lang), lang);
     });
 
     effect(() => {
@@ -517,7 +812,7 @@ export default {
     this._mediaQuery.addEventListener('change', this._onMediaChange);
 
     // Render the current route immediately, then let the router take
-    // over (subscribe + start dedupe through _lastRenderedPath).
+    // over (subscribe + start dedupe through _lastRenderedKey).
     this.renderPageFor(window.location.pathname);
     void router.start().then((match: { location: { path: string } } | null) => {
       if (match) this.renderPageFor(match.location.path);
@@ -538,51 +833,55 @@ export default {
 
 <template>
   <div ok-on.click="onRootClick($event)">
-    <a href="/quick-start" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white">Skip to Quick Start</a>
+    <a href="/quick-start" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white">{{skip}}</a>
     <header class="fixed inset-x-0 top-0 z-50 border-b border-slate-200/80 bg-white/85 backdrop-blur dark:border-slate-800 dark:bg-[#0b1220]/85">
-      <div class="mx-auto flex h-16 max-w-[1440px] items-center gap-3 px-4 sm:px-6">
-        <button type="button" ok-on.click="openSidebar()" class="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800" aria-label="Open navigation"><span ok-html="menuIcon"></span></button>
-        <a href="/" class="flex items-center gap-2.5" aria-label="OneKit JS documentation home">
+      <div class="mx-auto flex h-16 max-w-[1440px] items-center gap-2 px-4 sm:gap-3 sm:px-6">
+        <button type="button" ok-on.click="openSidebar()" class="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800" ok-bind.aria-label="openNav"><span ok-html="menuIcon"></span></button>
+        <a href="/" class="flex shrink-0 items-center gap-2.5" ok-bind.aria-label="homeLabel">
           <img src="/logo.png" alt="" class="h-9 w-9 shrink-0 rounded-lg" width="36" height="36" />
           <span class="hidden text-lg font-bold tracking-tight text-slate-900 min-[420px]:inline dark:text-white">OneKit <span class="text-brand-600 dark:text-brand-400">JS</span></span>
           <span class="hidden rounded-full bg-brand-50 px-2 py-0.5 font-mono text-xs font-semibold text-brand-700 sm:inline dark:bg-brand-500/15 dark:text-brand-300">v{{version}}</span>
         </a>
-        <nav class="ml-6 hidden items-center gap-1 text-sm font-medium text-slate-600 md:flex dark:text-slate-300" aria-label="Primary">
-          <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/quick-start">Learn</a>
-          <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/api">API</a>
-          <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/positioning">Why OneKit</a>
-          <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/changelog">Changelog</a>
+        <nav class="ml-4 hidden items-center gap-1 text-sm font-medium text-slate-600 lg:flex dark:text-slate-300" ok-bind.aria-label="primaryNavLabel">
+          <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/quick-start">{{navLearn}}</a>
+          <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/api">{{navApi}}</a>
+          <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/positioning">{{navWhy}}</a>
+          <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/changelog">{{navChangelog}}</a>
         </nav>
-        <div data-search-wrap class="relative ml-auto w-full min-w-0 max-w-xs">
+        <div data-search-wrap class="relative ml-auto w-full min-w-0 max-w-[11rem] sm:max-w-[13rem] xl:max-w-xs">
           <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" ok-html="searchIcon"></span>
-          <input data-search ok-model="query" ok-on.focus="onSearchFocus()" ok-on.keydown="onSearchKeydown($event)" type="search" placeholder="Search docs…  ( / )" aria-label="Search documentation" class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/30 dark:border-slate-800 dark:bg-slate-900 dark:text-white dark:focus:bg-slate-900" />
+          <input data-search ok-model="query" ok-on.focus="onSearchFocus()" ok-on.keydown="onSearchKeydown($event)" type="search" ok-bind.placeholder="searchPlaceholder" ok-bind.aria-label="searchLabel" class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/30 dark:border-slate-800 dark:bg-slate-900 dark:text-white dark:focus:bg-slate-900" />
           <div ok-if="showSearch" ok-html="searchHtml" class="absolute inset-x-0 top-full z-50 mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"></div>
         </div>
-        <button type="button" ok-on.click="toggleTheme()" class="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" aria-label="Toggle color theme"><span ok-html="themeIconHtml"></span></button>
-        <a ok-bind.href="npmUrl" target="_blank" rel="noreferrer" class="hidden rounded-lg px-2 py-1 font-mono text-sm font-bold text-red-600 hover:bg-red-50 sm:block dark:text-red-400 dark:hover:bg-red-500/10" aria-label="OneKit on npm">npm</a>
-        <a ok-bind.href="githubUrl" target="_blank" rel="noreferrer" class="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" aria-label="OneKit on GitHub"><span ok-html="githubIcon"></span></a>
+        <div role="group" ok-bind.aria-label="langLabel" class="flex shrink-0 items-center rounded-lg border border-slate-200 p-0.5 dark:border-slate-800">
+          <button type="button" ok-on.click="setLangEn()" ok-bind.class="enBtnClass" ok-bind.aria-pressed="enPressed">EN</button>
+          <button type="button" ok-on.click="setLangMm()" ok-bind.class="mmBtnClass" ok-bind.aria-pressed="mmPressed">မြန်မာ</button>
+        </div>
+        <button type="button" ok-on.click="toggleTheme()" class="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" ok-bind.aria-label="themeLabel"><span ok-html="themeIconHtml"></span></button>
+        <a ok-bind.href="npmUrl" target="_blank" rel="noreferrer" class="hidden shrink-0 rounded-lg px-2 py-1 font-mono text-sm font-bold text-red-600 hover:bg-red-50 lg:block dark:text-red-400 dark:hover:bg-red-500/10" ok-bind.aria-label="npmLabel">npm</a>
+        <a ok-bind.href="githubUrl" target="_blank" rel="noreferrer" class="hidden shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 sm:block dark:text-slate-300 dark:hover:bg-slate-800" ok-bind.aria-label="githubLabel"><span ok-html="githubIcon"></span></a>
       </div>
     </header>
 
     <div ok-if="sidebarOpen" ok-on.click="closeSidebar()" class="fixed inset-0 z-40 bg-slate-950/50 lg:hidden"></div>
     <div class="mx-auto grid max-w-[1440px] px-4 pt-16 sm:px-6 lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)_230px]">
-      <aside ok-bind.class="sidebarClass()" aria-label="Documentation navigation">
+      <aside ok-bind.class="sidebarClass()" ok-bind.aria-label="sidebarLabel">
         <nav ok-html="navHtml"></nav>
         <div class="mt-8 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
-          <p class="text-sm font-semibold text-slate-900 dark:text-white">Built with OneKit</p>
-          <p class="mt-1 text-[13px] leading-5 text-slate-500 dark:text-slate-400">This site runs on <span class="font-mono text-brand-600 dark:text-brand-300">getonekit@{{version}}</span> + Tailwind CSS. No React, no Vue.</p>
-          <a href="/positioning" class="mt-2 inline-block text-[13px] font-semibold text-brand-600 hover:underline dark:text-brand-300">Why dogfood? →</a>
+          <p class="text-sm font-semibold text-slate-900 dark:text-white">{{builtTitle}}</p>
+          <p class="mt-1 text-[13px] leading-5 text-slate-500 dark:text-slate-400">{{builtBodyPre}}<span class="font-mono text-brand-600 dark:text-brand-300">getonekit@{{version}}</span>{{builtBodyPost}}</p>
+          <a href="/positioning" class="mt-2 inline-block text-[13px] font-semibold text-brand-600 hover:underline dark:text-brand-300">{{whyDogfood}}</a>
         </div>
       </aside>
       <main class="min-w-0 px-0 py-8 lg:px-10 lg:py-10">
         <article ok-html="pageHtml" class="doc mx-auto max-w-3xl"></article>
         <footer class="mx-auto mt-16 max-w-3xl border-t border-slate-200 pt-6 pb-4 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
-          <p>OneKit JS {{version}} · MIT licensed · <a class="font-medium text-brand-600 hover:underline dark:text-brand-300" ok-bind.href="githubUrl" target="_blank" rel="noreferrer">GitHub</a> · <a class="font-medium text-brand-600 hover:underline dark:text-brand-300" ok-bind.href="npmUrl" target="_blank" rel="noreferrer">npm i getonekit</a></p>
-          <p class="mt-1">Documentation examples are taken from the repository guides. Experimental surfaces are labelled as such.</p>
+          <p>OneKit JS {{version}} · {{footerLicense}} · <a class="font-medium text-brand-600 hover:underline dark:text-brand-300" ok-bind.href="githubUrl" target="_blank" rel="noreferrer">GitHub</a> · <a class="font-medium text-brand-600 hover:underline dark:text-brand-300" ok-bind.href="npmUrl" target="_blank" rel="noreferrer">npm i getonekit</a></p>
+          <p class="mt-1">{{footerNote}}</p>
         </footer>
       </main>
-      <aside class="rail sticky top-16 hidden h-[calc(100vh-4rem)] overflow-y-auto py-10 pl-2 xl:block" aria-label="On this page">
-        <p class="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">On this page</p>
+      <aside class="rail sticky top-16 hidden h-[calc(100vh-4rem)] overflow-y-auto py-10 pl-2 xl:block" ok-bind.aria-label="onThisPage">
+        <p class="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">{{onThisPage}}</p>
         <nav data-toc ok-html="tocHtml"></nav>
       </aside>
     </div>

@@ -1,0 +1,467 @@
+<script lang="ts">
+// Myanmar (Burmese) translation dictionary, part B — for the OneKit JS
+// docs site. The named export below (MM_B) is the real API of this
+// file; content-mm.okjs imports it and merges it with MM_A. The .okjs
+// compiler requires every file to be a component with a template
+// block, so the placeholder component at the bottom is never
+// registered or mounted and the template is intentionally empty.
+//
+// ALIGNMENT CONTRACT (read before adding a translation):
+// Each key is a page path from content.okjs. Each value carries the
+// translated title/description plus a `blocks` array aligned to the
+// NON-CODE blocks of the English page, in order. Code blocks are
+// skipped entirely — they are reused verbatim (code stays English) —
+// so do not put entries for them here. Every other block needs
+// exactly one entry, in the same order as the English page:
+//
+//   h2 / h3 block    -> string            (translated heading text;
+//                                          the anchor id is kept)
+//   p block          -> string            (translated HTML, same
+//                                          inline markup/links)
+//   list block       -> string[]          (one HTML string per item,
+//                                          same length as English)
+//   callout block    -> { title, html }   (tone comes from English)
+//   table block      -> { head, rows }    (same dimensions as English)
+//   playground block -> { title, blurb }  (playground id from English)
+//   cards block      -> { cards: [{ title, html }] }
+//                                          (same length; hrefs are
+//                                          taken from the English
+//                                          cards by index)
+//
+// Use `null` for a block that is not translated yet: the English
+// block is kept and counted as untranslated (the page shows a
+// "translation in progress" banner while any entry is null, missing
+// or shape-mismatched). A missing page key means the whole page is
+// untranslated. Extra keys/entries are ignored, never fatal.
+// `keywords` is optional extra Burmese search terms; the translated
+// title/description are indexed automatically.
+//
+// This file (B) will hold: /router, /store, /data-fetching, /forms,
+// /ssr, /cli, /integrations, /api, /positioning, /changelog.
+// (Part A, content-mm-a.okjs, holds the earlier pages.)
+
+// Local structural copy of the MmPage shape from content-mm.okjs.
+// Declared here instead of imported so this file has no import cycle
+// with content-mm.okjs (which imports MM_B from here).
+export type MmBlockLike =
+  | string
+  | string[]
+  | { title: string; html: string }
+  | { title: string; blurb: string }
+  | { head: string[]; rows: string[][] }
+  | { cards: { title: string; html: string }[] }
+  | null;
+
+export interface MmPageLike {
+  title: string;
+  description: string;
+  keywords?: string;
+  blocks: MmBlockLike[];
+}
+
+export const MM_B: Record<string, MmPageLike> = {
+  '/router': {
+    title: 'Router (လမ်းကြောင်းညွှန်)',
+    description: 'history/hash/memory mode များ၊ params၊ guards၊ loaders၊ nested layouts နှင့် file routes တို့ပါသော createRouter။',
+    keywords: 'လမ်းကြောင်းညွှန် router createRouter routes params guards loader navigate hash history memory file routes prefetch layouts',
+    blocks: [
+      'Router သည် factory-based ဖြစ်ပြီး renderer နှင့် မသက်ဆိုင်ဘဲ သီးခြားရပ်တည်သည် — လမ်းညွှန်မှုနှင့် ဒေတာကို အရင်ဆုံးဖြတ်ပြီးမှ ကိုက်ညီသော route ကို UI အဖြစ် မည်သို့ပြောင်းမည်ကို သင့် application က ဆုံးဖြတ်သည်။ ဤစာရွက်စာတမ်း site ကိုယ်တိုင်ကလည်း history mode ဖြင့် <code>createRouter</code> ပေါ်တွင် လည်ပတ်နေသည် — စာမျက်နှာတိုင်းသည် တကယ့် OneKit route ဖြစ်သည် (ဥပမာ /router)။',
+      'Router က သင့်အတွက် လုပ်ပေးသောအရာ',
+      '<strong>ဘာလဲ:</strong> URL ကို screen တစ်ခုနှင့် တွဲပေးသောအပိုင်း ဖြစ်သည်။ <strong>ဘာကြောင့်လဲ:</strong> ၎င်းမရှိလျှင် screen များစွာပါသော app သည် ကိုယ်တိုင် show/hide လုပ်ရသော code ဖြစ်သွားပြီး back ခလုတ် ပျက်သွားကာ screen အတိအကျတစ်ခုသို့ link ချိတ်ရန် မဖြစ်နိုင်တော့ပါ။ Router ရှိလျှင် <code>/users/42</code> သည် တကယ့်လိပ်စာဖြစ်သည် — မျှဝေနိုင်သည်၊ bookmark လုပ်နိုင်သည်၊ back/forward ဖြင့်လည်း သွားနိုင်သည်။',
+      [
+        'Route များကို ဒေတာအဖြစ် ကြေညာပါ — <code>path</code> ပုံစံတစ်ခု၊ လိုအပ်လျှင် screen ဒေတာကို ရယူပေးသော <code>loader</code> နှင့် guards များ ထည့်နိုင်သည်။',
+        'Router ကို <code>router.start()</code> ဖြင့် တစ်ကြိမ် စတင်ပါ — လက်ရှိ URL ကို ဖတ်ပြီး ပထမဆုံး ကိုက်ညီမှုကို ဆုံးဖြတ်ပေးသည်။',
+        'အတည်ပြုပြီးသော match များကို <code>createRouterView()</code> ဖြင့် (သို့မဟုတ် ကိုယ်ပိုင် <code>subscribe</code> callback ဖြင့်) ပြသပါ။',
+        'စာမျက်နှာကို ပြန် load မလုပ်ဘဲ <code>router.navigate(path)</code> ဖြင့် screen များအကြား ရွှေ့ပါ။',
+        'ဒေတာကို screen ပေါ်လာပြီးမှ မဟုတ်ဘဲ route <code>loader</code> ထဲတွင် load လုပ်ပါ — ထိုအခါ screen သည် ၎င်း၏ဒေတာနှင့်အတူ ပြသနိုင်ပြီး loading/error boundaries တို့က စောင့်ဆိုင်းချိန်ကို ဖုံးအုပ်ပေးနိုင်သည်။',
+      ],
+      'Mode ကို ပတ်ဝန်းကျင်အလိုက် ရွေးပါ — ပုံမှန် website များအတွက် <code>history</code> (URL သန့်ရှင်းသည်၊ မသိသော path များအတွက် server က app ကို ပြန်ပေးရမည်)၊ server ကို configure မလုပ်နိုင်လျှင် <code>hash</code>၊ address bar မရှိသော test များနှင့် SSR အတွက် <code>memory</code> ကို သုံးပါ။',
+      'အခြေခံ routing',
+      'Mode များမှာ <code>history</code>၊ <code>hash</code> နှင့် <code>memory</code> တို့ဖြစ်ပြီး နောက်ဆုံးတစ်ခုသည် test များနှင့် SSR အတွက် အကောင်းဆုံးဖြစ်သည်။ Static နှင့် dynamic path များ၊ optional segment များ (<code>:tab?</code>၊ <code>*?</code>)၊ query parsing၊ redirects၊ 404 route များ၊ guards (<code>beforeEach</code>/<code>beforeEnter</code>/<code>afterEach</code>) နှင့် browser back/forward တို့ အားလုံးကို ထောက်ပံ့ထားသည်။ Guard က ပယ်ဖျက်လိုက်သော navigation သည် အတည်ပြုပြီးသော URL ကို ပြန်ထားပေးသည်။',
+      'Match များကို ပြသခြင်း',
+      'Match များကို subscribe လုပ်ပြီး renderer တစ်ခုခုနှင့် ချိတ်ဆက်ပါ၊ သို့မဟုတ် <code>createRouterView()</code> ကို သုံး၍ အတည်ပြုပြီးသော match များကို VDOM patcher နှင့် ချိတ်ပါ။ ထို helper က subscription၊ target patching နှင့် disposal တို့ကို ကိုင်တွယ်ပေးသည် — <code>MatchedRoute</code> တစ်ခုကို VNode သို့မဟုတ် text အဖြစ် မည်သို့ပြောင်းမည်ကိုတော့ သင်ပဲ ဆုံးဖြတ်ရမည် —',
+      'Loader များ၊ prefetch နှင့် QueryClient',
+      [
+        '<code>router.prefetch(path)</code> သည် လက်ရှိ route၊ history၊ handlers သို့မဟုတ် subscribers တို့ကို မပြောင်းလဲဘဲ guards နှင့် loader ကို run ပေးသည် — hover/focus တွင် ဒေတာ ကြိုတင်နွေးထွေးစေရန် သုံးပါ။ Prefetch မအောင်မြင်လျှင် caller ထံသို့ reject ပြန်ပေးသည်။',
+        'Route တစ်ခုကို <code>queryKey</code> (နှင့် လိုအပ်လျှင် <code>queryOptions.staleTime</code>) ပေးပြီး router ထံသို့ <code>queryClient</code> တစ်ခု ထည့်ပေးပါ — ထိုအခါ prefetch လုပ်ထားသော၊ hydrate လုပ်ထားသော နှင့် အရင်က load လုပ်ထားသော ဒေတာကို query freshness policy အတိုင်း ပြန်သုံးနိုင်သည်။',
+        'Loader callback များသည် type ပါသော <code>RouteContext</code> ကို ရရှိသည် — <code>to.params</code> ကို path literal မှ ဆင်းသက်ယူထားပြီး၊ navigation အသစ်တစ်ခုက လက်ရှိတစ်ခုကို အစားထိုးလိုက်လျှင် <code>signal</code> က abort လုပ်ပေးသည် — ပယ်ဖျက်နိုင်သော အလုပ်များသို့ ၎င်းကို ထည့်ပေးပါ။',
+        '<code>RouterOptions.context</code> ကို guards၊ loaders နှင့် handlers များထံသို့ မပြောင်းလဲဘဲ ပေးပို့သည် — browser နှင့် SSR အတွက် ရှင်းလင်းသော dependency injection ဖြစ်ပြီး module-level mutable state မရှိပါ။',
+        'Router-level <code>loadingBoundary</code> / <code>errorBoundary</code> (<code>createLoadingBoundary</code> / <code>createErrorBoundary</code> မှ) တို့သည် loader ကြိုးစားမှု နောက်ဆုံးတစ်ခုကို စောင့်ကြည့်ပေးပြီး ဟောင်းသွားသော ပြီးဆုံးမှုများကြောင့် flicker မဖြစ်စေပါ။',
+      ],
+      'Nested layouts (အတွင်းထပ် layout များ)',
+      'Route များသည် parent မှ leaf အထိ ကိုက်ညီသော chain တစ်ခု ဖြစ်စေရန် <code>children</code> ကြေညာနိုင်သည်၊ သို့မဟုတ် layout နှင့် ၎င်း၏ child route literal များကို အတူတကွ ထားရန် <code>defineLayoutRoute</code> ကို သုံးနိုင်သည်။ Navigation သည် guards၊ lazy components နှင့် loaders တို့ကို parent မှ leaf အထိ ဆုံးဖြတ်ပေးသည် —',
+      'File-based routes (ဖိုင်အခြေပြု route များ)',
+      'OneKit သည် bundler အတိအကျတစ်ခုကို မတောင်းဆိုသော်လည်း import map များ (Vite <code>import.meta.glob</code> ကဲ့သို့) ကို runtime တွင် filesystem access မပါဘဲ ပုံမှန် <code>Route[]</code> အဖြစ် ပြောင်းပေးသည်။ <code>index.tsx</code>/<code>page.tsx</code> သည် parent path ဖြစ်လာသည်၊ <code>[id].tsx</code> သည် <code>:id</code> ဖြစ်လာသည်၊ <code>[...slug].tsx</code> သည် <code>*</code> ဖြစ်လာသည်၊ <code>(marketing)</code> ကဲ့သို့သော route-group directory များကို URL မှ ချန်ထားပြီး <code>_</code> ဖြင့် စတင်သော ဖိုင်များကို လျစ်လျူရှုထားသည် —',
+      '<code>defineRoute(path, options)</code> ကို သုံး၍ route literal ၏ TypeScript type ကို ထိန်းထားပါ၊ type ပါသော parameter များအတွက် <code>RouteParamsFor&lt;Path&gt;</code> နှင့်အတူ <code>routeHref</code> ကို သုံးပါ။ Vite plugin သည် route-path union နှင့် path အလိုက် loader/component type များပါသော declaration-only <code>virtual:onekit/routes.d.ts</code> module ကိုလည်း ထုတ်ပေးနိုင်သည်။ File-route composition ကို Experimental (စမ်းသပ်ဆဲ) ဟု အမှတ်အသားပြုထားသည်။',
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong><code>await router.start()</code> ကို မေ့ခြင်း။</strong> Router စတင်ပြီး လက်ရှိ URL ကို မဆုံးဖြတ်မချင်း route များ ကြေညာထားရုံဖြင့် ဘာမှ မဖြစ်ပါ။',
+        '<strong>Params ကို နေရာမှားမှ ဖတ်ခြင်း။</strong> Loader သို့မဟုတ် guard အတွင်းတွင် ၎င်းတို့သည် <code>to.params.id</code> အဖြစ် ရောက်လာသည် (path literal မှ type ယူထားသည်) — အတည်ပြုပြီးသော match ကိုလည်း <code>navigate()</code> ပြီးဆုံးပြီးနောက် ရနိုင်သည်။',
+        '<strong>Loader အစား component ထဲတွင် fetch လုပ်ခြင်း။</strong> အလုပ်ဖြစ်သော်လည်း loader က ပေးသော prefetch၊ boundary handling နှင့် ဒေတာအဆင်သင့်ဖြစ်သော ပထမဆုံး render တို့ကို ဆုံးရှုံးသွားမည်။',
+        '<strong>Server fallback မပါဘဲ history mode သုံးခြင်း။</strong> <code>/users/42</code> တွင် refresh လုပ်လျှင် server ထံ ထို path ကို တောင်းသည် — server က app အစား 404 ပြန်ပေးလျှင် routing ပျက်နေသကဲ့သို့ ထင်ရမည်။ <code>hash</code> mode ကို သုံးပါ သို့မဟုတ် fallback ကို configure လုပ်ပါ။',
+        '<strong>Subscription များ ယိုစိမ့်ခြင်း။</strong> <code>subscribe(...)</code> သည် unsubscribe function တစ်ခု ပြန်ပေးပြီး router view တွင် <code>dispose()</code> ရှိသည် — ၎င်းတို့ကို သင့် app scope နှင့်အတူ ခေါ်ပါ၊ ပိတ်ချိန်တွင် <code>router.stop()</code> ကိုလည်း ခေါ်ပါ။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'အခြေခံဥပမာတွင် <code>/users/42?tab=posts</code> သို့ navigate လုပ်ပါ၊ ပြီးလျှင် browser back ခလုတ်ကို နှိပ်ပါ။ URL၊ match နှင့် သင့် subscriber log တို့အားလုံး ကိုက်ညီနေရမည် — ထိုကိုက်ညီမှုသည်ပင် router ၏ အလုပ်ဖြစ်သည်။' },
+      { title: 'SSR handoff (လွှဲပြောင်းပေးခြင်း)', html: '<code>Router.dehydrate()</code>/<code>hydrate()</code> တို့သည် version ပါသော route-data snapshot တစ်ခုကို သယ်ဆောင်ပေးသဖြင့် ယုံကြည်ရသော SSR match တစ်ခုကို loader များ ပြန် run စရာမလိုဘဲ client က တစ်ကြိမ် ပြန်သုံးနိုင်သည်။ <a href="/ssr">SSR &amp; Prerender</a> ကို ကြည့်ပါ။' },
+    ],
+  },
+  '/store': {
+    title: 'Store (အခြေအနေသိမ်းဆည်းရာ)',
+    description: 'defineStore နှင့် createStore — state၊ getters၊ actions၊ plugins နှင့် SSR အတွက် request အလိုက် registry များ။',
+    keywords: 'store defineStore createStore useStore state getters actions patch reset subscribe plugins registry အခြေအနေ',
+    blocks: [
+      'Store များသည် global state ကို actions နှင့် getters တို့နှင့်အတူ ကိုင်ထားသည်။ Setup callback တစ်ခု သို့မဟုတ် definition object တစ်ခုဖြင့် တစ်ခုကို သတ်မှတ်ပါ — <code>useStore</code> ဖြင့် မည်သည့်နေရာမှမဆို ပြန်ယူနိုင်သည်။',
+      'State သည် မည်သည့်အချိန်တွင် store ဖြစ်သင့်သနည်း',
+      '<strong>ဘာလဲ:</strong> အမည်ရှိသော မျှဝေထားသည့် state ဖြစ်ပြီး ၎င်းကို ပြောင်းလဲခွင့်ရှိသော actions များနှင့် ၎င်းမှ ဆင်းသက်တွက်ချက်သော getters များ ပါဝင်သည်။ <strong>ဘာကြောင့်လဲ:</strong> local component state ကို အခြား screen များက မမြင်နိုင်ပါ။ Cart အရေအတွက်ကို header တွင်ရော checkout screen တွင်ပါ ပြရမည့် အချိန်ရောက်လျှင် ဒေတာသည် နှစ်ခုစလုံး ဖတ်နိုင်သော အိမ်တစ်လုံး လိုအပ်သည် — ထိုအိမ်သည် store ဖြစ်သည်။',
+      [
+        '<strong>Local အဖြစ်ပဲ ထားပါ</strong> — component တစ်ခုတည်းက ဒေတာကို ပိုင်ဆိုင်နေသရွေ့ (counter တစ်ခု၊ draft input တစ်ခု)။',
+        '<strong>Store သို့ ရွှေ့ပါ</strong> — screen/component နှစ်ခု သို့မဟုတ် ထို့ထက်များစွာက ဒေတာတူကို ဖတ်နေလျှင် သို့မဟုတ် ပြောင်းနေလျှင်။',
+        '<strong>Server ဒေတာကို ပုံမှန်အားဖြင့် အပြင်မှာ ထားပါ:</strong> fetch လုပ်ထားသော record များသည် route loaders / <code>QueryClient</code> ထဲတွင် ရှိသင့်သည် — store များသည် cart၊ session UI သို့မဟုတ် preferences ကဲ့သို့သော client ပိုင်ဆိုင်သည့် state ကို ကိုင်ထားသည်။',
+        'Store state ကို <strong>actions</strong> များမှတစ်ဆင့် ပြောင်းပါ (<code>cart.add(...)</code>) — သို့မှသာ ပြောင်းလဲမှုတိုင်းတွင် log လုပ်ရန်၊ test လုပ်ရန်နှင့် နောက်မှ ပြန်ရှာရန် အမည်တစ်ခု ရှိမည်။',
+      ],
+      'Store တစ်ခုကို သတ်မှတ်ခြင်း',
+      'Store API',
+      {
+        head: ['Member', 'အသုံးဝင်ပုံ'],
+        rows: [
+          ['<code>$state</code>', 'Actions များက ပြောင်းလဲသော reactive state object။'],
+          ['<code>$patch(partial)</code>', 'Partial update တစ်ခုကို state ထဲသို့ ပေါင်းထည့်သည်။'],
+          ['<code>$reset()</code>', 'ကနဦး state ပုံစံကို ပြန်ထားပေးသည် (ကနဦး state တွင် မရှိသော key များကို ဖယ်ရှားသည်)။'],
+          ['<code>$subscribe(listener)</code>', 'State ပြောင်းလဲမှုများကို စောင့်ကြည့်သည် — unsubscribe function တစ်ခု ပြန်ပေးသည်။'],
+          ['<code>$dispose()</code>', 'စွန့်ပစ်နိုင်သော scope များအတွက် registry နှင့် subscription တို့ကို ရှင်းလင်းစွာ ရှင်းပေးသည်။'],
+          ['Getters', 'Computed ref များအဖြစ် ထုတ်ပေးထားသည် — <code>.value</code> မှတစ်ဆင့် ဖတ်ပါ။'],
+        ],
+      },
+      'ထို့အပြင် <code>createStore(id, setup?)</code>၊ <code>getAllStores()</code> နှင့် <code>removeStore(id)</code> တို့လည်း ရနိုင်သည်။ Store state သည် reactive ဖြစ်သဖြင့် <code>effect()</code> နှင့် template များ အလိုအလျောက် update ဖြစ်သွားသည် — <a href="/quick-start">todo ဥပမာ</a> သည် store တစ်ခုမှ ဤနည်းဖြင့် render လုပ်ထားသည်။',
+      'Plugins နှင့် dependency injection',
+      'Store plugin များသည် <code>addStorePlugin(plugin)</code> ဖြင့် မှတ်ပုံတင်သည်။ <code>DependencyInjector</code> နှင့် singleton <code>di</code> တို့သည် service မှတ်ပုံတင်ခြင်းနှင့် ရှာဖွေဖြေရှင်းခြင်းကို ပေးပြီး ထို injector ကိုပင် server request context တိုင်းတွင် ပြန်သုံးထားသည်။',
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong>Getter ကို <code>.value</code> မပါဘဲ ဖတ်ခြင်း။</strong> Getter များသည် computed ref များဖြစ်သည် — <code>cart.total</code> မဟုတ်ဘဲ <code>cart.total.value</code> ဖြစ်သည်။',
+        '<strong><code>$state</code> ကို ကျပန်း component များမှ ပြောင်းလဲခြင်း။</strong> ၎င်းသည် reactive ဖြစ်ပြီး UI ကို update လုပ်ပေးမည်ဖြစ်သော်လည်း အမည်မရှိသော ပြောင်းလဲမှုများကို ခြေရာခံရန် ခက်သည်။ Action ကို ပိုနှစ်သက်ပါ — ရည်ရွယ်ထားသော partial update များအတွက် <code>$patch</code> ကို သုံးပါ။',
+        '<strong><code>$reset()</code> က အပို key များကို ထိန်းထားမည်ဟု မျှော်လင့်ခြင်း။</strong> ၎င်းသည် ကနဦးပုံစံကို ပြန်ထားပြီး ထိုပုံစံတွင် မရှိခဲ့သော key များကို ဖယ်ရှားသည်။',
+        '<strong>Server request များအတွက် global store တစ်ခုတည်း သုံးခြင်း။</strong> Server ပေါ်တွင် request အလိုက် registry တစ်ခု သုံးပါ (အောက်တွင် ကြည့်ပါ) — သို့မှသာ ဧည့်သည်တစ်ဦး၏ state သည် အခြားတုံ့ပြန်မှုတစ်ခုထဲသို့ မယိုစိမ့်မည်။',
+        '<strong>Fetch လုပ်ထားသော server record များကို store ထဲ ထည့်ပြီး ကိုယ်တိုင် sync လုပ်ခြင်း။</strong> ၎င်းသည် <code>QueryClient</code> က ထိန်းထားပြီးသား cache ကို နှစ်ထပ်ဖြစ်စေသည် — <a href="/data-fetching">Data Fetching</a> ကို ကြည့်ပါ။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'Cart store ထဲသို့ <code>items</code> ကို ရှင်းပေးသော <code>clear()</code> action တစ်ခု ထည့်ပါ၊ ပြီးလျှင် <code>cart.$reset()</code> ကို ခေါ်ပြီး နှိုင်းယှဉ်ကြည့်ပါ။ နှစ်ခုစလုံးက cart ကို ရှင်းပေးသည် — တစ်ခုတည်းကသာ အခြားကနဦးတန်ဖိုးအားလုံးကိုပါ ပြန်ထားပေးသည်။' },
+      'SSR isolation (သီးခြားခွဲထားခြင်း)',
+      'SSR သို့မဟုတ် တစ်ပြိုင်နက် request များအတွက် state နှင့် plugin များ request နယ်နိမိတ်များကို ဘယ်တော့မှ မကျော်လွန်စေရန် request တစ်ခုလျှင် သီးခြား registry တစ်ခု ဖန်တီးပါ —',
+    ],
+  },
+  '/data-fetching': {
+    title: 'Data Fetching (ဒေတာရယူခြင်း)',
+    description: 'QueryClient — dedupe၊ stale-time၊ tags၊ optimistic update ပါသော mutations၊ opt-in gcTime/maxEntries eviction နှင့် serial mutation queue များ။',
+    keywords: 'query QueryClient fetch mutation optimistic gcTime maxEntries LRU queue staleTime invalidate tags persistence ဒေတာ cache',
+    blocks: [
+      '<code>getonekit/query</code> entrypoint သည် framework နှင့် မသက်ဆိုင်သော <code>QueryClient</code> တစ်ခုကို ပေးသည် — request deduplication၊ stale-time ဖတ်ရှုမှုများ၊ subscribers၊ ကိုယ်တိုင် <code>setData()</code> လုပ်ခြင်း၊ invalidation၊ retry၊ cancellation၊ mutation lifecycle hook များ၊ မျှဝေထားသော cache tag များ၊ opt-in cache eviction နှင့် opt-in serial mutation queue တို့ ပါဝင်သည်။ ၎င်းသည် server-state ecosystem တစ်ခုလုံးကို အစားထိုးရန် မဟုတ်ဘဲ ရည်ရွယ်ချက်ရှိရှိ သေးငယ်သော primitive တစ်ခုဖြစ်သည်။',
+      'မည်သည့်ဒေတာအတွက် မည်သည့်ကိရိယာ',
+      '<strong>ဤစာမျက်နှာ ဘာလဲ:</strong> server ပေါ်တွင် နေထိုင်သော ဒေတာအတွက် cache ဖြစ်သည်။ <strong>Cache ဘာကြောင့် လိုအပ်သလဲ:</strong> screen နှစ်ခုက todo တူများကို တောင်းဆိုခြင်းသည် network request နှစ်ခု မဖြစ်သင့်ပါ၊ ခုလေးတင် သွားခဲ့သော screen တစ်ခုသည် ချက်ချင်း ပြန် fetch မလုပ်သင့်ပါ၊ server ပေါ်တွင် ဒေတာပြောင်းပြီးနောက် မိတ္တူဟောင်းကို stale ဟု အမှတ်အသားပြုရမည်။ <code>QueryClient</code> သည် dedupe၊ stale-time နှင့် invalidation တို့ကို ကိုင်တွယ်ပေးသဖြင့် သင်ကိုယ်တိုင် တည်ဆောက်ရန် မလိုပါ။',
+      [
+        '<strong>Route loader</strong> — screen တစ်ခု render မလုပ်မီ လိုအပ်သော ဒေတာ။ ဤနေရာမှ စတင်ပါ — ၎င်းသည် ပုံမှန်ရွေးချယ်မှုဖြစ်သည်။',
+        '<strong><code>QueryClient</code></strong> — server ဒေတာတူတစ်ခုကို နေရာများစွာတွင် လိုအပ်လျှင်၊ သို့မဟုတ် dedupe၊ stale-time၊ tag များ သို့မဟုတ် optimistic update များ လိုအပ်လျှင်။',
+        '<strong>Store</strong> — client ပိုင်ဆိုင်သော state (cart၊ preferences) ဖြစ်ပြီး server record များ၏ မိတ္တူ မဟုတ်ပါ။',
+        '<strong>Handler ထဲတွင် ရိုးရိုး <code>fetch</code></strong> — caching မလိုအပ်သော တစ်ကြိမ်သုံး လုပ်ဆောင်ချက်များ၊ ဥပမာ fire-and-forget POST တစ်ခု။',
+      ],
+      [
+        'App အတွက် client တစ်ခု ဖန်တီးပါ — <code>createQueryClient()</code> (server ပေါ်တွင် SSR request တစ်ခုလျှင် တစ်ခု)။',
+        'ဒေတာကို အမည်ပေးသော <strong>key</strong> တစ်ခုဖြင့် fetch လုပ်ပါ၊ ၎င်း၏ parameter များပါ ထည့်ပါ — <code>[\'todos\', userId]</code>။ Key တူလျှင် cache entry တူသည်။',
+        '<code>staleTime</code> ကို ဒေတာကို ပြန် fetch မလုပ်ဘဲ မည်မျှကြာ ပြန်သုံးနိုင်သနည်းဟု သတ်မှတ်ပါ။',
+        'ပြောင်းလဲမှုတစ်ခုပြီးနောက် <code>invalidateQueries(key)</code> (သို့မဟုတ် မျှဝေထားသော tag တစ်ခု) လုပ်ပါ — သို့မှသာ နောက်တစ်ကြိမ် ဖတ်ရှုမှုသည် မိတ္တူဟောင်းကို ပေးမည့်အစား ပြန် fetch လုပ်မည်။',
+      ],
+      'Fetching (ရယူခြင်း)',
+      'Query key များသည် type-tagged ဖြစ်သဖြင့် <code>["a"]</code> နှင့် <code>\'["a"]\'</code> တို့သည် ဘယ်တော့မှ မတိုက်မိပါ၊ deep key များသည် <code>undefined</code>/<code>null</code>/<code>NaN</code>/<code>-0</code> တို့ကို တည်ငြိမ်သော object ordering ဖြင့် ခွဲခြားပေးသည်။ HTTP helper များဖြစ်သော <code>request</code>၊ <code>get</code>၊ <code>post</code>၊ <code>put</code>၊ <code>del</code> နှင့် <code>API</code> class (<code>getonekit/api</code> မှ) တို့သည် query loader များနှင့် သဘာဝကျကျ တွဲဖက်နိုင်သည်။',
+      { title: 'တိုက်ရိုက်: QueryClient cache', blurb: 'နှေးသော loader တစ်ခုကို အတုယူထားသည့် တကယ့် <code>QueryClient</code> တစ်ခု။ နှစ်ကြိမ် fetch လုပ်ပါ — ဒုတိယအကြိမ် ဖတ်ရှုမှုကို <code>staleTime</code> အတွင်း cache မှ ပေးသည် — ပြန် fetch လုပ်စေရန် invalidate လုပ်ပါ။' },
+      'Mutation များနှင့် optimistic update များ',
+      'Mutation များသည် success/error/settled callback များနှင့် optional optimistic update များကို ထောက်ပံ့သည်။ Mutation မအောင်မြင်လျှင် custom rollback function တစ်ခု မပေးထားသရွေ့ အရင် cache လုပ်ထားသော တန်ဖိုးကို ပြန်ထားပေးသည် —',
+      'Cache eviction: gcTime နှင့် maxEntries',
+      'Cache ကြီးထွားမှုသည် compatibility အတွက် ပုံမှန်အားဖြင့် <strong>အကန့်အသတ်မရှိ (unbounded)</strong> ဖြစ်သည်။ <code>gcTime</code> (entry တစ်ခုသည် subscriber မရှိဘဲ in-flight load လည်း မရှိဘဲ ထိုမျှ millisecond ကြာပြီးနောက် ဖယ်ရှားသည် — ဖတ်ရှုမှု၊ ရေးသားမှုနှင့် fetch တို့သည် window ကို ပြန်စတင်စေသည်) နှင့်/သို့မဟုတ် <code>maxEntries</code> (အနည်းဆုံးအသုံးပြုထားသော inactive entry များကို အရင်ဖယ်ရှားသည့် soft cap တစ်ခု) တို့ဖြင့် eviction ကို opt-in လုပ်ပါ။ Subscribe လုပ်ထားသော entry များနှင့် in-flight entry များကို ဘယ်တော့မှ မဖယ်ရှားသဖြင့် entry များ active ဖြစ်နေချိန်တွင် cache သည် <code>maxEntries</code> ကို ယာယီ ကျော်လွန်နိုင်သည်။ Query တစ်ခုချင်းစီ၏ <code>gcTime</code> သည် client တန်ဖိုးကို override လုပ်ပြီး <code>gcTime: Infinity</code> သည် entry တစ်ခုကို pin လုပ်ထားသည် —',
+      'Serial mutation queue',
+      'Mutation များသည် ပုံမှန်အားဖြင့် တစ်ပြိုင်နက် run သည်။ Mutation တစ်ခုကို အရင် queue လုပ်ထားသော mutation များနောက်တွင် serial အဖြစ် run စေရန် <code>queue: true</code> ကို ထည့်ပါ၊ သို့မဟုတ် အမည်ပေးထားသော scope တစ်ခုအတွင်း၌သာ serialize လုပ်ရန် <code>queue: "&lt;scope&gt;"</code> ကို ထည့်ပါ (scope မတူလျှင် တစ်ပြိုင်နက် run သည်)။ Pipeline တစ်ခုလုံး — <code>onMutate</code>၊ optimistic update၊ retry များ၊ settled callback များ — သည် queue slot ကို ကိုင်ထားသဖြင့် queue လုပ်ထားသော mutation တစ်ခုသည် အရင် mutation ၏ commit လုပ်ထားသော သို့မဟုတ် rollback လုပ်ထားသော တန်ဖိုးပေါ်တွင် သက်ရောက်သည်။ <code>createQueryClient({ mutationQueue: true })</code> သည် serial execution ကို client ပုံမှန်ဖြစ်စေသည် — <code>queue: false</code> သည် mutation တစ်ခုတည်းကို opt-out လုပ်ပေးသည် —',
+      { title: 'Queue ကန့်သတ်ချက်များ၊ ရှင်းလင်းစွာ ဖော်ပြထားသည်', html: 'Mutation queue သည် <strong>memory ထဲတွင်သာ</strong> ရှိသည် — persist မလုပ်ထားပါ၊ tab များအကြား မျှဝေမထားပါ။ Mutation တစ်ခုကို queue ထဲတွင် ရှိနေသေးချိန် abort လုပ်လျှင် hook များ သို့မဟုတ် ၎င်း၏ optimistic update ကို run မလုပ်ဘဲ reject လုပ်ပေးသည်။' },
+      'Persistence နှင့် cross-tab sync',
+      'Client တစ်ခုသည် settled query state ကို storage adapter တစ်ခုမှတစ်ဆင့် persist လုပ်နိုင်ပြီး window focus သို့မဟုတ် network reconnect ပြီးနောက် မှတ်မိထားသော loader များကို revalidate လုပ်နိုင်သည် (<code>revalidateOnWindowFocus</code>၊ <code>revalidateOnReconnect</code>)။ <code>createIndexedDBQueryStorage()</code> သည် Web Storage quota အတွက် ပြိုင်ဆိုင်ခြင်းကို ရှောင်ရှားပေးပြီး SSR အတွင်း construct လုပ်ရန် လုံခြုံသည် (IndexedDB မရှိလျှင် ဖတ်ရှုမှုများသည် <code>null</code> ပြန်ပေးသည်)။ <code>createQueryBroadcastSync()</code> သည် opt-in cross-tab invalidation bridge တစ်ခုဖြစ်ပြီး normalized query key ကိုသာ broadcast လုပ်သည် — cache လုပ်ထားသော ဒေတာ သို့မဟုတ် error များကို ဘယ်တော့မှ မပို့ပါ။',
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong>Parameter များ ချန်ထားသော key များ။</strong> အသုံးပြုသူတိုင်းအတွက် <code>[\'todos\']</code> ဆိုလျှင် အသုံးပြုသူ B သည် အသုံးပြုသူ A ၏ cache လုပ်ထားသော စာရင်းကို ရသွားနိုင်သည်။ ရလဒ်ကို ပြောင်းလဲစေသော input တိုင်းကို key ထဲသို့ ထည့်ပါ။',
+        '<strong>Mutation တစ်ခုပြီးနောက် invalidate လုပ်ရန် မေ့ခြင်း။</strong> Server ပြောင်းသွားပြီ — cache မပြောင်းပါ။ <code>onSuccess</code> တွင် key သို့မဟုတ် tag ကို invalidate လုပ်ပါ။',
+        '<strong><code>staleTime</code> ကို ထာဝရဟု သဘောထားခြင်း။</strong> Window အတွင်း ဖတ်ရှုမှုများကို ဒီဇိုင်းအရပင် cache မှ ပေးသည် — screen သည် fresh ဖြစ်ရမည်ဆိုလျှင် ၎င်းကို တိုစေပါ သို့မဟုတ် invalidate လုပ်ပါ။',
+        '<strong>Mutation queue သည် reload သို့မဟုတ် tab များကို ကျော်လွန်၍ တည်ရှိမည်ဟု မျှော်လင့်ခြင်း။</strong> အထက်ပါ သတိပေးချက်တွင် ဖော်ပြထားသည့်အတိုင်း ၎င်းသည် memory ထဲတွင်သာ ရှိသည်။',
+        '<strong>လျှို့ဝှက်ချက်များကို persist လုပ်ခြင်း။</strong> Persist လုပ်ထားသော query state သည် browser storage သို့ သွားသည် — token များနှင့် အရေးကြီးသော ဒေတာများသည် ထိုနေရာတွင် ဘယ်တော့မှ မရှိသင့်ပါ။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'အထက်ပါ live playground တွင် <code>staleTime</code> အတွင်း နှစ်ကြိမ် fetch လုပ်ပြီး ချက်ချင်းရသော ဒုတိယအကြိမ် ဖတ်ရှုမှုကို သတိပြုပါ၊ ပြီးလျှင် invalidate လုပ်ပြီး ပြန် fetch လုပ်ကာ refetch ကို ခံစားကြည့်ပါ။ ထိုကွာခြားချက်သည် cache အလုပ်လုပ်နေခြင်း ဖြစ်သည်။' },
+      'Authentication token များ သို့မဟုတ် အခြားအရေးကြီးသော ဒေတာများကို browser storage တွင် ဘယ်တော့မှ persist မလုပ်ပါနှင့်၊ SSR request တစ်ခုလျှင် client တစ်ခု သုံးပါ။',
+    ],
+  },
+  '/forms': {
+    title: 'Forms (ဖောင်များ)',
+    description: 'createForm — type ပါသော values၊ touched state၊ sync/async validation၊ guarded submit နှင့် reset။',
+    keywords: 'forms createForm validation touched submit reset FormValidator errors ဖောင် စစ်ဆေးခြင်း',
+    blocks: [
+      '<code>getonekit/forms</code> entrypoint သည် type ပါသော values၊ touched state၊ synchronous သို့မဟုတ် asynchronous validation၊ guarded submit၊ reset နှင့် subscription တို့ကို ပေးသည်။ Schema adapter များကို framework ကို validation library တစ်ခုနှင့် မချိတ်ဆက်ဘဲ အပေါ်မှ ထပ်တင်နိုင်သည်။',
+      'createForm က သင့်အတွက် စောင့်ကြည့်ပေးသောအရာ',
+      '<strong>ဘာလဲ:</strong> form တစ်ခု၏ နောက်ကွယ်ရှိ state machine ဖြစ်သည် — လက်ရှိ <code>values</code>၊ validation <code>errors</code>၊ အသုံးပြုသူ <code>touched</code> လုပ်ထားသော field များ၊ <code>submitting</code> ဖြစ်နေသလား၊ <code>valid</code> ဖြစ်သလား ဆိုသည်တို့ ဖြစ်သည်။ <strong>ဘာကြောင့်လဲ:</strong> ကိုယ်တိုင်တည်ဆောက်ထားသော form များသည် အသုံးပြုသူ ဘာမှ မရိုက်ရသေးခင် error များ ပြတတ်သည်၊ double click တွင် နှစ်ကြိမ် submit လုပ်တတ်သည်၊ သို့မဟုတ် field တစ်ခုကို ပြင်ပြီးနောက် error များ ရှင်းရန် မေ့တတ်သည်။ <code>createForm</code> သည် ထို state များကို ရှင်းလင်းစွာ ဖော်ပြပေးသည်။',
+      [
+        'ကနဦးတန်ဖိုးများနှင့် field မှ message သို့ map တစ်ခု ပြန်ပေးသော validator တစ်ခုဖြင့် form ကို ဖန်တီးပါ (object အလွတ်ဆိုလျှင် valid ဖြစ်သည်)။',
+        'အသုံးပြုသူ ရိုက်နေစဉ် <code>setField(field, value)</code> ဖြင့် field များကို update လုပ်ပါ — field တစ်ခုမှ ထွက်သွားချိန်တွင် <code>touch(field)</code> ကို ခေါ်ပါ။',
+        'Error တစ်ခုကို ၎င်း၏ field ကို touched လုပ်ထားမှသာ ပြပါ — ထိုစည်းမျဉ်းတစ်ခုတည်းက form အနှောင့်အယှက် အများစုကို ဖယ်ရှားပေးသည်။',
+        '<code>form.submit(handler)</code> ဖြင့် submit လုပ်ပါ — validation အရင် run ပြီး သင့် handler သည် valid ဖြစ်မှသာ run သည်၊ အလုပ်လုပ်နေစဉ် <code>submitting</code> ကို သတ်မှတ်ထားသည်။',
+        '<code>reset()</code> သည် ကနဦးတန်ဖိုးများသို့ ပြန်သွားပြီး errors/touched တို့ကို ရှင်းပေးသည်။',
+      ],
+      'Template တစ်ခုတွင် <code>ok-model</code> သည် input တစ်ခုကို state path တစ်ခုနှင့် ချိတ်ပေးပြီး <code>createForm</code> သည် သီးခြား object တစ်ခုဖြစ်သည် — ၎င်းတို့ကိုယ်တိုင် တစ်ခုနှင့်တစ်ခု မချိတ်ဆက်ပါ။ ၎င်းတို့ကို handler တစ်ခုတွင် ချိတ်ဆက်ပါ — input event ကို ဖတ်ပါ၊ ပြီးလျှင် <code>form.setField(\'email\', value)</code> ကို ခေါ်ပါ။ Trimming သို့မဟုတ် formatting ပြုလုပ်ရမည့်နေရာသည်လည်း ထိုရှင်းလင်းသော အဆင့်ပင် ဖြစ်သည်။',
+      'createForm()',
+      'Form API',
+      {
+        head: ['Member', 'အသုံးဝင်ပုံ'],
+        rows: [
+          ['<code>form.state</code>', '<code>{ values, errors, touched, submitting, valid }</code> — live form state။'],
+          ['<code>setField(field, value)</code>', 'Type ပါသော field တစ်ခုကို update လုပ်ပြီး subscriber များကို အသိပေးသည်။'],
+          ['<code>touch(field)</code>', 'Field တစ်ခုကို touched ဟု အမှတ်အသားပြုသည် (အပြန်အလှန် ဆက်သွယ်ပြီးမှသာ ၎င်း၏ error ကို ပြပါ)။'],
+          ['<code>validate()</code>', 'Validator ကို run သည် — valid ဖြစ်လျှင် <code>true</code> ဖြင့် resolve လုပ်သည်။'],
+          ['<code>submit(handler)</code>', 'အရင် validate လုပ်သည် — ထို့နောက်မှသာ <code>submitting</code> သတ်မှတ်၍ <code>handler(values)</code> ကို run သည်။ Submit လုပ်ဖြစ်သလား ဆိုသည်ကို resolve လုပ်ပေးသည်။'],
+          ['<code>reset(values?)</code>', 'ကနဦး (သို့မဟုတ် ပေးထားသော) တန်ဖိုးများကို ပြန်ထားပြီး errors/touched တို့ကို ရှင်းပေးသည်။'],
+          ['<code>subscribe(listener)</code>', 'State ပြောင်းလဲမှုများကို စောင့်ကြည့်သည် — unsubscribe function တစ်ခု ပြန်ပေးသည်။'],
+        ],
+      },
+      'Validator သည် <code>FormErrors&lt;T&gt;</code> map တစ်ခု (field → message) သို့မဟုတ် ၎င်း၏ promise တစ်ခုကို ပြန်ပေးသဖြင့် server-side စစ်ဆေးမှုများသည် ပုံစံတူတွင်ပင် ဝင်ဆံ့သည်။ Template များတွင် <code>ok-model</code> သည် input များကို state နှင့် two-way bind လုပ်ပေးသည်။',
+      { title: 'တိုက်ရိုက်: စစ်ဆေးမှုပါသော form', blurb: '<code>getonekit/forms</code> မှ တကယ့် <code>createForm()</code> တစ်ခု။ Error များသည် touch လုပ်ပြီးနောက် ပေါ်လာသည် — submit ကို validation က စောင့်ကြပ်ထားသည်။' },
+      'အဖြစ်များသော အမှားများ',
+      [
+        '<strong>Error တိုင်းကို ချက်ချင်း ပြခြင်း။</strong> Message တိုင်းကို <code>touched</code> ဖြင့် ကန့်သတ်ထားပါ — သို့မှသာ form အသစ်တစ်ခုသည် အသုံးပြုသူကို စာသားအနီများဖြင့် မကြိုဆိုမည်။',
+        '<strong><code>form.submit(...)</code> အစား သင့် save function ကို တိုက်ရိုက်ခေါ်ခြင်း။</strong> Validation နှင့် double submit ကာကွယ်သော <code>submitting</code> guard ကို ကျော်သွားမည်။',
+        '<strong>String တစ်ခု ပြန်ပေးသော သို့မဟုတ် ပုံမှန် invalid input အတွက် throw လုပ်သော validator။</strong> <code>{ email: \'Enter a valid email\' }</code> ကဲ့သို့သော map တစ်ခု ပြန်ပေးပါ၊ သို့မဟုတ် server စစ်ဆေးမှုများအတွက် ၎င်း၏ promise တစ်ခု ပြန်ပေးပါ။',
+        '<strong><code>ok-model</code> က form object ကို သူ့အလိုလို update လုပ်မည်ဟု မျှော်လင့်ခြင်း။</strong> Input ကို state နှင့် bind လုပ်ပြီး အထက်တွင် ဖော်ပြထားသည့်အတိုင်း သင့် handler မှ <code>setField</code> ကို ခေါ်ပါ။',
+        '<strong>JS-off ကန့်သတ်ချက်ကို မေ့ခြင်း။</strong> ဤသည်တို့သည် client-side form များဖြစ်သည် — ယနေ့တွင် progressive-enhancement form action မရှိပါ (အောက်ပါ သတိပေးချက်ကို ကြည့်ပါ)။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: 'အောက်ပါ live form တွင် invalid email တစ်ခုဖြင့် submit လုပ်ပါ၊ ပြီးလျှင် စာလုံးတစ်လုံးချင်းစီ ပြင်ကြည့်ပါ။ Error ပေါ်လာချိန်နှင့် ပျောက်သွားချိန်ကို သတိပြုပါ — ထိုအချိန်ကိုက်မှုသည် <code>touched</code> နှင့် validation တို့ ၎င်းတို့၏ အလုပ်ကို လုပ်နေခြင်း ဖြစ်သည်။' },
+      { title: 'JS-off form action များ မရှိပါ', html: 'OneKit form များသည် client form state + validation ဖြစ်သည်။ ယနေ့တွင် SvelteKit ပုံစံ progressive-enhancement form action မရှိပါ — JavaScript ပိတ်ထားချိန် submit လုပ်ခြင်းသည် မဖြစ်မနေ လိုအပ်ချက်ဖြစ်လျှင် ၎င်းသည် သိထားပြီးသား ကွာဟချက်တစ်ခု ဖြစ်သည် (<a href="/positioning">Positioning</a> ကို ကြည့်ပါ)။' },
+    ],
+  },
+  '/ssr': {
+    title: 'SSR & Prerender (ဆာဗာမှ ကြိုတင်ပြသခြင်း)',
+    description: 'renderToString၊ hydration၊ streaming boundaries၊ prerender/SSG၊ ISR နှင့် Fetch-compatible server API။',
+    keywords: 'ssr renderToString hydrate streaming prerender ssg isr server createApi edge dehydrate ဆာဗာ',
+    blocks: [
+      'OneKit တွင် server rendering သည် ရှင်းလင်းပြီး request-scoped ဖြစ်သည် — VNode သို့မဟုတ် string တစ်ခုကို <code>RenderResult</code> တစ်ခုအဖြစ် render လုပ်ပါ၊ head/body ကို <code>SSRContext</code> တစ်ခုမှတစ်ဆင့် စီမံပါ၊ ပြီးလျှင် client ပေါ်တွင် hydrate လုပ်ပါ။ Streaming SSR၊ prerender/SSG၊ ISR နှင့် edge adapter များကို <strong>Experimental (စမ်းသပ်ဆဲ)</strong> ဟု အမှတ်အသားပြုထားသည် — စွမ်းဆောင်နိုင်ပြီး test လုပ်ထားသော်လည်း Next.js/Nuxt အဆင့်သို့ မရောက်သေးပါ။',
+      'renderToString()',
+      'Render context များကို render တစ်ခုချင်းစီအတွက် clone လုပ်ထားသည် (request များအကြား ယိုစိမ့်မှု မရှိပါ) — style များကို <code>&lt;head&gt;</code> ထဲသို့ ထည့်သွင်းပြီး script များနှင့် body content ကို <code>&lt;body&gt;</code> ၏ အဆုံးတွင် ထည့်သည်။ သို့သော်လည်း request တစ်ခုလျှင် context တစ်ခု သုံးပါ။ <code>renderToString</code> သည် async component များအတွက် ရှင်းလင်းသော error တစ်ခု throw လုပ်သည် — ၎င်းတို့အတွက် <code>StreamingRenderer</code> ကို သုံးပါ။ Environment နယ်နိမိတ်များသည် ရှင်းလင်းသည် — <code>isServer()</code>/<code>isClient()</code>၊ <code>serverOnly()</code>/<code>clientOnly()</code>၊ <code>assertServer()</code>/<code>assertClient()</code>။',
+      'Hydration (client နှင့် ပြန်ချိတ်ဆက်ခြင်း)',
+      '<code>hydrate(rootElement, vnode)</code> သည် server မှ render လုပ်ထားသော DOM ကို client view နှင့် ချိတ်ဆက်ပေးပြီး <code>{ mismatches, hasMismatch, firstMismatch, dispose }</code> ကို ပြန်ပေးသည်။ Mismatch များသည် tag၊ text၊ missing-node၊ attribute နှင့် unexpected-node parity မအောင်မြင်မှုများကို <strong>server DOM ကို ပြန်မရေးဘဲ</strong> အစီရင်ခံသည် — <code>dispose()</code> သည် hydration listener များကို ဖယ်ရှားပေးသည်။ Diagnostics များသည် opt-in ဖြစ်သည် — mismatch တစ်ခုချင်းစီအတွက် <code>onMismatch</code>၊ <code>throwOnMismatch</code> (<code>HydrationMismatchError</code> ကို throw လုပ်သည်)၊ <code>reportUnexpectedAttributes</code> နှင့် <code>truncated</code> flag ပါသော <code>maxMismatches</code>။',
+      'Streaming နှင့် boundaries',
+      '<code>StreamingRenderer.renderToStream()</code> သည် <code>onError</code> callback နှင့် request <code>signal</code> ထောက်ပံ့မှုတို့ဖြင့် async output ကို stream လုပ်ပေးသည်။ Progressive boundary များသည် fallback shell ကို အရင် ထုတ်ပေးပြီး async content တည်ငြိမ်သွားချိန်တွင် continuation chunk တစ်ခုကို ထုတ်ပေးသည် —',
+      'Prerender / SSG',
+      'Prerendering သည် အတိအကျ path များ၏ အကန့်အသတ်ရှိသော စာရင်းတစ်ခုအပေါ် ရှင်းလင်းသော build-time utility တစ်ခုဖြစ်သည်။ ၎င်းသည် dynamic parameter တန်ဖိုးများကို ခန့်မှန်းခြင်း သို့မဟုတ် layout များ၊ middleware သို့မဟုတ် authorization တို့ကို တိတ်တဆိတ် ပေါင်းစပ်ခြင်း မပြုပါ — application က path များနှင့် renderer ကို ပေးသည် —',
+      'Path များကို deterministic lexical order ဖြင့် လုပ်ဆောင်သည် — renderer သည် VNode၊ string သို့မဟုတ် <code>RenderResult</code> တစ်ခု ပြန်ပေးနိုင်သည်။ Vite plugin သည် traversal-safe ဖိုင်အမည်များဖြင့် <code>&lt;path&gt;/index.html</code> output ကို ရေးပေးသော opt-in <code>fileRoutes.prerender</code> config တစ်ခုကို လက်ခံသည်။ Helper များဖြစ်သော <code>prerenderFilePath</code>၊ <code>createPrerenderFileMap</code> နှင့် <code>prerenderRoutesToFiles</code> တို့သည် app ပိုင်ဆိုင်သော static file map တစ်ခုကို ထုတ်ပေးသည်။',
+      'ISR',
+      '<code>createISRRenderer()</code> သည် server-side stale-while-revalidate layer တစ်ခုဖြစ်သည် — fresh စာမျက်နှာများသည် cache hit များဖြစ်သည်၊ သက်တမ်းကုန်သော စာမျက်နှာများသည် single-flight regeneration တစ်ခု run နေစဉ် stale ကို ပေးသည်၊ မရှိသော စာမျက်နှာများသည် synchronously render လုပ်သည်။ <code>tags</code> နှင့် <code>revalidate</code> တို့သည် QueryClient နှင့် ဝေါဟာရ မျှဝေထားသည် —',
+      'Memory cache သည် reference implementation တစ်ခုဖြစ်သည်။ Production deployment များသည် durable cache တစ်ခုကို inject လုပ်သည် — တရားဝင် <a href="/integrations">Redis နှင့် Deno KV integration များ</a> သည် serialized ISR storage နှင့် regeneration lease များကို ပေးသည်။',
+      'Data handoff (ဒေတာ လွှဲပြောင်းပေးခြင်း)',
+      'Server ပေါ်တွင် request တစ်ခုလျှင် <code>QueryClient</code> တစ်ခု သုံးပါ၊ query များ တည်ငြိမ်ပြီးနောက် dehydrate လုပ်ပါ၊ render မလုပ်မီ client instance အသစ်တစ်ခုကို hydrate လုပ်ပါ။ <code>dehydrate()</code> သည် settled success/error state များကိုသာ export လုပ်သည် — pending အလုပ်ကို ဘယ်တော့မှ serialize မလုပ်ပါ။ Application ပိုင်ဆိုင်သော transport တစ်ခုအတွက် <code>createRouteDataPayload()</code> သည် JSON-safe filtering၊ size/depth ကန့်သတ်ချက်များ၊ redaction၊ expiry၊ URL binding နှင့် optional HMAC signing တို့ကို ထည့်ပေးသည် — signing secret ကို client bundle ထဲတွင် ဘယ်တော့မှ မထည့်ပါနှင့်။',
+      'Fetch-compatible server',
+      'Backend code သည် <code>createApi()</code> (<code>createServerApp()</code> ၏ alias) နှင့် <code>app.handle(request)</code> တို့ဖြင့် စတင်သည် — Web Fetch standard ဖြစ်သဖြင့် Node (<code>createNodeHandler()</code>)၊ Cloudflare Workers၊ Deno နှင့် Vercel တို့သည် thin adapter များဖြင့် ချိတ်ဆက်နိုင်သည်။ ၎င်းတွင် Express ပုံစံ route method များ၊ အစီအစဉ်ကျသော middleware၊ decoded params၊ <code>validateBody()</code>၊ <code>context.ok()/json()/text()/fail()</code>၊ <code>app.resource()</code> CRUD မှတ်ပုံတင်ခြင်း၊ rate limiting နှင့် decorator-free <code>defineModule()</code>/<code>defineController()</code> composition တို့ ပါဝင်သည်။ Database ထောက်ပံ့မှုသည် adapter-neutral ဖြစ်ပြီး driver-injected ဖြစ်သည် (<code>createSQLiteAdapter</code>၊ <code>createPostgreSQLAdapter</code>၊ <code>createMySQLAdapter</code>၊ <code>createMongoDBAdapter</code>) — credential များ၊ migration များနှင့် pool lifecycle တို့သည် application ပိုင်ဆိုင်မှုအဖြစ် ကျန်ရှိသည်။',
+    ],
+  },
+  '/cli': {
+    title: 'CLI (အမိန့်လိုင်းကိရိယာ)',
+    description: 'onekit CLI — create၊ dev၊ build၊ preview၊ test နှင့် တည်ငြိမ်သော bracketed error code များ။',
+    keywords: 'cli onekit create dev build preview test create-onekit scaffold diagnostics error codes အမိန့်လိုင်း',
+    blocks: [
+      'CLI သည် <code>getonekit</code> package အတွင်း (executable အမည် <code>onekit</code>) နှင့် သီးခြား creator <code>@zepalang/create-onekit</code> အဖြစ် ပါဝင်သည်။ ၎င်းသည် zero-configuration starter တစ်ခုနှင့် ခန့်မှန်းနိုင်သော project command များကို ပေးသည်။',
+      'onekit create',
+      'Create သည် relative သို့မဟုတ် absolute target path များကို လက်ခံပြီး ပုံမှန်အားဖြင့် Vite TypeScript starter တစ်ခုကို ထုတ်ပေးသည် (JavaScript အတွက် <code>--javascript</code> / <code>--template js</code> — <code>--full-stack</code> သည် health route နှင့် <code>.env.example</code> ပါသော အနည်းဆုံး Node HTTP API entrypoint တစ်ခုကို ထည့်ပေးသည်)။ Scaffolding သည် staged-then-renamed ဖြစ်သဖြင့် မအောင်မြင်မှုများသည် partial app တစ်ခု မကျန်ခဲ့ပါ၊ npm-invalid သို့မဟုတ် Windows-reserved အမည်များကို ကြိုတင် ပယ်ချသည်။',
+      'Project command များ',
+      {
+        head: ['Command', 'လုပ်ဆောင်ချက်'],
+        rows: [
+          ['<code>onekit create &lt;name&gt;</code>', 'Vite starter project တစ်ခုကို scaffold လုပ်သည်။'],
+          ['<code>onekit dev</code>', 'Project ၏ <code>dev</code> script သို့ လွှဲပေးသည်။'],
+          ['<code>onekit build [--out-dir dist]</code>', 'Vite app များအတွက် project ၏ <code>build</code> script သို့ လွှဲပေးသည် (<code>--out-dir</code> ကို Vite <code>--outDir</code> အဖြစ် forward လုပ်သည်)။ Library project များအတွက် ESM/CJS/browser bundle များ၊ source map များ၊ optional minification နှင့် <code>.d.ts</code> type များကို ထုတ်ပေးသည်။'],
+          ['<code>onekit preview</code>', '<code>dist</code> output ရှိနေကြောင်း စစ်ဆေးပြီးနောက် <code>preview</code> script သို့ လွှဲပေးသည်။'],
+          ['<code>onekit test</code>', 'Project ၏ <code>test</code> script သို့ လွှဲပေးပြီး child exit code ကို ထိန်းထားသည်။'],
+          ['<code>onekit help [command]</code>', 'Help၊ command အလိုက် help၊ <code>--version</code>/<code>-v</code>။'],
+        ],
+      },
+      'Command များသည် <code>--cwd &lt;directory&gt;</code> (ခွဲထားသော သို့မဟုတ် inline <code>--cwd=&lt;dir&gt;</code>၊ POSIX နှင့် Windows path များ) ကို ထောက်ပံ့ပြီး <code>--</code> နောက်ရှိ အပို argument များကို forward လုပ်ပေးသည် —',
+      'Diagnostics နှင့် error code များ',
+      'မအောင်မြင်မှုများသည် တည်ငြိမ်သော bracketed code တစ်ခုနှင့် လုပ်ဆောင်နိုင်သော hint တစ်ခုကို stderr သို့ print လုပ်ပေးသည်။ မသိသော option များနှင့် positional များကို တိတ်တဆိတ် လျစ်လျူရှုမည့်အစား did-you-mean အကြံပြုချက်များဖြင့် ပယ်ချသည် —',
+      {
+        head: ['Code', 'မည်သည့်အချိန်', 'ဘာလုပ်ရမလဲ'],
+        rows: [
+          ['<code>UNKNOWN_COMMAND</code>', 'Command အမည်ကို မမှတ်မိပါ', '<code>onekit help</code> ကို run ပါ'],
+          ['<code>INVALID_OPTION</code>', '<code>--cwd</code>/<code>--out-dir</code> တွင် တန်ဖိုး မရှိပါ', 'တန်ဖိုးတစ်ခုကို ခွဲ၍ သို့မဟုတ် inline ထည့်ပေးပါ'],
+          ['<code>INVALID_PROJECT</code>', 'Project directory၊ <code>package.json</code> သို့မဟုတ် script သည် invalid/မရှိပါ', 'Directory နှင့် JSON ကို စစ်ဆေးပါ — script ကို ထည့်ပါ'],
+          ['<code>COMMAND_FAILED</code>', 'လွှဲပေးထားသော command ကို မစတင်နိုင်ပါ', 'npm/dependency များ install လုပ်ထားပြီး <code>PATH</code> ပေါ်တွင် ရှိကြောင်း စစ်ဆေးပါ'],
+          ['<code>CLI_ERROR</code>', 'အခြားမည်သည့်အရာမဆို', 'Message နှင့် hint ကို လိုက်နာပြီးနောက် ပြန် run ပါ'],
+        ],
+      },
+    ],
+  },
+  '/integrations': {
+    title: 'Integrations (ပေါင်းစပ်ချိတ်ဆက်မှုများ)',
+    description: 'တရားဝင် adapter များ — @zepalang/onekit-redis၊ @zepalang/onekit-deno-kv နှင့် @zepalang/onekit-vercel-global-config။',
+    keywords: 'integrations redis deno kv vercel global config isr cache lease adapters ပေါင်းစပ်',
+    blocks: [
+      'တရားဝင် integration package များသည် <code>getonekit</code> core မှ ရည်ရွယ်ချက်ရှိရှိ သီးခြားခွဲထားသည်။ တစ်ခုချင်းစီသည် application က ပေးသော vendor client တစ်ခုကို ပတ်ထားပြီး ရှင်းလင်းသော OneKit contract တစ်ခုသို့ map လုပ်ပေးသဖြင့် optional vendor SDK တစ်ခုသည် application တိုင်းအတွက် transitive dependency တစ်ခု ဘယ်တော့မှ မဖြစ်လာပါ။ ၎င်းတို့ကို Experimental (စမ်းသပ်ဆဲ) ဟု အမှတ်အသားပြုထားသည်။',
+      {
+        head: ['Package', 'Vendor surface', 'စွမ်းဆောင်ရည်', 'Runtime'],
+        rows: [
+          ['<code>@zepalang/onekit-redis</code>', 'node-redis-compatible client', 'Serialized ISR cache + instance များအကြား regeneration lease', 'Node/server'],
+          ['<code>@zepalang/onekit-deno-kv</code>', '<code>Deno.Kv</code>-compatible client', 'Serialized ISR cache + atomic သက်တမ်းကုန်သော regeneration lease', 'Deno / Deno Deploy'],
+          ['<code>@zepalang/onekit-vercel-global-config</code>', '<code>@vercel/global-config</code> read client', 'Read-only runtime configuration', 'Node၊ edge၊ server code'],
+        ],
+      },
+      'Redis',
+      'Factory သည် SDK ကို import လုပ်မည့်အစား structural client interface တစ်ခုကို (<code>get</code>၊ <code>set</code>၊ <code>del</code>၊ <code>scanIterator</code>၊ <code>eval</code>) သုံးသည်။ Lease သည် token-checked release script နှင့်အတူ <code>SET NX PX</code> ကို သုံးသည်။ Redis သည် lease expiry နှင့် durability ကို ပေးသည် — OneKit သည် clustering၊ Sentinel၊ retry policy သို့မဟုတ် connection pooling တို့ကို configure လုပ်ပေးသည်ဟု မဆိုပါ — application က connection lifecycle ကို ပိုင်ဆိုင်သည်။',
+      'Deno KV',
+      'Cache entry များသည် namespaced key tuple တစ်ခုကို သုံးသည် — lease ရယူခြင်းသည် null versionstamp ကို စစ်ဆေးပြီး <code>expireIn</code> ဖြင့် token တစ်ခု ရေးသည်၊ release သည် မဖျက်မီ versionstamp + token ကို စစ်ဆေးသည်။ Stale read များသည် lock coordination အတွက် မလုံခြုံသဖြင့် strong consistency သည် ပုံမှန်ဖြစ်သည် — cache lookup အတွက် eventual consistency သည် ရှင်းလင်းသော opt-in တစ်ခုဖြစ်သည်။',
+      'Vercel Global Config',
+      'Global Config (ယခင် Edge Config) သည် globally replicated၊ read-optimized store တစ်ခုဖြစ်ပြီး ၎င်း၏ SDK သည် read-only ဖြစ်သည်။ ဤ package သည် ၎င်းအပေါ်တွင် ISR cache သို့မဟုတ် lock တစ်ခုကို ရည်ရွယ်ချက်ရှိရှိ <strong>အကောင်အထည် မဖော်ပါ</strong> — စာမျက်နှာ persistence နှင့် regeneration exclusion တို့သည် Redis၊ Deno KV သို့မဟုတ် write များနှင့် conditional ownership အတွက် ဒီဇိုင်းလုပ်ထားသော အခြား provider တစ်ခုပေါ်တွင် ရှိသင့်သည်။',
+      'ပိုင်ဆိုင်မှုနှင့် production လိုအပ်ချက်များ',
+      'Package များသည် provider connection စီမံခန့်ခွဲမှု၊ retry များ၊ timeout များ၊ tracing၊ deployment manifest များ၊ secret rotation သို့မဟုတ် billing တို့ကို မဖုံးကွယ်ထားပါ။ Production မသုံးမီ provider outage အပြုအမူ၊ lease expiry၊ clock နှင့် မသက်ဆိုင်သော ownership၊ cache invalidation နှင့် သင်ရွေးချယ်ထားသော runtime အောက်တွင် graceful shutdown တို့ကို test လုပ်ပါ။ ဤသည်တို့သည် တရားဝင် OneKit adapter များဖြစ်သည် — React၊ Next.js၊ Express သို့မဟုတ် vendor-platform feature parity ဆိုင်ရာ ဆိုချက်များ မဟုတ်ပါ။',
+    ],
+  },
+  '/api': {
+    title: 'API Reference (API ကိုးကားရန်)',
+    description: 'getonekit 3.2.1 ၏ public entrypoint 27 ခုနှင့် မှတ်တမ်းတင်ထားသော export 950 ခု၏ ခြုံငုံသုံးသပ်ချက်။',
+    keywords: 'api reference entrypoints exports subpaths getonekit core reactive router query forms ssr ကိုးကား',
+    blocks: [
+      'OneKit 3.2.1 သည် <strong>public entrypoint 27 ခု</strong> — root နှင့် feature subpath 26 ခု — ကို <strong>မှတ်တမ်းတင်ထားသော export 950 ခု</strong> နှင့်အတူ ထုတ်ပေးထားသည် (<code>exports</code> map တွင် <code>./cli/create</code> နှင့် <code>./package.json</code> တို့လည်း ပါဝင်သည်)။ ထုတ်ပေးထားသော reference အပြည့်အစုံသည် repository ရှိ <code>docs/API_REFERENCE.md</code> တွင် ရှိပြီး built declaration များမှ <code>npm run docs:api</code> ဖြင့် ပြန်ထုတ်ပေးသည် — docs-verify gate တစ်ခုသည် documentation code sample များသည် ရှိနေသော အမည်များကိုသာ import လုပ်ကြောင်း စစ်ဆေးပေးသည်။',
+      'Entrypoint များ',
+      {
+        head: ['Entrypoint', 'Exports', 'အသုံးဝင်ပုံ'],
+        rows: [
+          ['<code>getonekit</code>', '528', 'အားလုံး — ပုံမှန် application import။'],
+          ['<code>getonekit/core</code>', '66', 'Core runtime၊ DI၊ plugins၊ error handling၊ security helper များ။'],
+          ['<code>getonekit/components</code>', '29', 'Component registry၊ props၊ lifecycle၊ mounting။'],
+          ['<code>getonekit/reactive</code>', '12', '<code>reactive</code>၊ <code>effect</code>၊ <code>computed</code>၊ <code>watch</code>၊ <code>batch</code>…'],
+          ['<code>getonekit/store</code>', '11', '<code>defineStore</code>၊ registry များ၊ plugins။'],
+          ['<code>getonekit/query</code>', '19', '<code>QueryClient</code>၊ persistence၊ broadcast sync။'],
+          ['<code>getonekit/forms</code>', '5', '<code>createForm</code> နှင့် form type များ။'],
+          ['<code>getonekit/router</code>', '29', '<code>createRouter</code>၊ route manifest များ၊ type ပါသော route များ။'],
+          ['<code>getonekit/template</code>', '10', '<code>compileTemplate</code>၊ directive မှတ်ပုံတင်ခြင်း။'],
+          ['<code>getonekit/jsx</code>', '57', 'JSX helper များနှင့် type ပါသော intrinsic element များ။'],
+          ['<code>getonekit/jsx-runtime</code>', '19', 'Automatic JSX runtime (<code>jsxImportSource</code>)။'],
+          ['<code>getonekit/okjs</code>', '4', '<code>.okjs</code> single-file component compilation။'],
+          ['<code>getonekit/ssr</code>', '35', '<code>renderToString</code>၊ hydration၊ streaming။'],
+          ['<code>getonekit/prerender</code>', '9', 'Prerender/SSG contract နှင့် file-map helper များ။'],
+          ['<code>getonekit/isr</code>', '17', 'ISR renderer၊ cache များ၊ revalidation။'],
+          ['<code>getonekit/deployment</code>', '20', 'Sitemap၊ asset manifest၊ webhook HMAC၊ ISR header များ။'],
+          ['<code>getonekit/edge</code>', '12', 'Fetch-native edge handler နှင့် runtime assertion များ။'],
+          ['<code>getonekit/rsc</code>', '13', 'Experimental (စမ်းသပ်ဆဲ) RSC ပုံစံ record များ (React Flight မဟုတ်ပါ)။'],
+          ['<code>getonekit/head</code>', '5', 'Document head / metadata manager။'],
+          ['<code>getonekit/api</code>', '7', 'HTTP helper များ — <code>request</code>၊ <code>get</code>၊ <code>post</code>…'],
+          ['<code>getonekit/storage</code>', '4', 'Namespaced browser storage wrapper များ။'],
+          ['<code>getonekit/a11y</code>', '10', 'Accessibility helper များ (focus trap၊ landmark များ၊ announce)။'],
+          ['<code>getonekit/animation</code>', '1', 'Animation helper များ။'],
+          ['<code>getonekit/ergonomics</code>', '6', 'Beginner layer — <code>state</code>၊ <code>derive</code>၊ <code>watchEffect</code>။'],
+          ['<code>getonekit/web-components</code>', '5', 'Custom-element မှတ်ပုံတင်ခြင်း။'],
+          ['<code>getonekit/testing</code>', '7', '<code>renderTest</code>၊ <code>fireEvent</code>၊ <code>waitFor</code>၊ cleanup။'],
+          ['<code>getonekit/vite</code>', '10', 'Vite plugin — file route များ၊ prerender၊ HMR။'],
+        ],
+      },
+      'မည်သည့် import ကို သုံးသင့်သနည်း?',
+      [
+        '<strong>Application များ:</strong> root (<code>getonekit</code>) မှ import လုပ်ပါ။ ၎င်းသည် မှန်ကန်သော <code>sideEffects</code> allowlist ဖြင့် tree-shakeable ဖြစ်သည်။',
+        '<strong>အရွယ်အစား အရေးကြီးသော သို့မဟုတ် library code:</strong> နယ်နိမိတ်ကို ရှင်းလင်းစေရန် feature subpath (<code>getonekit/reactive</code>၊ <code>getonekit/router</code>…) ကို import လုပ်ပါ။',
+        '<strong>Type များ:</strong> declaration များသည် package နှင့်အတူ ပါဝင်ပြီး NodeNext/Node16-ready ဖြစ်ကာ CommonJS အတွက် <code>.d.cts</code> sibling များ ပါဝင်သည်။',
+      ],
+      'Stability အမှတ်အသားများ',
+      'Core reactivity၊ components၊ router၊ store၊ query နှင့် forms တို့သည် <strong>Stable (တည်ငြိမ်ပြီး)</strong> ဖြစ်သည်။ Streaming SSR၊ secure route-data transport၊ prerender/SSG၊ ISR၊ file-route composition၊ RSC ပုံစံ record များ၊ edge adapter များ၊ deployment helper များနှင့် တရားဝင် provider integration များသည် <strong>Experimental (စမ်းသပ်ဆဲ)</strong> ဖြစ်သည်။ Unified route-data lifecycle RFC သည် ပိုင်ရှင်၏ ခွင့်ပြုချက်ကို စောင့်ဆိုင်းနေဆဲ ရွှေ့ဆိုင်းထားသဖြင့် RFC ပေါ် မှီခိုသော API တစ်ခုမျှ Stable (တည်ငြိမ်ပြီး) မဟုတ်ပါ။ Export အရေအတွက်သည် ကုန်ကျစရိတ်တစ်ခုဖြစ်ပြီး ကြော်ငြာချက် မဟုတ်ပါ — ကြော်ငြာချက်မှာ package တစ်ခု၊ granular import များနှင့် မြန်မာ docs/course လမ်းကြောင်းတစ်ခု ဖြစ်သည်။',
+    ],
+  },
+  '/positioning': {
+    title: 'React နှင့် Vue တို့နှင့် နှိုင်းယှဉ်ချက် (Positioning)',
+    description: 'ရိုးသားသော နှိုင်းယှဉ်ချက်တစ်ခု — OneKit မည်သည့်နေရာတွင် ကိုက်ညီသနည်း၊ React သို့မဟုတ် Vue က မည်သည့်နေရာတွင် ပိုကောင်းသော ရွေးချယ်မှု ဖြစ်သနည်း၊ သိထားပြီးသား ကွာဟချက်များ။',
+    keywords: 'positioning comparison react vue astro sveltekit tanstack hono honest gaps ecosystem နှိုင်းယှဉ်',
+    blocks: [
+      'OneKit သည် React သို့မဟုတ် Vue အတွက် <strong>drop-in အစားထိုး မဟုတ်ပါ</strong>။ ၎င်းသည် progressive adoption နှင့် package တစ်ခုတည်းတွင် all-in-one full-stack primitive များကို ရည်ရွယ်ထားသော TypeScript-first reactive runtime တစ်ခုဖြစ်သည်။ ဤစာမျက်နှာသည် ရိုးသားသော ဗားရှင်းဖြစ်သည် — အခြားတစ်ခုခုကို ရွေးချယ်သင့်သည့်နေရာများပါ ပါဝင်သည်။',
+      'မည်သည့်အချိန်တွင် မည်သည်ကို ရွေးရမလဲ',
+      {
+        head: ['သင် တည်ဆောက်နေသည်မှာ…', 'ရွေးချယ်ပါ', 'အကြောင်းရင်း'],
+        rows: [
+          ['Content site၊ အများအားဖြင့် static၊ interactivity ကျွန်းလေးများ', 'Astro', 'Zero-JS ပုံမှန်သည် ၎င်း၏ အိမ်ကွင်းဖြစ်သည်'],
+          ['Route အလိုက် rendering + form action များပါသော Svelte app', 'SvelteKit', 'ရင့်ကျက်သော adapter များ၊ JS-off form များ'],
+          ['React app၊ type-safe routing + server function များ', 'TanStack Start', 'Typed RPC ခေါင်းစဉ်၊ Nitro deploy'],
+          ['Backend API သာ၊ မည်သည့် runtime မဆို', 'Hono / Elysia', 'Fetch-standard / Bun-native၊ typed client'],
+          ['Full-stack app၊ framework တစ်ခု၊ ကိုယ်ပိုင် runtime၊ granular import များ၊ security helper များ ပါဝင်ပြီး၊ မြန်မာဦးစား docs/course', '<strong>OneKit</strong>', 'Entrypoint 27 ခု၊ docs-verify gate၊ redis/deno-kv/vercel adapter များ၊ create-onekit starter'],
+        ],
+      },
+      'OneKit နှင့် React နှင့် Vue နှိုင်းယှဉ်ချက်',
+      {
+        head: ['အသွင်အပြင်', 'OneKit JS 3.2.1', 'React', 'Vue'],
+        rows: [
+          ['ဒဿန', 'Package တစ်ခုတွင် progressive adoption + full-stack primitive များ', 'UI library သာ — ကျန်သည်များသည် ၎င်း၏ ecosystem မှ လာသည်', 'Progressive UI framework၊ batteries-included'],
+          ['Reactivity', 'Proxy-based (<code>reactive</code>၊ <code>computed</code>၊ <code>effect</code>၊ <code>watch</code>၊ <code>batch</code>)', 'Immutable state + Hooks (<code>useState</code>၊ <code>useEffect</code>)', 'Proxy-based (<code>ref</code>၊ <code>reactive</code>၊ <code>computed</code>၊ <code>watch</code>)'],
+          ['UI / templating', 'Template များ + directive များ၊ <code>.okjs</code> SFC၊ JSX/automatic JSX၊ VDOM <code>h()</code>', 'JSX/TSX', 'SFC (<code>.vue</code>) + optional JSX'],
+          ['ပါဝင်ပြီး', 'Router၊ store၊ QueryClient၊ forms၊ API server၊ security helper များ၊ testing၊ CLI', 'Router/state/data/forms/backend တို့သည် third-party ရွေးချယ်မှုများဖြစ်သည်', 'Vue Router နှင့် Pinia (တရားဝင်)၊ ထို့အပြင် Nuxt'],
+          ['Backend &amp; SSR', 'Fetch-compatible API server၊ SSR၊ SSG၊ ISR၊ edge adapter များ ပါဝင်သည်', 'Meta-framework တစ်ခု လိုအပ်သည် (Next.js၊ Remix…)', 'Meta-framework တစ်ခု လိုအပ်သည် (Nuxt…)'],
+          ['Ecosystem &amp; အလုပ်များ', 'သေးငယ်သည်', 'အကြီးဆုံး', 'အလွန်ကြီးမားသည်'],
+          ['Stability', 'Core Stable (တည်ငြိမ်ပြီး) — SSR/ISR/edge/RSC ပုံစံ Experimental (စမ်းသပ်ဆဲ)', 'Production တွင် သက်သေပြပြီး', 'Production တွင် သက်သေပြပြီး'],
+          ['မြန်မာ docs/course', '<strong>ရှိသည် — AtuThin လှေကား</strong>', 'မရှိပါ', 'မရှိပါ'],
+        ],
+      },
+      'ကွာခြားချက်သည် တကယ်တမ်း မည်သည့်နေရာတွင် ရှိသနည်း',
+      [
+        '<strong>Reactivity model:</strong> React သည် <code>useEffect</code> dependency array များနှင့် <code>useMemo</code>/<code>useCallback</code> re-render ထိန်းချုပ်မှုကို စီမံခိုင်းသည်။ OneKit သည် Vue ကဲ့သို့ အလိုအလျောက် ခြေရာခံပြီး ပိုမိုရှင်းလင်းစွာ ဖတ်နိုင်ကာ DOM/events/cleanup တို့ကို ဖုံးကွယ်မထားဘဲ ပွင့်လင်းမြင်သာစွာ ထားသည်။',
+        '<strong>All-in-one နှင့် modular:</strong> React app တစ်ခုသည် ပုံမှန်အားဖြင့် react-router၊ zustand/redux၊ TanStack Query၊ react-hook-form နှင့် hono/express တို့ကို ထည့်ရသည်။ OneKit သည် <code>getonekit/router|query|forms</code>၊ <code>createApi</code> နှင့် <code>sanitizeHTML</code>/CSP helper များကို ပါဝင်ပြီးသား ပို့ပေးသည်။',
+        '<strong>Full-stack &amp; edge:</strong> <code>createApi()</code>/<code>createServerApp()</code> တို့သည် Web Fetch standard ကို ပြောသဖြင့် Node၊ Cloudflare Workers၊ Deno နှင့် Vercel တို့သည် thin adapter များဖြင့် ချိတ်ဆက်နိုင်သည်။',
+        '<strong>တကယ့် ထူးခြားချက်:</strong> Vue သည်လည်း progressive ဖြစ်သည်။ OneKit ကို ထူးခြားစေသည်မှာ package တစ်ခုတွင် full-stack primitive များ <em>နှင့်အတူ</em> မြန်မာ docs/course (AtuThin + Mm Code လှေကား) ဖြစ်သည် — ကမ္ဘာလုံးဆိုင်ရာ framework များ လျင်မြန်စွာ မကူးယူနိုင်သော အပိုင်းဖြစ်သည်။',
+      ],
+      'သုံးခုထဲမှ ရွေးချယ်ခြင်း',
+      [
+        '<strong>OneKit</strong> — ပြင်ပ dependency အနည်းငယ်ဖြင့် package တစ်ခုတွင် reactive UI + router + query + Fetch API server — သင့်ကိုယ်ပိုင် ကိရိယာ၊ internal dashboard တစ်ခု၊ စမ်းသပ်ဆဲ SaaS တစ်ခု၊ သင်ယူရေး project တစ်ခု၊ သို့မဟုတ် မြန်မာ docs/course လမ်းကြောင်းကို လိုချင်လျှင်။',
+        '<strong>React</strong> — အဖွဲ့ကြီးမားခြင်း၊ third-party UI library များကို အများအပြား သုံးခြင်း၊ RSC/Next.js ecosystem၊ enterprise app။',
+        '<strong>Vue</strong> — ယနေ့တွင် production တွင် သက်သေပြပြီး ecosystem (Nuxt၊ Pinia၊ VueUse) နှင့် အပြည့်အဝ stability ဖြင့် Proxy reactivity + SFC template များကို လိုချင်လျှင်။',
+      ],
+      'ရိုးသားသော ကွာဟချက်များ',
+      [
+        '<strong>Typed RPC / server function များ မရှိသေးပါ</strong> — TanStack Start သို့မဟုတ် Hono <code>hc</code> ကဲ့သို့သော end-to-end typed server-function RPC မရှိပါ။',
+        '<strong>JS-off form action များ မရှိပါ</strong> — <code>getonekit/forms</code> သည် client form state + validation ဖြစ်သည် — progressive-enhancement submission သည် ယနေ့တွင် feature တစ်ခု မဟုတ်ပါ။',
+        '<strong>Experimental (စမ်းသပ်ဆဲ) server surface</strong> — streaming SSR၊ prerender/SSG၊ ISR၊ file route များ၊ RSC ပုံစံ record များ၊ edge adapter များနှင့် deployment helper များသည် Next.js/Nuxt အဆင့်သို့ မရောက်သေးပါ။',
+        '<strong>QueryClient ကန့်သတ်ချက်များ</strong> — <code>gcTime</code>/<code>maxEntries</code> eviction နှင့် serial mutation queue တို့သည် opt-in ဖြစ်သည် — queue လုပ်ထားသော mutation များသည် memory ထဲတွင်သာ ရှိသည် (durable သို့မဟုတ် cross-tab queue မရှိပါ)။',
+        '<strong>ပါးလွှာသော ecosystem</strong> — React/Vue developer များ လက်လှမ်းမီသော shadcn/ui၊ MUI၊ Radix သို့မဟုတ် charting-library တန်းနှင့် တူညီသော အရာ မရှိပါ၊ ငှားရမ်းနိုင်သော လူအင်အားလည်း များစွာ သေးငယ်သည်။',
+        '<strong>Bundle ရိုးသားမှု</strong> — root bundle တစ်ခုတည်းမှ OneKit ကို ပေါ့ပါးသည်ဟု မဆိုပါနှင့် (~188 KB minified) — tree-shaken subpath import များသည်သာ ၎င်းကို သေးငယ်စေသည်။',
+      ],
+      'ဤ site သည် ထိုကွာဟချက်များထဲမှ တစ်ခုကို လူသိရှင်ကြား ပိတ်ရန် ရှိနေသည် — OneKit ကိုယ်တိုင်ဖြင့်သာ လုံးဝ တည်ဆောက်ထားသော တကယ့် documentation website တစ်ခု။',
+    ],
+  },
+  '/changelog': {
+    title: 'Changelog — 3.2.1 (ပြောင်းလဲမှုမှတ်တမ်း)',
+    description: 'getonekit 3.2.1 တွင် ပါဝင်လာသည်များ — all-in-one backend အခြေခံ၊ hardening နှင့် package အမည်အသစ်။',
+    keywords: 'changelog release 3.2.1 notes version history getonekit create-onekit integrations ပြောင်းလဲမှု',
+    blocks: [
+      'getonekit 3.2.1',
+      'Version 3.2.1 သည် V3 production-hardening လိုင်းကို ဆက်လက်လုပ်ဆောင်ပြီး package အမည်အသစ် <code>getonekit</code> အောက်တွင် ထုတ်ဝေထားသည် (GitHub repository သည် <code>hidecard/onekit-js</code> အဖြစ် ကျန်ရှိသည်)။ Creator သည် <code>@zepalang/create-onekit@1.0.10</code> ဖြစ်ပြီး တရားဝင် integration များသည် <code>@zepalang/onekit-redis</code>၊ <code>@zepalang/onekit-deno-kv</code> နှင့် <code>@zepalang/onekit-vercel-global-config</code> (အားလုံး 0.1.0) အဖြစ် ထုတ်ဝေထားသည်။ Node floor ကို ခွဲထားသည် — library/CLI <code>&gt;=20.19</code> — ထုတ်ပေးထားသော Vite 7 starter များ <code>^20.19.0 || &gt;=22.12.0</code>။',
+      'အဓိကအချက်များ',
+      [
+        '<strong>All-in-one backend အခြေခံ:</strong> middleware၊ <code>validateBody()</code>၊ auth/session/token contract များ၊ rate limiting (memory + Redis-backed)၊ resource CRUD နှင့် decorator-free <code>defineModule()</code>/<code>defineController()</code> composition တို့ပါသော Fetch-compatible <code>createServerApp()</code>/<code>createApi()</code>။',
+        '<strong>Driver-injected database များ:</strong> SQLite၊ PostgreSQL၊ MySQL နှင့် MongoDB adapter များသည် application ပိုင်ဆိုင်သော client များကို ပတ်ထားသည် — bundled native driver များ မရှိပါ။',
+        '<strong>QueryClient အနက်:</strong> cache tag များ၊ revalidation alias များ၊ persistence (IndexedDB အပါအဝင်)၊ cross-tab invalidation၊ opt-in <code>gcTime</code>/<code>maxEntries</code> eviction နှင့် serial mutation queue။',
+        '<strong>Router အနက်:</strong> nested typed layout များ၊ ထုတ်ပေးထားသော declaration များပါသော file route များ၊ route manifest များ၊ prefetch၊ loading/error boundary များ၊ dehydrate/hydrate handoff။',
+        '<strong>SSR/prerender/ISR:</strong> request အလိုက် context isolation၊ hydration diagnostics၊ streaming boundary များ၊ deterministic prerendering၊ injectable cache များနှင့် တရားဝင် Redis/Deno KV lease များပါသော single-flight ISR။',
+        '<strong>Deployment helper များ (Experimental — စမ်းသပ်ဆဲ):</strong> sitemap ထုတ်ပေးခြင်း၊ asset-manifest ပြန်ရေးခြင်း၊ ISR response header/observability များ၊ HMAC-SHA256 webhook sign/verify၊ streamed-route response များ။',
+        '<strong>ထုတ်ပေးထားသော API reference:</strong> entrypoint 27 ခု / export 950 ခု၊ prepublish ထဲသို့ ချိတ်ထားသော docs-verify gate တစ်ခုနှင့်အတူ။',
+        '<strong>နေရာတိုင်းတွင် hardening:</strong> reactive scheduler glitch များ၊ router guard/redirect edge case များ၊ SSR injection နယ်နိမိတ်များ၊ တည်ငြိမ်သော error code များပါသော CLI diagnostics၊ browser လေးခုပါ Playwright matrix နှင့် integration များအတွက် provider acceptance test များ။',
+      ],
+      'Upgrade မှတ်စုများ',
+      [
+        'Import specifier များသည် <code>getonekit</code> နှင့် ၎င်း၏ subpath များ (<code>getonekit/router</code>၊ <code>getonekit/query</code>၊ …) သို့ ရွှေ့သွားသည်။',
+        'သင် test လုပ်ထားသော version အတိအကျကို pin လုပ်ပါ — Experimental (စမ်းသပ်ဆဲ) surface များသည် ပုံစံ ပြောင်းလဲနိုင်သေးသည်။',
+        'Cache eviction နှင့် serial mutation များသည် opt-in ဖြစ်သည် — ပုံမှန်များသည် compatibility အတွက် unbounded/concurrent အဖြစ် ကျန်ရှိသည်။',
+        '3.1.19 လိုင်းနှင့် အစောပိုင်းများအပါအဝင် changelog အပြည့်အစုံသည် repository ရှိ <code>CHANGELOG.md</code> တွင် ရှိသည်။',
+      ],
+      { title: 'စမ်းကြည့်ပါ', html: '<code>npx @zepalang/create-onekit my-app</code> ဖြင့် app တစ်ခုကို scaffold လုပ်ပါ၊ သို့မဟုတ် ဆက်ဖတ်ပါ — <a href="/quick-start">Quick Start</a> သည် ငါးမိနစ် ကြာသည်။' },
+    ],
+  },
+};
+
+// Placeholder component: satisfies the .okjs component contract.
+// This component is never registered or mounted; see the header note.
+export default {
+  name: 'DocsContentMmB',
+  data: () => ({}),
+};
+</script>
+
+<template>
+  <div></div>
+</template>
