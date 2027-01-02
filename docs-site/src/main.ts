@@ -1,5 +1,5 @@
 // OneKit JS documentation site — built ONLY with OneKit itself + Tailwind CSS.
-// Routing: getonekit/router (hash mode, works on any static host).
+// Routing: getonekit/router (history mode, real routes).
 // State: getonekit/reactive. Playgrounds: reactive/computed/watch,
 // getonekit/forms, getonekit/query. No React/Vue/other UI framework.
 import { reactive, effect, computed } from 'getonekit/reactive';
@@ -158,20 +158,20 @@ function renderBlock(block: Block): string {
 /* ------------------------------------------------------------------- shell */
 const app = document.querySelector<HTMLElement>('#app')!;
 app.innerHTML = `
-  <a href="#/quick-start" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white">Skip to Quick Start</a>
+  <a href="/quick-start" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white">Skip to Quick Start</a>
   <header class="fixed inset-x-0 top-0 z-50 border-b border-slate-200/80 bg-white/85 backdrop-blur dark:border-slate-800 dark:bg-[#0b1220]/85">
     <div class="mx-auto flex h-16 max-w-[1440px] items-center gap-3 px-4 sm:px-6">
       <button type="button" data-action="menu" class="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800" aria-label="Open navigation">${ICONS.menu}</button>
-      <a href="#/" class="flex items-center gap-2.5" aria-label="OneKit JS documentation home">
+      <a href="/" class="flex items-center gap-2.5" aria-label="OneKit JS documentation home">
         <img src="/logo.png" alt="" class="h-9 w-9 shrink-0 rounded-lg" width="36" height="36" />
         <span class="hidden text-lg font-bold tracking-tight text-slate-900 min-[420px]:inline dark:text-white">OneKit <span class="text-brand-600 dark:text-brand-400">JS</span></span>
         <span class="hidden rounded-full bg-brand-50 px-2 py-0.5 font-mono text-xs font-semibold text-brand-700 sm:inline dark:bg-brand-500/15 dark:text-brand-300">v${VERSION}</span>
       </a>
       <nav class="ml-6 hidden items-center gap-1 text-sm font-medium text-slate-600 md:flex dark:text-slate-300" aria-label="Primary">
-        <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="#/quick-start">Learn</a>
-        <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="#/api">API</a>
-        <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="#/positioning">Why OneKit</a>
-        <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="#/changelog">Changelog</a>
+        <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/quick-start">Learn</a>
+        <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/api">API</a>
+        <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/positioning">Why OneKit</a>
+        <a class="rounded-lg px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white" href="/changelog">Changelog</a>
       </nav>
       <div class="relative ml-auto w-full min-w-0 max-w-xs">
         <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">${ICONS.search}</span>
@@ -192,7 +192,7 @@ app.innerHTML = `
       <div class="mt-8 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
         <p class="text-sm font-semibold text-slate-900 dark:text-white">Built with OneKit</p>
         <p class="mt-1 text-[13px] leading-5 text-slate-500 dark:text-slate-400">This site runs on <code class="font-mono text-brand-600 dark:text-brand-300">getonekit@${VERSION}</code> + Tailwind CSS. No React, no Vue.</p>
-        <a href="#/positioning" class="mt-2 inline-block text-[13px] font-semibold text-brand-600 hover:underline dark:text-brand-300">Why dogfood? →</a>
+        <a href="/positioning" class="mt-2 inline-block text-[13px] font-semibold text-brand-600 hover:underline dark:text-brand-300">Why dogfood? →</a>
       </div>
     </aside>
     <main class="min-w-0 px-0 py-8 lg:px-10 lg:py-10">
@@ -233,7 +233,7 @@ function renderNav(): void {
       ${pages
         .map(
           (page) =>
-            `<a href="#${page.path}" class="nav-link ${page.path === ui.path ? 'active' : ''}" ${page.path === ui.path ? 'aria-current="page"' : ''}>${escapeHtml(page.title)}</a>`,
+            `<a href="${page.path}" class="nav-link ${page.path === ui.path ? 'active' : ''}" ${page.path === ui.path ? 'aria-current="page"' : ''}>${escapeHtml(page.title)}</a>`,
         )
         .join('')}
     </div>`;
@@ -251,7 +251,7 @@ function heroHtml(): string {
     <h1 class="mt-5 max-w-xl text-4xl font-extrabold tracking-tight sm:text-5xl">One framework.<br />Your whole stack.</h1>
     <p class="mt-4 max-w-xl text-base leading-7 !text-brand-50">Reactive UI, router, store, QueryClient, forms, SSR and a Fetch-compatible server — in one TypeScript-first package with its own runtime. This docs site is built with OneKit itself.</p>
     <div class="mt-6 flex flex-wrap items-center gap-3">
-      <a href="#/quick-start" class="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold !text-brand-700 shadow !no-underline hover:bg-brand-50">Get started ${ICONS.arrowRight}</a>
+      <a href="/quick-start" class="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold !text-brand-700 shadow !no-underline hover:bg-brand-50">Get started ${ICONS.arrowRight}</a>
       <span class="inline-flex items-center gap-2 rounded-xl bg-slate-950/40 px-4 py-2.5 font-mono text-sm">
         npm i getonekit
         <button type="button" data-copy="${installId}" class="rounded p-1 hover:bg-white/20" aria-label="Copy install command">${ICONS.copy}</button>
@@ -280,10 +280,10 @@ function renderPage(page: Page): void {
   const next = PAGES[index + 1];
   const pager = `
     <nav class="mt-14 grid gap-4 border-t border-slate-200 pt-8 sm:grid-cols-2 dark:border-slate-800" aria-label="Pagination">
-      ${prev ? `<a href="#${prev.path}" class="group rounded-2xl border border-slate-200 p-4 no-underline transition hover:border-brand-300 dark:border-slate-800 dark:hover:border-brand-500/50">
+      ${prev ? `<a href="${prev.path}" class="group rounded-2xl border border-slate-200 p-4 no-underline transition hover:border-brand-300 dark:border-slate-800 dark:hover:border-brand-500/50">
         <span class="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400">${ICONS.arrowLeft} Previous</span>
         <span class="mt-1 block font-semibold text-slate-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-300">${escapeHtml(prev.title)}</span></a>` : '<span></span>'}
-      ${next ? `<a href="#${next.path}" class="group rounded-2xl border border-slate-200 p-4 text-right no-underline transition hover:border-brand-300 dark:border-slate-800 dark:hover:border-brand-500/50">
+      ${next ? `<a href="${next.path}" class="group rounded-2xl border border-slate-200 p-4 text-right no-underline transition hover:border-brand-300 dark:border-slate-800 dark:hover:border-brand-500/50">
         <span class="flex items-center justify-end gap-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Next ${ICONS.arrowRight}</span>
         <span class="mt-1 block font-semibold text-slate-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-300">${escapeHtml(next.title)}</span></a>` : '<span></span>'}
     </nav>`;
@@ -335,7 +335,7 @@ function renderPage(page: Page): void {
 const router = createRouter(
   PAGES.map((page) => ({ path: page.path, meta: { title: page.title } })),
   {
-    mode: 'hash',
+    mode: 'history',
     notFound: { path: '*', handler: () => { ui.path = '/'; } },
     scrollBehavior: () => window.scrollTo({ top: 0 }),
   },
@@ -373,7 +373,7 @@ effect(() => {
   searchResultsEl.innerHTML = results.length
     ? results
         .map(
-          (page) => `<a href="#${page.path}" data-search-hit class="block px-4 py-3 transition hover:bg-slate-50 dark:hover:bg-slate-800">
+          (page) => `<a href="${page.path}" data-search-hit class="block px-4 py-3 transition hover:bg-slate-50 dark:hover:bg-slate-800">
             <span class="block text-sm font-semibold text-slate-900 dark:text-white">${escapeHtml(page.title)}
               <span class="ml-2 text-xs font-medium uppercase tracking-wide text-slate-400">${escapeHtml(page.section)}</span></span>
             <span class="mt-0.5 block truncate text-[13px] text-slate-500 dark:text-slate-400">${escapeHtml(page.description)}</span>
@@ -386,6 +386,11 @@ effect(() => {
 /* ------------------------------------------------------------------ events */
 app.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
+  const anchor = target.closest<HTMLAnchorElement>('a[href^="/"]');
+  if (anchor && !anchor.target && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    void router.navigate(anchor.getAttribute('href')!);
+  }
   if (target.closest('[data-action="menu"]')) ui.sidebarOpen = true;
   if (target === backdropEl) ui.sidebarOpen = false;
   if (target.closest('[data-action="theme"]')) ui.dark = !ui.dark;

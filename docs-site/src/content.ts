@@ -17,7 +17,7 @@ export type Block =
   | { kind: 'cards'; cards: { title: string; html: string; href: string }[] };
 
 export interface Page {
-  /** Route path, e.g. "/reactive" (hash routing: #/reactive) */
+  /** Route path, e.g. "/reactive" (history routing) */
   path: string;
   title: string;
   section: string;
@@ -63,18 +63,18 @@ export const PAGES: Page[] = [
         ['Server', 'Fetch-compatible <code>createApi()</code>, SSR, streaming, prerender/SSG, ISR, edge adapters', '<code>getonekit/ssr</code>, <code>getonekit/prerender</code>, <code>getonekit/isr</code>, <code>getonekit/edge</code>'],
         ['Tooling', 'CLI (<code>create</code>/<code>dev</code>/<code>build</code>/<code>preview</code>/<code>test</code>), Vite plugin, testing helpers', '<code>getonekit/vite</code>, <code>getonekit/testing</code>'],
       ]),
-      p('The package exposes <strong>27 public entrypoints</strong> (the root plus 26 feature subpaths) with <strong>950 documented exports</strong>. Import from the root for normal applications, or from a subpath when you want the intent — and the tree-shaking boundary — to be explicit. See the <a href="#/api">API reference overview</a>.'),
+      p('The package exposes <strong>27 public entrypoints</strong> (the root plus 26 feature subpaths) with <strong>950 documented exports</strong>. Import from the root for normal applications, or from a subpath when you want the intent — and the tree-shaking boundary — to be explicit. See the <a href="/api">API reference overview</a>.'),
       h2('design-principles', 'Design principles'),
       list([
         '<strong>Progressive adoption.</strong> Add OneKit to one widget, or build the whole app — frontend and Fetch-compatible backend — with it.',
         '<strong>Auto-tracked reactivity.</strong> Proxy-based, like Vue: no dependency arrays, no memo/callback bookkeeping. DOM, events and cleanup stay transparent.',
         '<strong>All-in-one, still granular.</strong> Router, store, query, forms and security helpers ship in the package, but each has its own entrypoint so unused code tree-shakes away.',
-        '<strong>Honest stability labels.</strong> The core is Stable; streaming SSR, prerender/SSG, ISR, file-route composition, RSC-style records and edge adapters are labelled Experimental. See <a href="#/positioning">Positioning</a> for the gaps, stated plainly.',
+        '<strong>Honest stability labels.</strong> The core is Stable; streaming SSR, prerender/SSG, ISR, file-route composition, RSC-style records and edge adapters are labelled Experimental. See <a href="/positioning">Positioning</a> for the gaps, stated plainly.',
         '<strong>Myanmar-first learning path.</strong> OneKit ships with Myanmar documentation and a course ladder (AtuThin + Mm Code) that global frameworks do not have.',
       ]),
       h2('requirements', 'Requirements'),
       p('Node.js <strong>&gt;= 20.19</strong> for the library, CLI and generated starter projects (which use Vite 7). TypeScript declarations ship in the package — no separate <code>@types</code> package is needed. OneKit is MIT licensed.'),
-      tip('New here?', 'Follow <a href="#/installation">Installation</a> then the <a href="#/quick-start">Quick Start</a> — you will have a running app in about five minutes.'),
+      tip('New here?', 'Follow <a href="/installation">Installation</a> then the <a href="/quick-start">Quick Start</a> — you will have a running app in about five minutes.'),
     ],
   },
   {
@@ -117,7 +117,7 @@ onekit create my-app`),
       h2('bundle-size', 'Bundle size, honestly'),
       p('The full root bundle is not small: <code>dist/onekit.esm.min.js</code> is about 188 KB (~58 KB gzip). ESM consumers get per-module output with a truthful <code>sideEffects</code> allowlist, so tree-shaking works — importing only <code>{ reactive, effect }</code> measures roughly <strong>4.0 KB minified / 1.7 KB gzip</strong> (Rollup). Prefer subpath imports such as <code>getonekit/reactive</code> in size-sensitive code.'),
       h2('version', 'Version'),
-      p('This documentation covers <strong>getonekit 3.2.1</strong>. Pin the exact version you tested. Release notes are on the <a href="#/changelog">Changelog</a> page.'),
+      p('This documentation covers <strong>getonekit 3.2.1</strong>. Pin the exact version you tested. Release notes are on the <a href="/changelog">Changelog</a> page.'),
     ],
   },
   {
@@ -184,7 +184,7 @@ app.mount('#app');
 // Call stopLogging() when the application scope is disposed.`),
       p('The lower-level APIs (<code>reactive</code>, <code>effect</code>, <code>watch</code>, <code>register</code>, <code>create</code>, <code>mount</code>) remain fully supported for advanced applications.'),
       h2('todo', '4. A store-backed todo list'),
-      p('Global state lives in a <a href="#/store">store</a>. This is the shape of the repository todo example — actions mutate <code>this.$state</code>, and an effect renders from it:'),
+      p('Global state lives in a <a href="/store">store</a>. This is the shape of the repository todo example — actions mutate <code>this.$state</code>, and an effect renders from it:'),
       code('ts', `import { defineStore, effect } from 'getonekit';
 
 const todos = defineStore('todos', () => ({
@@ -204,9 +204,9 @@ effect(() => {
       play('todo', 'Live: todo mini-app', 'A reactive list with a <code>computed()</code> remaining count. Add, toggle and remove items — the summary updates itself.'),
       h2('next-steps', 'Next steps'),
       list([
-        '<a href="#/reactive">Reactive State</a> — the model underneath everything.',
-        '<a href="#/components">Components</a> and <a href="#/templates">Templates &amp; Directives</a> — structure your UI.',
-        '<a href="#/router">Router</a>, <a href="#/store">Store</a> and <a href="#/data-fetching">Data Fetching</a> — grow into a full app.',
+        '<a href="/reactive">Reactive State</a> — the model underneath everything.',
+        '<a href="/components">Components</a> and <a href="/templates">Templates &amp; Directives</a> — structure your UI.',
+        '<a href="/router">Router</a>, <a href="/store">Store</a> and <a href="/data-fetching">Data Fetching</a> — grow into a full app.',
       ]),
     ],
   },
@@ -357,7 +357,7 @@ if (instance) {
   console.log(state.ready);
 }`),
       h2('app-api', 'The createApp shortcut'),
-      p('For the root of an application, <code>createApp(definition).mount(target)</code> combines definition and mounting — see the <a href="#/quick-start">Quick Start</a> example. Remounting destroys the previous instance instead of leaking it.'),
+      p('For the root of an application, <code>createApp(definition).mount(target)</code> combines definition and mounting — see the <a href="/quick-start">Quick Start</a> example. Remounting destroys the previous instance instead of leaking it.'),
       h2('web-components', 'Web Components'),
       p('OneKit components can also be exposed as native custom elements via <code>registerWebComponent</code> / <code>OneKitWebComponent</code> from <code>getonekit/web-components</code>, with attribute coercion per prop type (boolean/number/JSON; removing an attribute restores defaults) and move/reconnect survival.'),
       note('Templates or render functions', 'Use a <code>template</code> string with directives (next page), a <code>render()</code> function, JSX, or the VDOM <code>h()</code> helper — they compose in one app.'),
@@ -430,7 +430,7 @@ document.querySelector('#app')?.appendChild(render(view));`),
     description: 'createRouter with history/hash/memory modes, params, guards, loaders, nested layouts and file routes.',
     keywords: 'router createRouter routes params guards loader navigate hash history memory file routes prefetch layouts',
     blocks: [
-      p('The router is factory-based and renderer-agnostic: it resolves navigation and data first, then your application decides how a matched route becomes UI. This documentation site itself runs on <code>createRouter</code> in hash mode — every sidebar link is a OneKit route.'),
+      p('The router is factory-based and renderer-agnostic: it resolves navigation and data first, then your application decides how a matched route becomes UI. This documentation site itself runs on <code>createRouter</code> in history mode — every page is a real OneKit route (e.g. /router).'),
       h2('basic-routing', 'Basic routing'),
       code('ts', `import { createRouter } from 'getonekit';
 
@@ -512,7 +512,7 @@ const routes = createFileRoutes(modules, { root: '/src/pages' });
 const manifest = createRouteManifest(routes);
 const href = routeHref('/users/:id', { id: 42 }); // /users/42`),
       p('Use <code>defineRoute(path, options)</code> to retain a route literal TypeScript type, and <code>routeHref</code> with <code>RouteParamsFor&lt;Path&gt;</code> for typed parameters. The Vite plugin can also generate a declaration-only <code>virtual:onekit/routes.d.ts</code> module with the route-path union and per-path loader/component types. File-route composition is labelled Experimental.'),
-      note('SSR handoff', '<code>Router.dehydrate()</code>/<code>hydrate()</code> carry a versioned route-data snapshot so a trusted SSR match can be reused once by the client without rerunning loaders. See <a href="#/ssr">SSR &amp; Prerender</a>.'),
+      note('SSR handoff', '<code>Router.dehydrate()</code>/<code>hydrate()</code> carry a versioned route-data snapshot so a trusted SSR match can be reused once by the client without rerunning loaders. See <a href="/ssr">SSR &amp; Prerender</a>.'),
     ],
   },
   {
@@ -564,7 +564,7 @@ sameCounter.$reset();
         ['<code>$dispose()</code>', 'Explicit registry and subscription cleanup for disposable scopes.'],
         ['Getters', 'Exposed as computed refs — read them via <code>.value</code>.'],
       ]),
-      p('Also available: <code>createStore(id, setup?)</code>, <code>getAllStores()</code> and <code>removeStore(id)</code>. Store state is reactive, so <code>effect()</code> and templates update automatically — the <a href="#/quick-start">todo example</a> renders from a store this way.'),
+      p('Also available: <code>createStore(id, setup?)</code>, <code>getAllStores()</code> and <code>removeStore(id)</code>. Store state is reactive, so <code>effect()</code> and templates update automatically — the <a href="/quick-start">todo example</a> renders from a store this way.'),
       h2('plugins-di', 'Plugins and dependency injection'),
       code('ts', `import { pluginManager, di } from 'getonekit';
 
@@ -687,7 +687,7 @@ await form.submit((values) => saveUser(values));`),
       ]),
       p('The validator returns a <code>FormErrors&lt;T&gt;</code> map (field → message) or a promise of one, so server-side checks fit the same shape. In templates, <code>ok-model</code> two-way binds inputs to state.'),
       play('form', 'Live: validated form', 'A real <code>createForm()</code> from <code>getonekit/forms</code>. Errors appear after touch; submit is guarded by validation.'),
-      warn('No JS-off form actions', 'OneKit forms are client form state + validation. There is no SvelteKit-style progressive-enhancement form action today — if JavaScript-off submission is a hard requirement, that is a known gap (see <a href="#/positioning">Positioning</a>).'),
+      warn('No JS-off form actions', 'OneKit forms are client form state + validation. There is no SvelteKit-style progressive-enhancement form action today — if JavaScript-off submission is a hard requirement, that is a known gap (see <a href="/positioning">Positioning</a>).'),
     ],
   },
   {
@@ -756,7 +756,7 @@ const pages = createISRRenderer({
 const response = await pages.renderISRPage('/docs/start');
 if (response.revalidation) await response.revalidation;
 await pages.revalidateTag('docs');`),
-      p('The memory cache is a reference implementation. Production deployments inject a durable cache — the official <a href="#/integrations">Redis and Deno KV integrations</a> provide serialized ISR storage plus regeneration leases.'),
+      p('The memory cache is a reference implementation. Production deployments inject a durable cache — the official <a href="/integrations">Redis and Deno KV integrations</a> provide serialized ISR storage plus regeneration leases.'),
       h2('data-handoff', 'Data handoff'),
       p('Use one <code>QueryClient</code> per request on the server, dehydrate after queries settle, and hydrate a fresh client instance before rendering. <code>dehydrate()</code> exports settled success/error states only; pending work is never serialized. For an application-owned transport, <code>createRouteDataPayload()</code> adds JSON-safe filtering, size/depth limits, redaction, expiry, URL binding and optional HMAC signing — never embed the signing secret in the client bundle.'),
       h2('server-api', 'The Fetch-compatible server'),
@@ -987,7 +987,7 @@ npx @zepalang/create-onekit my-app`),
         'Cache eviction and serial mutations are opt-in — defaults stay unbounded/concurrent for compatibility.',
         'The full changelog, including the 3.1.19 line and earlier, lives in <code>CHANGELOG.md</code> in the repository.',
       ]),
-      tip('Try it', 'Scaffold an app with <code>npx @zepalang/create-onekit my-app</code>, or keep reading — the <a href="#/quick-start">Quick Start</a> takes five minutes.'),
+      tip('Try it', 'Scaffold an app with <code>npx @zepalang/create-onekit my-app</code>, or keep reading — the <a href="/quick-start">Quick Start</a> takes five minutes.'),
     ],
   },
 ];
