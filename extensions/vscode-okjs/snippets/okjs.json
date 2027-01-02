@@ -1,16 +1,59 @@
 {
-  "OneKit component": {
-    "prefix": "ok-component",
-    "description": "Create a OneKit .okjs single-file component",
+  "Form with ok-model": {
+    "body": [
+      "<form ok-on.submit.prevent=\"${1:submit}()\">",
+      "  <label>",
+      "    ${2:Title}",
+      "    <input ok-model=\"${3:draft}.${4:title}\" type=\"text\" required />",
+      "  </label>",
+      "  <button type=\"submit\">${5:Save}</button>",
+      "</form>",
+      "$0"
+    ],
+    "description": "Form: ok-on.submit.prevent + ok-model two-way binding (define draft + submit in script)",
+    "prefix": "ok-form"
+  },
+  "Interpolation": {
+    "body": [
+      "{{${1:expression}}}$0"
+    ],
+    "description": "{{ expression }} interpolation",
+    "prefix": "ok-interpolation"
+  },
+  "OneKit component (JavaScript)": {
+    "body": [
+      "<script lang=\"js\">",
+      "export default {",
+      "  name: '${1:ComponentName}',",
+      "  data: () => ({ ${2:message}: '${3:Hello OneKit}' }),",
+      "};",
+      "</script>",
+      "",
+      "<template>",
+      "  <section class=\"${4:component}\">",
+      "    <h1>{{${2:message}}}</h1>",
+      "  </section>",
+      "</template>",
+      "",
+      "<style scoped>",
+      ".${4:component} { padding: 1rem; }",
+      "</style>",
+      "$0"
+    ],
+    "description": "Full .okjs component: script lang=js + template + scoped style",
+    "prefix": "ok-component-js"
+  },
+  "OneKit component (TypeScript)": {
     "body": [
       "<script lang=\"ts\">",
       "export default {",
       "  name: '${1:ComponentName}',",
-      "  data: () => ({ ${2:message}: ${3:'Hello OneKit'} }),",
+      "  data: () => ({",
+      "    ${2:message}: '${3:Hello OneKit}',",
+      "  }),",
       "  methods: {",
       "    ${4:handleClick}(this: any) {",
-      "      ${5:// update state here}",
-      "      this.update();",
+      "      this.state.${2:message} = '${5:Clicked}';",
       "    },",
       "  },",
       "};",
@@ -24,34 +67,113 @@
       "</template>",
       "",
       "<style scoped>",
-      ".${6:component} { ${8:padding: 1rem;} }",
+      ".${6:component} {",
+      "  padding: 1rem;",
+      "}",
       "</style>",
       "$0"
-    ]
+    ],
+    "description": "Full .okjs component: script lang=ts + template + scoped style",
+    "prefix": "ok-component"
+  },
+  "Scoped style block": {
+    "body": [
+      "<style scoped>",
+      ".${1:component} {",
+      "  $2",
+      "}",
+      "</style>",
+      "$0"
+    ],
+    "description": "<style scoped> block",
+    "prefix": "ok-style"
+  },
+  "Script block (TypeScript)": {
+    "body": [
+      "<script lang=\"ts\">",
+      "export default {",
+      "  name: '${1:ComponentName}',",
+      "  data: () => ({ $2 }),",
+      "};",
+      "</script>",
+      "$0"
+    ],
+    "description": "<script lang=\"ts\"> block with default-exported component",
+    "prefix": "ok-script"
   },
   "Template block": {
-    "prefix": "ok-template",
-    "description": "Insert an OKJS template block",
     "body": [
       "<template>",
-      "  ${1:<div>{{message}}</div>}",
+      "  $1",
       "</template>",
       "$0"
-    ]
+    ],
+    "description": "<template> block",
+    "prefix": "ok-template"
   },
-  "Reactive interpolation": {
-    "prefix": "ok-interpolation",
-    "description": "Insert a OneKit template interpolation",
-    "body": ["{{${1:expression}}}$0"]
+  "ok-bind attribute": {
+    "body": [
+      "ok-bind.${1|class,disabled,value,placeholder,aria-label,key|}=\"${2:expression}\"$0"
+    ],
+    "description": "Bound attribute, e.g. ok-bind.class / ok-bind.disabled",
+    "prefix": "ok-bind"
   },
-  "Keyed list": {
-    "prefix": "ok-for",
-    "description": "Insert a keyed OneKit ok-for list",
+  "ok-for list": {
     "body": [
       "<ul>",
-      "  <li ok-for=\"${1:item} in ${2:items}\" ok-bind.key=\"${1:item}.id\">{{${1:item}.label}}</li>",
+      "  <li ok-for=\"${1:item} in ${2:items}\" ok-bind.key=\"${1:item}.id\">",
+      "    {{${1:item}.${3:label}}}",
+      "  </li>",
       "</ul>",
       "$0"
-    ]
+    ],
+    "description": "Keyed ok-for list (ok-bind.key per row)",
+    "prefix": "ok-for"
+  },
+  "ok-for list with index": {
+    "body": [
+      "<ul>",
+      "  <li ok-for=\"(${1:item}, ${2:i}) in ${3:items}\" ok-bind.key=\"${1:item}.id\">",
+      "    {{${2:i}}}: {{${1:item}.${4:label}}}",
+      "  </li>",
+      "</ul>",
+      "$0"
+    ],
+    "description": "ok-for with (item, index) in items",
+    "prefix": "ok-for-index"
+  },
+  "ok-if block": {
+    "body": [
+      "<div ok-if=\"${1:visible}\">",
+      "  $2",
+      "</div>",
+      "$0"
+    ],
+    "description": "Conditional element with ok-if",
+    "prefix": "ok-if"
+  },
+  "ok-model input": {
+    "body": [
+      "<input ok-model=\"${1:draft}.${2:title}\" type=\"${3:text}\" />$0"
+    ],
+    "description": "Two-way bound input (assignable path, e.g. draft.title)",
+    "prefix": "ok-model"
+  },
+  "ok-on handler": {
+    "body": [
+      "ok-on.${1|click,submit.prevent,input,change,keydown|}=\"${2:handler}()\"$0"
+    ],
+    "description": "Event handler, e.g. ok-on.click",
+    "prefix": "ok-on"
+  },
+  "ok-show block": {
+    "body": [
+      "<div ok-show=\"${1:visible}\">",
+      "  $2",
+      "</div>",
+      "$0"
+    ],
+    "description": "Toggle visibility with ok-show",
+    "prefix": "ok-show"
   }
 }

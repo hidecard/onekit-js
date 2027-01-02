@@ -1,0 +1,23 @@
+{
+  "dependencies": {
+    "getonekit": "3.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0 || >=22.12.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.6"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "name": "onekit-starter-auth-crud",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "type-check": "tsc --noEmit"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

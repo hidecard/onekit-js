@@ -1,0 +1,110 @@
+<script lang="ts">
+// Login with real validation: createForm (getonekit/forms) owns values,
+// touched fields, errors and the guarded submit. The template owns markup;
+// handlers connect the two (input event -> form.setField).
+import { createForm } from 'getonekit/forms';
+import { auth } from '../stores/app';
+import { go } from '../app-router';
+
+// Demo account only — replace with a real API call.
+const DEMO_EMAIL = 'demo@onekit.dev';
+const DEMO_PASSWORD = 'onekit123';
+
+export default {
+  name: 'LoginPage',
+
+  data: () => ({
+    emailError: '',
+    passwordError: '',
+    status: '',
+    submitting: false,
+  }),
+
+  methods: {
+    syncFromForm(this: any) {
+      const form = this._form;
+      const shown = (field: string) =>
+        form.state.touched[field] ? (form.state.errors[field] ?? '') : '';
+      this.state.emailError = shown('email');
+      this.state.passwordError = shown('password');
+      this.state.submitting = form.state.submitting;
+    },
+    onFieldInput(this: any, event: Event) {
+      const input = event.target as HTMLInputElement;
+      if (input.dataset.field) this._form.setField(input.dataset.field, input.value);
+    },
+    onFieldFocusOut(this: any, event: Event) {
+      const input = event.target as HTMLInputElement;
+      if (input.dataset.field) {
+        this._form.touch(input.dataset.field);
+        void this._form.validate();
+      }
+    },
+    onSubmit(this: any) {
+      const form = this._form;
+      form.touch('email');
+      form.touch('password');
+      void form
+        .submit(async (values: { email: string; password: string }) => {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          if (values.email.trim() !== DEMO_EMAIL || values.password !== DEMO_PASSWORD) {
+            this.state.status = 'Wrong demo email or password. Use the demo account below.';
+            return;
+          }
+          auth.login(values.email.trim());
+          go('/items');
+        })
+        .then((ok: boolean) => {
+          if (!ok) this.state.status = 'Fix the errors above, then sign in again.';
+        });
+    },
+  },
+
+  mounted(this: any) {
+    this._form = createForm(
+      { email: '', password: '' },
+      (values: { email: string; password: string }) => {
+        const errors: { email?: string; password?: string } = {};
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) {
+          errors.email = 'Enter a valid email address.';
+        }
+        if (values.password.length < 8) {
+          errors.password = 'Password must be at least 8 characters.';
+        }
+        return errors;
+      },
+    );
+    this._unsubscribe = this._form.subscribe(() => this.syncFromForm());
+    this.syncFromForm();
+    const root = this.element as HTMLFormElement | null;
+    if (root) root.noValidate = true;
+  },
+
+  unmounted(this: any) {
+    this._unsubscribe?.();
+  },
+};
+</script>
+
+<template>
+  <main class="card">
+    <p class="eyebrow">OneKit JS starter</p>
+    <h1>Sign in</h1>
+    <form ok-on.submit.prevent="onSubmit()" ok-on.input="onFieldInput($event)" ok-on.focusout="onFieldFocusOut($event)">
+      <label>
+        Email
+        <input data-field="email" type="email" placeholder="demo@onekit.dev" aria-label="Email" />
+      </label>
+      <p class="error" ok-if="emailError">{{emailError}}</p>
+      <label>
+        Password
+        <input data-field="password" type="password" placeholder="onekit123" aria-label="Password" />
+      </label>
+      <p class="error" ok-if="passwordError">{{passwordError}}</p>
+      <button type="submit" ok-bind.disabled="submitting">{{submitting ? 'Signing in…' : 'Sign in'}}</button>
+      <p class="status" role="status">{{status}}</p>
+    </form>
+    <p class="hint">Demo account: <code>demo@onekit.dev</code> / <code>onekit123</code>.
+      Visiting <code>/items</code> while signed out redirects here (route guard).</p>
+  </main>
+</template>

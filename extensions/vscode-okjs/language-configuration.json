@@ -1,38 +1,126 @@
 {
-  "comments": {
-    "lineComment": "//",
-    "blockComment": ["/*", "*/"]
-  },
-  "brackets": [
-    ["{", "}"],
-    ["[", "]"],
-    ["(", ")"],
-    ["<", ">"]
-  ],
-  "autoClosingPairs": [
-    { "open": "{", "close": "}" },
-    { "open": "[", "close": "]" },
-    { "open": "(", "close": ")" },
-    { "open": "<", "close": ">" },
-    { "open": "'", "close": "'", "notIn": ["string", "comment"] },
-    { "open": "\"", "close": "\"", "notIn": ["string"] },
-    { "open": "`", "close": "`", "notIn": ["string", "comment"] }
-  ],
   "autoCloseBefore": ";:.,=}])> \n\t",
-  "surroundingPairs": [
-    ["{", "}"],
-    ["[", "]"],
-    ["(", ")"],
-    ["<", ">"],
-    ["'", "'"],
-    ["\"", "\""],
-    ["`", "`"]
+  "autoClosingPairs": [
+    {
+      "close": "}",
+      "open": "{"
+    },
+    {
+      "close": "]",
+      "open": "["
+    },
+    {
+      "close": ")",
+      "open": "("
+    },
+    {
+      "close": ">",
+      "open": "<"
+    },
+    {
+      "close": "'",
+      "notIn": [
+        "string",
+        "comment"
+      ],
+      "open": "'"
+    },
+    {
+      "close": "\"",
+      "notIn": [
+        "string"
+      ],
+      "open": "\""
+    },
+    {
+      "close": "`",
+      "notIn": [
+        "string",
+        "comment"
+      ],
+      "open": "`"
+    }
   ],
+  "brackets": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "<",
+      ">"
+    ]
+  ],
+  "comments": {
+    "blockComment": [
+      "/*",
+      "*/"
+    ],
+    "lineComment": "//"
+  },
   "folding": {
     "markers": {
-      "start": "^\\s*//\\s*#?region\\b",
-      "end": "^\\s*//\\s*#?endregion\\b"
-    }
+      "end": "^\\s*(//\\s*#?endregion\\b|<!--\\s*#?endregion\\b)",
+      "start": "^\\s*(//\\s*#?region\\b|<!--\\s*#?region\\b)"
+    },
+    "offSide": false
   },
-  "wordPattern": "(-?\\d*\\.\\d\\w*)|([^\\`\\~\\!\\@\\#\\%\\^\\&\\*\\(\\)\\-\\=\\+\\[\\{\\]\\}\\\\\\|\\;\\:\\'\\\"\\,\\.\\<\\>\\/\\?\\s]+)"
+  "indentationRules": {
+    "decreaseIndentPattern": "^\\s*(</[A-Za-z]|\\})",
+    "increaseIndentPattern": "^\\s*(<(?!(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)\\b)[A-Za-z][^>]*[^/]>|.*\\{[^}]*)$"
+  },
+  "onEnterRules": [
+    {
+      "action": {
+        "indent": "indentOutdent"
+      },
+      "afterText": "^\\s*</[A-Za-z][A-Za-z0-9._-]*>",
+      "beforeText": "^\\s*<([A-Za-z][A-Za-z0-9._-]*)[^>]*[^/]>\\s*$"
+    },
+    {
+      "action": {
+        "indent": "indent"
+      },
+      "beforeText": "^\\s*<([A-Za-z][A-Za-z0-9._-]*)[^>]*[^/]>\\s*$"
+    }
+  ],
+  "surroundingPairs": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "<",
+      ">"
+    ],
+    [
+      "'",
+      "'"
+    ],
+    [
+      "\"",
+      "\""
+    ],
+    [
+      "`",
+      "`"
+    ]
+  ],
+  "wordPattern": "(-?\\d*\\.\\d\\w*)|([^\\`\\~\\!\\@\\#\\%\\^\\&\\*\\(\\)\\=\\+\\[\\{\\]}\\|\\;\\:\\'\\\"\\,\\.\\<\\>\\/\\?\\s]+)"
 }

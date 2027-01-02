@@ -2731,6 +2731,40 @@ registerDirective('show', {
         ctx.element.style.display = ctx.value ? '' : 'none';
     }
 });
+/**
+ * Longest subsequence of reused ok-for rows whose previous indexes are
+ * already increasing in the new order — those rows are in correct
+ * relative DOM order and never need to move. Patience algorithm,
+ * O(n log n); only runs when an update actually reorders rows.
+ */
+function longestOrderedBlocks(ordered, previousBlocks) {
+    const reused = ordered.filter(block => previousBlocks.get(block.key) === block);
+    // tails[l] = index into `reused` of the smallest possible tail of an
+    // increasing subsequence of length l + 1.
+    const tails = [];
+    const predecessor = new Array(reused.length).fill(-1);
+    for (let i = 0; i < reused.length; i += 1) {
+        let lo = 0;
+        let hi = tails.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (reused[tails[mid]].index < reused[i].index)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo > 0)
+            predecessor[i] = tails[lo - 1];
+        tails[lo] = i;
+    }
+    const stable = new Set();
+    let cursor = tails.length ? tails[tails.length - 1] : -1;
+    while (cursor !== -1) {
+        stable.add(reused[cursor]);
+        cursor = predecessor[cursor];
+    }
+    return stable;
+}
 // ok-for directive
 registerDirective('for', {
     bind(ctx) {
@@ -2763,6 +2797,12 @@ registerDirective('for', {
             const nextBlocks = new Map();
             const ordered = [];
             const seenKeys = new Set();
+            // Surviving rows keep their relative DOM order when their previous
+            // indexes increase monotonically; then no surviving row needs to
+            // move at all (the common remove/append/update case).
+            let orderStable = true;
+            let lastPreviousIndex = -1;
+            let surviving = 0;
             items.forEach((item, index) => {
                 const baseKey = itemKey(item, index);
                 let key = baseKey;
@@ -2773,11 +2813,23 @@ registerDirective('for', {
                 seenKeys.add(key);
                 const previous = blocks.get(key);
                 if (previous) {
-                    previous.context[itemName] = item;
-                    if (indexName)
+                    surviving += 1;
+                    // Only write through the row proxy when the value actually
+                    // changed: an unchanged write still costs the proxy traps and
+                    // reactive set on every row of every update.
+                    if (previous.item !== item) {
+                        previous.context[itemName] = item;
+                        previous.item = item;
+                    }
+                    if (indexName && previous.index !== index) {
                         previous.context[indexName] = index;
+                    }
+                    if (previous.index < lastPreviousIndex)
+                        orderStable = false;
+                    else
+                        lastPreviousIndex = previous.index;
                     nextBlocks.set(key, previous);
-                    ordered.push(previous.element);
+                    ordered.push(previous);
                     return;
                 }
                 // Row scope: item/index are reactive locals; every other name
@@ -2809,23 +2861,61 @@ registerDirective('for', {
                 });
                 const scope = effectScope(true);
                 const element = scope.run(() => compileTemplate(templateElement.outerHTML, context));
-                const block = { key, element, scope, context };
+                const block = { key, element, scope, context, item, index };
                 nextBlocks.set(key, block);
-                ordered.push(element);
+                ordered.push(block);
             });
+            // Batch disposal, and take stale rows out of the DOM *before*
+            // placement. Leaving them in place while placing by child index
+            // shifted every surviving row one slot, so removing the first of
+            // n rows re-inserted all n-1 survivors (O(n^2) DOM moves over a
+            // remove-all). Disposal still runs while the row is attached,
+            // exactly as before.
             blocks.forEach((block, key) => {
-                if (!nextBlocks.has(key))
+                if (!nextBlocks.has(key)) {
                     block.scope.dispose();
+                    if (block.element.parentNode === parent)
+                        parent.removeChild(block.element);
+                }
             });
-            ordered.forEach((element, index) => {
-                const anchor = parent.childNodes[index] ?? null;
-                if (anchor !== element)
-                    parent.insertBefore(element, anchor);
-            });
-            Array.from(parent.childNodes).forEach((node) => {
-                if (!ordered.includes(node))
-                    parent.removeChild(node);
-            });
+            // The parent is owned by this list: drop any child that is not a
+            // surviving row (static siblings, adopted server rows). The length
+            // check keeps the common case free of a childNodes snapshot and a
+            // membership set; the sweep itself is O(n), not the old
+            // ordered.includes() scan inside the loop.
+            if (parent.childNodes.length > surviving) {
+                const survivingElements = new Set();
+                ordered.forEach(block => {
+                    if (block.element.parentNode === parent)
+                        survivingElements.add(block.element);
+                });
+                Array.from(parent.childNodes).forEach((node) => {
+                    if (!survivingElements.has(node))
+                        parent.removeChild(node);
+                });
+            }
+            if (surviving === 0 && parent.childNodes.length === 0 && ordered.length > 1) {
+                // Initial render (or refill after emptying): one fragment append
+                // instead of one insertBefore per row.
+                const fragment = document.createDocumentFragment();
+                ordered.forEach(block => fragment.appendChild(block.element));
+                parent.appendChild(fragment);
+            }
+            else {
+                // Keyed placement, back to front so each row's successor is
+                // already in its final place and can anchor the insert. Rows in
+                // the longest already-ordered subsequence never move; on a
+                // stable update that is every surviving row, so only new (or
+                // externally detached) rows are inserted.
+                const stable = orderStable ? null : longestOrderedBlocks(ordered, blocks);
+                for (let i = ordered.length - 1; i >= 0; i -= 1) {
+                    const block = ordered[i];
+                    if (block.element.parentNode === parent && (!stable || stable.has(block)))
+                        continue;
+                    parent.insertBefore(block.element, ordered[i + 1]?.element ?? null);
+                }
+            }
+            ordered.forEach((block, index) => { block.index = index; });
             blocks = nextBlocks;
         };
         ctx.element.__onekitForUpdate = renderList;
@@ -12220,7 +12310,7 @@ function jsxDEV(type, props, key, _isStaticChildren, _source, _self) {
 // Main entry point with tree-shaking friendly exports
 // Core systems
 // Version info
-const VERSION = '3.2.3';
+const VERSION = '3.2.4';
 
 export { API, DEVTOOLS_MAX_HISTORY_SIZE, DEVTOOLS_SNAPSHOT_DEFAULTS, DependencyInjector, EdgeRuntimeError, Fragment, HydrationMismatchError, ISRLockUnavailableError, ISRRenderer, ONEKIT_RSC_PROTOCOL_VERSION, OneKit, OneKitWebComponent, QueryClient, RouteDataTransportError, Router, ServerError, StreamingRenderer, VERSION, activate, addScript, addStorePlugin, addStyle, addToBody, addToHead, animations, announce, patch as apiPatch, applyHead, applyResponseHeaders, applyRouteDataPayload, assertClient, assertEdgeRuntime, assertServer, autorun, batch, bind, bindHydratedComponent, cache, cacheControlHeader, cleanup, clearDevToolsDependencies, clearDevToolsProfiler, clientOnly, compileOkjs, compileTemplate, component, composeFileRouteInfrastructure, composeRouteLayouts, composeRouteMiddleware, computed, create, createApi, createApp, createEdgeHandler, createEdgeRequestContext, createElement, createErrorBoundary, createErrorReport, createFileRouteAssociations, createFileRouteManifest, createFileRoutes, createForm, createHeadManager, createHmacSha256Signer, createISRObservabilityCollector, createISRRenderer, createISRResponseHeaders, createIndexedDBQueryStorage, createJSXElement, createLandmarks, createLoadingBoundary, createMemoryISRCache, createMemoryRateLimitStore, createMemoryServerDataCache, createMongoDBAdapter, createMySQLAdapter, createNodeHandler, createPostgreSQLAdapter, createPrerenderFileMap, createQueryBroadcastSync, createQueryClient, createRSCClientReference, createRSCFlightRecord, createRSCFlightStream, createRedisRateLimitStore, createRouteDataPayload, createRouteManifest, createRouter, createRouterView, createSQLiteAdapter, createSSRContext, createSerializedISRCache, createServerApp, createServerData, createServerError, createSkipLink, createStorage, createStore, createStoreRegistry, createStreamedRouteResponse, createStreamingBoundary, debounce, decodeRSCFlight, deepClone, deepCloneSafe, defineComponent, defineController, defineHandler, defineLayoutRoute, defineMiddleware, defineModule, defineRoute, defineStore, del, derive, destroy, detectEdgeRuntime, devToolsSnapshot, di, disableScopeLeakWarnings, disposeDevToolsResource, effect, effectScope, emitDevToolsEvent, enableDevTools, enableScopeLeakWarnings, encodeRSCFlight, errorHandler, filePathToRoutePath, findFileRouteConflicts, fireEvent, flush, generateCSPHeader, generateId, generateSitemapIndexXml, generateSitemapXml, get, getActiveScopeDiagnostics, getAllStores, getCurrentScope, getDependencyGraph, getDevToolsEffectId, getDevToolsProfilerSummary, getDevToolsScopeId, getDevToolsTargetId, getInstance, getResourceGraph, getRuntimeEnvironment, getSecurityConfig, h, hasDirective, hotUpdateComponent, hydrate, initTemplateEngine, isClient, isClientRuntime, isDevToolsEnabled, isSafeURL, isServer, isServerRuntime, jsonResponse, jsx$1 as jsx, jsxDEV$1 as jsxDEV, jsx as jsxRuntime, jsxDEV as jsxRuntimeDEV, jsxs, localStorage, makeFocusable, makeUnfocusable, manageTabOrder, measureDevTools, mount, nextTick, normalizeSlots, ok, okjs, onDestroyed, onDevToolsEvent, onMounted, onPropsChanged, onScopeDispose, onUpdated, parseOkjs, parseRouteDataPayload, patch$1 as patch, pluginManager, post, preloadModule, preloadScript, preloadStyle, prerenderFilePath, prerenderRoutes, prerenderRoutesToFiles, put, reactive, readStreamingPayloads, recordDevToolsDependency, recordDevToolsError, register, registerDevToolsInspector, registerDevToolsResource, registerDirective, registerDisposable, registerWebComponent, removeStore, render, renderHead, renderMeta$1 as renderMeta, renderOpenGraph, renderStatefulComponentToString, renderTest, renderTitle, renderToString, request, resolveRSCFlight, resolveSlot, resumeStreamingBoundary, resumeStreamingBoundaryChunk, rewriteAssetManifest, routeHref, router, safeMethod, sanitizeHTML, sanitizeInput, sanitizeStyleValue, sanitizeURL, securityMiddleware, serverErrorResponse, serverMiddleware, serverOnly, sessionStorage, setAriaAttributes, setErrorReporter, setMeta, setupComponent, signWebhookPayload, skipToContent, snapshot, state, stop, textResponse, throttle, trapFocus, unbindHydratedComponent, unmount, unregisterDirective, updateComponentProps, updateSecurityConfig, useStore, validateAccessibility, validateBody, validateJSON, validateSelector, validateStorageKey, patch$1 as vdomPatch, verifyWebhookSignature, waitFor, watch, watchEffect, withCache, withScope };
 //# sourceMappingURL=onekit.esm.js.map

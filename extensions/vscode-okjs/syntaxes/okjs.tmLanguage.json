@@ -1,90 +1,399 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "OneKit OKJS",
-  "scopeName": "source.okjs",
   "patterns": [
-    { "include": "#script-block" },
-    { "include": "#template-block" },
-    { "include": "#style-block" },
-    { "include": "#html-tags" },
-    { "include": "#directives" }
+    {
+      "include": "#script-typescript-block"
+    },
+    {
+      "include": "#script-javascript-block"
+    },
+    {
+      "include": "#template-block"
+    },
+    {
+      "include": "#style-block"
+    },
+    {
+      "include": "#html-comment"
+    },
+    {
+      "include": "#interpolation"
+    },
+    {
+      "include": "#tag"
+    }
   ],
   "repository": {
-    "script-block": {
-      "name": "meta.block.script.okjs",
-      "begin": "(<)(script)(\\b[^>]*)(>)",
-      "beginCaptures": {
-        "1": { "name": "punctuation.definition.tag.begin.okjs" },
-        "2": { "name": "entity.name.tag.script.okjs" },
-        "3": { "name": "entity.other.attribute-name.okjs" },
-        "4": { "name": "punctuation.definition.tag.end.okjs" }
+    "attribute-name": {
+      "captures": {
+        "1": {
+          "name": "entity.other.attribute-name.okjs"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.okjs"
+        }
       },
-      "end": "(</)(script)(>)",
-      "endCaptures": {
-        "1": { "name": "punctuation.definition.tag.begin.okjs" },
-        "2": { "name": "entity.name.tag.script.okjs" },
-        "3": { "name": "punctuation.definition.tag.end.okjs" }
-      },
-      "contentName": "meta.embedded.block.typescript",
-      "patterns": [{ "include": "source.ts" }]
+      "match": "\\b([A-Za-z_:][A-Za-z0-9_:.-]*)(\\s*=\\s*)?"
     },
-    "template-block": {
-      "name": "meta.block.template.okjs",
-      "begin": "(<)(template)(\\b[^>]*)(>)",
-      "beginCaptures": {
-        "1": { "name": "punctuation.definition.tag.begin.okjs" },
-        "2": { "name": "entity.name.tag.template.okjs" },
-        "3": { "name": "entity.other.attribute-name.okjs" },
-        "4": { "name": "punctuation.definition.tag.end.okjs" }
-      },
-      "end": "(</)(template)(>)",
-      "endCaptures": {
-        "1": { "name": "punctuation.definition.tag.begin.okjs" },
-        "2": { "name": "entity.name.tag.template.okjs" },
-        "3": { "name": "punctuation.definition.tag.end.okjs" }
-      },
-      "contentName": "meta.embedded.block.html",
+    "block-attributes": {
       "patterns": [
-        { "include": "text.html.basic" },
-        { "include": "#directives" },
-        { "include": "#interpolation" }
+        {
+          "include": "#string-double"
+        },
+        {
+          "include": "#string-single"
+        },
+        {
+          "include": "#attribute-name"
+        }
       ]
     },
-    "style-block": {
-      "name": "meta.block.style.okjs",
-      "begin": "(<)(style)(\\b[^>]*)(>)",
+    "directive-attribute-double": {
+      "begin": "\\b(ok-[a-z][a-z0-9-]*(?:\\.[A-Za-z][A-Za-z0-9-]*)*)(\\s*=\\s*)(\")",
       "beginCaptures": {
-        "1": { "name": "punctuation.definition.tag.begin.okjs" },
-        "2": { "name": "entity.name.tag.style.okjs" },
-        "3": { "name": "entity.other.attribute-name.okjs" },
-        "4": { "name": "punctuation.definition.tag.end.okjs" }
+        "1": {
+          "name": "entity.other.attribute-name.directive.okjs"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.okjs"
+        },
+        "3": {
+          "name": "punctuation.definition.string.begin.okjs"
+        }
       },
-      "end": "(</)(style)(>)",
+      "contentName": "meta.embedded.directive.okjs",
+      "end": "(\")",
       "endCaptures": {
-        "1": { "name": "punctuation.definition.tag.begin.okjs" },
-        "2": { "name": "entity.name.tag.style.okjs" },
-        "3": { "name": "punctuation.definition.tag.end.okjs" }
+        "1": {
+          "name": "punctuation.definition.string.end.okjs"
+        }
       },
-      "contentName": "meta.embedded.block.css",
-      "patterns": [{ "include": "source.css" }]
+      "name": "meta.directive.okjs",
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
     },
-    "html-tags": {
-      "match": "</?[A-Za-z][A-Za-z0-9-]*(?=\\s|/?>)",
-      "name": "entity.name.tag.html.okjs"
+    "directive-attribute-single": {
+      "begin": "\\b(ok-[a-z][a-z0-9-]*(?:\\.[A-Za-z][A-Za-z0-9-]*)*)(\\s*=\\s*)(')",
+      "beginCaptures": {
+        "1": {
+          "name": "entity.other.attribute-name.directive.okjs"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.okjs"
+        },
+        "3": {
+          "name": "punctuation.definition.string.begin.okjs"
+        }
+      },
+      "contentName": "meta.embedded.directive.okjs",
+      "end": "(')",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.string.end.okjs"
+        }
+      },
+      "name": "meta.directive.okjs",
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
     },
-    "directives": {
-      "match": "\\b(ok-(?:if|else|for|bind|on|model|show|class|text|html)(?:\\.[A-Za-z-]+)?)\\b",
-      "captures": {
-        "1": { "name": "entity.other.attribute-name.directive.okjs" }
-      }
+    "entity": {
+      "match": "&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);",
+      "name": "constant.character.entity.okjs"
+    },
+    "html-comment": {
+      "begin": "<!--",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.begin.okjs"
+        }
+      },
+      "end": "-->",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.end.okjs"
+        }
+      },
+      "name": "comment.block.html.okjs"
     },
     "interpolation": {
       "begin": "\\{\\{",
-      "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.okjs" } },
-      "end": "\\}\\}",
-      "endCaptures": { "0": { "name": "punctuation.section.embedded.end.okjs" } },
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.okjs"
+        }
+      },
       "contentName": "meta.embedded.expression.okjs",
-      "patterns": [{ "include": "source.ts" }]
+      "end": "\\}\\}",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.okjs"
+        }
+      },
+      "name": "meta.interpolation.okjs",
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
+    },
+    "script-javascript-block": {
+      "begin": "(<)(script)(\\b[^>]*)(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.okjs"
+        },
+        "2": {
+          "name": "entity.name.tag.script.okjs"
+        },
+        "3": {
+          "patterns": [
+            {
+              "include": "#block-attributes"
+            }
+          ]
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.okjs"
+        }
+      },
+      "contentName": "meta.embedded.block.javascript",
+      "end": "(</)(script)(\\s*)(>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.okjs"
+        },
+        "2": {
+          "name": "entity.name.tag.script.okjs"
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.okjs"
+        }
+      },
+      "name": "meta.block.script.okjs",
+      "patterns": [
+        {
+          "include": "source.js"
+        }
+      ]
+    },
+    "script-typescript-block": {
+      "begin": "(<)(script)(\\s[^>]*?\\blang\\s*=\\s*([\"'])(?:ts|typescript)\\4[^>]*)(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.okjs"
+        },
+        "2": {
+          "name": "entity.name.tag.script.okjs"
+        },
+        "3": {
+          "patterns": [
+            {
+              "include": "#block-attributes"
+            }
+          ]
+        },
+        "5": {
+          "name": "punctuation.definition.tag.end.okjs"
+        }
+      },
+      "contentName": "meta.embedded.block.typescript",
+      "end": "(</)(script)(\\s*)(>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.okjs"
+        },
+        "2": {
+          "name": "entity.name.tag.script.okjs"
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.okjs"
+        }
+      },
+      "name": "meta.block.script.okjs",
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
+    },
+    "string-double": {
+      "begin": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.okjs"
+        }
+      },
+      "end": "\"",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.okjs"
+        }
+      },
+      "name": "string.quoted.double.okjs",
+      "patterns": [
+        {
+          "include": "#interpolation"
+        }
+      ]
+    },
+    "string-single": {
+      "begin": "'",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.okjs"
+        }
+      },
+      "end": "'",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.okjs"
+        }
+      },
+      "name": "string.quoted.single.okjs",
+      "patterns": [
+        {
+          "include": "#interpolation"
+        }
+      ]
+    },
+    "style-block": {
+      "begin": "(<)(style)(\\b[^>]*)(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.okjs"
+        },
+        "2": {
+          "name": "entity.name.tag.style.okjs"
+        },
+        "3": {
+          "patterns": [
+            {
+              "include": "#block-attributes"
+            }
+          ]
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.okjs"
+        }
+      },
+      "contentName": "meta.embedded.block.css",
+      "end": "(</)(style)(\\s*)(>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.okjs"
+        },
+        "2": {
+          "name": "entity.name.tag.style.okjs"
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.okjs"
+        }
+      },
+      "name": "meta.block.style.okjs",
+      "patterns": [
+        {
+          "include": "source.css"
+        }
+      ]
+    },
+    "tag": {
+      "begin": "(</?)([A-Za-z][A-Za-z0-9._-]*)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.okjs"
+        },
+        "2": {
+          "name": "entity.name.tag.okjs"
+        }
+      },
+      "end": "(/?>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.end.okjs"
+        }
+      },
+      "name": "meta.tag.okjs",
+      "patterns": [
+        {
+          "include": "#directive-attribute-double"
+        },
+        {
+          "include": "#directive-attribute-single"
+        },
+        {
+          "include": "#string-double"
+        },
+        {
+          "include": "#string-single"
+        },
+        {
+          "include": "#attribute-name"
+        }
+      ]
+    },
+    "template-block": {
+      "begin": "(<)(template)(\\b[^>]*)(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.okjs"
+        },
+        "2": {
+          "name": "entity.name.tag.template.okjs"
+        },
+        "3": {
+          "patterns": [
+            {
+              "include": "#block-attributes"
+            }
+          ]
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.okjs"
+        }
+      },
+      "contentName": "meta.embedded.block.html",
+      "end": "(</)(template)(\\s*)(>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.okjs"
+        },
+        "2": {
+          "name": "entity.name.tag.template.okjs"
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.okjs"
+        }
+      },
+      "name": "meta.block.template.okjs",
+      "patterns": [
+        {
+          "include": "#template-content"
+        }
+      ]
+    },
+    "template-content": {
+      "patterns": [
+        {
+          "include": "#html-comment"
+        },
+        {
+          "include": "#interpolation"
+        },
+        {
+          "include": "#tag"
+        },
+        {
+          "include": "#entity"
+        }
+      ]
     }
-  }
+  },
+  "scopeName": "source.okjs"
 }
