@@ -6,8 +6,8 @@ import type {
   ISRLockOptions,
   ISRPageEntry,
   SerializedISRCacheOptions,
-} from '@zepalang/onekit-js/isr';
-import { createSerializedISRCache } from '@zepalang/onekit-js/isr';
+} from 'onekitjs/isr';
+import { createSerializedISRCache } from 'onekitjs/isr';
 
 type DenoKvKeyPart = string | number | bigint | boolean;
 type DenoKvKey = readonly DenoKvKeyPart[];
@@ -188,4 +188,4 @@ export function createDenoKVISRAdapters(
   };
 }
 
-export type { ISRCache, ISRCacheLease, ISRCacheLock, ISRKeyValueStore, ISRLockOptions, ISRPageEntry } from '@zepalang/onekit-js/isr';
+export type { ISRCache, ISRCacheLease, ISRCacheLock, ISRKeyValueStore, ISRLockOptions, ISRPageEntry } from 'onekitjs/isr';
