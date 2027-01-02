@@ -7,7 +7,7 @@ const readProjectFile = (relativePath) => readFile(new URL('../' + relativePath,
 test('package.json describes the okjs counter example', async () => {
   const packageJson = JSON.parse(await readProjectFile('package.json'));
   assert.equal(packageJson.name, 'onekit-okjs-counter-example');
-  assert.ok(packageJson.dependencies['@zepalang/onekit-js'], '@zepalang/onekit-js dependency is declared');
+  assert.ok(packageJson.dependencies['onekitjs'], 'onekitjs dependency is declared');
   assert.ok(packageJson.scripts['type-check'], 'type-check script is declared');
   assert.ok(packageJson.scripts.test, 'test script is declared');
 });
@@ -20,7 +20,7 @@ test('index.html mounts the app and loads the entry module', async () => {
 
 test('entry module registers and mounts the Counter component', async () => {
   const main = await readProjectFile('src/main.ts');
-  assert.match(main, /from '@zepalang\/onekit-js'/);
+  assert.match(main, /from 'onekitjs'/);
   assert.ok(main.includes('Counter.okjs'));
   const counter = await readProjectFile('src/Counter.okjs');
   assert.match(counter, /<template>/);
