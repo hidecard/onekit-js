@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "onekitjs": "^3.2.1"
+    "getonekit": "^3.2.1"
   },
   "devDependencies": {
     "@types/node": "^20.19.0 || >=22.12.0",
