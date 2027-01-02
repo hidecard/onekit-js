@@ -22,7 +22,7 @@ no React/Svelte/Vue dependency underneath. Node floor is **>=20.19**
 | Svelte app with per-route rendering + form actions | SvelteKit | Mature adapters, JS-off forms |
 | React app, type-safe routing + server functions | TanStack Start | Typed RPC headline, Nitro deploy |
 | Backend API only, any runtime | Hono / Elysia | Fetch-standard / Bun-native, typed client |
-| Full-stack app, one framework, own runtime, granular imports (`onekitjs/router`, `/query`, `/forms`…), security helpers built in, Myanmar-first docs/course path | **OneKit** | 27 public entrypoints (root + 26 feature subpaths; the `exports` map also carries `./cli/create` and `./package.json`), 530 tests, docs-verify gate, adapters for redis/deno-kv/vercel-global-config, create-onekit starter |
+| Full-stack app, one framework, own runtime, granular imports (`getonekit/router`, `/query`, `/forms`…), security helpers built in, Myanmar-first docs/course path | **OneKit** | 27 public entrypoints (root + 26 feature subpaths; the `exports` map also carries `./cli/create` and `./package.json`), 530 tests, docs-verify gate, adapters for redis/deno-kv/vercel-global-config, create-onekit starter |
 
 ## OneKit vs React vs Vue
 
@@ -57,7 +57,7 @@ truthful `sideEffects` allowlist, so tree-shaking works: importing
 only `{ reactive, effect }` measures ~4.0 KB minified / ~1.7 KB gzip
 (Rollup, 2027-01-02), down from ~52 KB / ~16 KB gzip before. esbuild
 keeps the allowlisted effectful modules for root imports (~43 KB /
-~14 KB gzip); the `onekitjs/reactive` subpath measures ~9.5 KB /
+~14 KB gzip); the `getonekit/reactive` subpath measures ~9.5 KB /
 ~3.7 KB gzip there.
 
 ### Where the difference actually is
@@ -68,7 +68,7 @@ keeps the allowlisted effectful modules for root imports (~43 KB /
   DOM/events/cleanup transparent rather than hidden.
 - **All-in-one vs modular:** a React app typically adds react-router,
   zustand/redux, TanStack Query, react-hook-form and hono/express.
-  OneKit ships `onekitjs/router|query|forms`, `createApi`, and
+  OneKit ships `getonekit/router|query|forms`, `createApi`, and
   `sanitizeHTML`/CSP helpers built in.
 - **Full-stack & edge:** `createApi()`/`createServerApp()` speak the
   Web Fetch standard, so Node, Cloudflare Workers, Deno and Vercel

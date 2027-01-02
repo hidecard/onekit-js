@@ -21,7 +21,7 @@ Create a starter project with the CLI:
 ```bash
 npm create onekit@latest my-app
 # or, use the official package explicitly:
-npx --yes --package=onekitjs onekit create my-app
+npx --yes --package=getonekit onekit create my-app
 # or, use the standalone create command:
 npx create-onekit my-app
 cd my-app
@@ -53,7 +53,7 @@ The generated project uses Vite for development and production bundling. OneKit 
 A component definition may use `data`, `template`, `render`, `methods`, prop validation, and lifecycle hooks. Prop types use OneKit's string literals rather than JavaScript constructor objects.
 
 ```ts
-import { defineComponent, register } from 'onekitjs';
+import { defineComponent, register } from 'getonekit';
 
 const Greeting = defineComponent({
   props: { name: { type: 'string', required: true } },
@@ -91,10 +91,10 @@ CLI failures use stable bracketed codes such as `UNKNOWN_COMMAND`, `INVALID_OPTI
 Use the root import for normal applications and subpaths for library authors who want to communicate intent clearly:
 
 ```ts
-import { reactive, nextTick } from 'onekitjs';
-import { defineStore } from 'onekitjs/store';
-import { renderToString } from 'onekitjs/ssr';
-import { defineComponent } from 'onekitjs/components';
+import { reactive, nextTick } from 'getonekit';
+import { defineStore } from 'getonekit/store';
+import { renderToString } from 'getonekit/ssr';
+import { defineComponent } from 'getonekit/components';
 ```
 
 All subpaths point to the same browser-safe distribution while exposing focused declaration files for editor tooling.

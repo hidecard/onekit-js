@@ -37,7 +37,7 @@ The integration is intentionally opt-in and build-time only. It does not guess d
 
 ## Request-time ISR
 
-For request-time incremental regeneration, use `createISRRenderer()` from `onekitjs/isr` with an injectable `ISRCache`. A fresh entry is returned as a hit; an expired entry is returned immediately as stale while one single-flight background regeneration runs; and a missing entry is rendered synchronously. Page `tags` and `revalidate` values are shared with the existing QueryClient vocabulary, and `revalidateTag()` can invalidate matching QueryClient records as well as regenerate matching pages. The memory cache is a reference implementation and does not provide distributed locking, persistence, eviction, encryption, or deployment coordination.
+For request-time incremental regeneration, use `createISRRenderer()` from `getonekit/isr` with an injectable `ISRCache`. A fresh entry is returned as a hit; an expired entry is returned immediately as stale while one single-flight background regeneration runs; and a missing entry is rendered synchronously. Page `tags` and `revalidate` values are shared with the existing QueryClient vocabulary, and `revalidateTag()` can invalidate matching QueryClient records as well as regenerate matching pages. The memory cache is a reference implementation and does not provide distributed locking, persistence, eviction, encryption, or deployment coordination.
 
 ```ts
 const pages = createISRRenderer({

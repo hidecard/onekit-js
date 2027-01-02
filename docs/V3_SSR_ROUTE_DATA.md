@@ -10,7 +10,7 @@ OneKit’s existing `Router.dehydrate()`/`Router.hydrate()` methods are trusted 
 import {
   createRouteDataPayload,
   createHmacSha256Signer,
-} from 'onekitjs';
+} from 'getonekit';
 
 const signer = await createHmacSha256Signer(process.env.ROUTE_DATA_SECRET!);
 const serialized = await createRouteDataPayload(router.dehydrate()!, {
@@ -35,7 +35,7 @@ The optional signer is deliberately adapter-based. The built-in `createHmacSha25
 The browser must validate before hydration. A rejected payload must not be passed to `Router.hydrate()` or `QueryClient.hydrate()`.
 
 ```ts
-import { applyRouteDataPayload, parseRouteDataPayload } from 'onekitjs';
+import { applyRouteDataPayload, parseRouteDataPayload } from 'getonekit';
 
 const payload = await parseRouteDataPayload(document
   .querySelector('script[data-onekit-route-data]')?.textContent ?? '', {

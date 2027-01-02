@@ -38,7 +38,7 @@ Add the OneKit Vite plugin to `vite.config.ts`:
 
 ```ts
 import { defineConfig } from 'vite';
-import { oneKitVitePlugin } from 'onekitjs/vite';
+import { oneKitVitePlugin } from 'getonekit/vite';
 
 export default defineConfig({
   plugins: [oneKitVitePlugin()],
@@ -52,7 +52,7 @@ The plugin transforms `.okjs` files and also emits OneKit HMR update events. A c
 A `.okjs` default export is a component definition. Register and mount it from the application entrypoint:
 
 ```ts
-import { create, mount, register } from 'onekitjs';
+import { create, mount, register } from 'getonekit';
 import Counter from './Counter.okjs';
 
 register('Counter', Counter);
@@ -87,7 +87,7 @@ The parser and compiler are available for tooling integrations. They treat every
 
 
 ```ts
-import { compileOkjs, parseOkjs } from 'onekitjs/okjs';
+import { compileOkjs, parseOkjs } from 'getonekit/okjs';
 
 const source = await fetch('/components/Card.okjs').then(response => response.text());
 const blocks = parseOkjs(source, 'Card.okjs');
@@ -102,8 +102,8 @@ The compiler currently returns a JavaScript module string and a `null` source ma
 `.okjs` modules accept Vite HMR updates and clean up their generated style element on disposal. Runtime resources created by the component should still be registered in the component scope or with `registerHMRDisposable` when they are module-owned:
 
 ```ts
-import { effectScope } from 'onekitjs';
-import { registerHMRDisposable } from 'onekitjs/vite';
+import { effectScope } from 'getonekit';
+import { registerHMRDisposable } from 'getonekit/vite';
 
 const scope = registerHMRDisposable(effectScope(true));
 ```
@@ -121,7 +121,7 @@ For new components, use `setup(props)` to keep local state, derived values, even
 
 ```okjs
 <script lang="ts">
-import { state, derive } from 'onekitjs';
+import { state, derive } from 'getonekit';
 
 export default {
   name: 'TodoSummary',
