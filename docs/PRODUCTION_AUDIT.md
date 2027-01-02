@@ -113,11 +113,12 @@ by the owner, and no RFC-dependent Stable API was implemented in this batch.
    handler/listener failure isolation, dehydrated error queries in SSR
    payloads, query cancel/backoff/abort-refcount/deep-key collisions,
    server-data cache-failure tolerance, CLI library-mode hijacking Vite
-   apps, library type emission, and stale `dist/` cleanup. Remaining
+   apps, library type emission, stale `dist/` cleanup, and CLI
+   library-mode `exports` rewriting (subpath entries bundled, conditions
+   preserved). Remaining
    known limits: guard-cancelled browser back/forward can leave URL and
    current route diverged; no query `gcTime`/max-size or mutation-queue
-   API (owner/API decision); CLI output `package.json` spreads source
-   `exports` unchanged.
+   API (owner/API decision).
 
 ## Clean areas verified
 

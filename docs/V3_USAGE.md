@@ -13,7 +13,7 @@ OneKit is a compact reactive JavaScript framework for building component-based b
 
 - **Node.js floor (split):** the `onekit-js` library and CLI support Node.js 20.19+ (`engines: >=20.19`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
 - **Stability:** streaming SSR, the secure route-data transport, prerender/SSG, ISR, file-route composition, RSC-style records, edge adapters, and the official provider integrations are **Experimental** (see [API_STABILITY.md](./API_STABILITY.md)). The unified route-data lifecycle RFC is **deferred pending owner approval** — no RFC-dependent API is Stable.
-- **Known limitations:** a guard-cancelled browser back/forward navigation can leave the URL and current route diverged; the query client has no `gcTime`/max-size eviction or mutation-queue API; CLI library-mode output copies the source `exports` map unchanged; and the Windows delegated-command fix still awaits real-Windows CI verification. Deployment, secrets, authorization, distributed cache/lock correctness, and vendor drivers remain application-owned. OneKit is not a drop-in React, Next.js, or NestJS replacement, and its RSC-style records are not React Flight compatibility.
+- **Known limitations:** a guard-cancelled browser back/forward navigation to a history entry created outside the router restores the committed URL in place rather than rolling history back; and the Windows delegated-command fix still awaits real-Windows CI verification. Deployment, secrets, authorization, distributed cache/lock correctness, and vendor drivers remain application-owned. OneKit is not a drop-in React, Next.js, or NestJS replacement, and its RSC-style records are not React Flight compatibility.
 
 ## 1. Installation
 
@@ -53,7 +53,7 @@ onekit preview
 onekit test
 ```
 
-The create command generates a Vite-compatible TypeScript starter by default. Use `--javascript` or `--template js` for a JavaScript starter. For a generated Vite project, `onekit build` delegates to the project `build` script because the starter entrypoint is `src/main.ts` or `src/main.js`; a custom `--out-dir <directory>` is forwarded as Vite's `--outDir` option. For a library project with `source`, `src/index.ts`, or `src/index.js`, it uses OneKit's bundle builder, which emits bundles plus `.d.ts` types and cleans stale output artifacts. A Vite app (build script running `vite build`, or `index.html` with a Vite config/dependency) always delegates to its build script even if it also has `src/index.ts`; declare `source` in `package.json` to explicitly opt into library mode. `onekit dev` delegates to the project `dev` script, `onekit preview` requires a `dist` directory and delegates to the `preview` script, and `onekit test` delegates to the project `test` script while preserving the child process exit code. Use `--cwd <directory>` to run commands from another project and pass additional arguments after the command.
+The create command generates a Vite-compatible TypeScript starter by default. Use `--javascript` or `--template js` for a JavaScript starter. For a generated Vite project, `onekit build` delegates to the project `build` script because the starter entrypoint is `src/main.ts` or `src/main.js`; a custom `--out-dir <directory>` is forwarded as Vite's `--outDir` option. For a library project with `source`, `src/index.ts`, or `src/index.js`, it uses OneKit's bundle builder, which emits bundles plus `.d.ts` types and cleans stale output artifacts. The output `package.json` rewrites the source `exports` map to the files the build emitted: concrete subpath entries are bundled as additional `<subpath>.esm.js`/`.cjs` outputs with their `types`/`import`/`require`/`browser` conditions preserved, asset targets (such as CSS) are copied into the output, and pattern (`*`) or missing-target entries are dropped with a warning instead of shipping paths that cannot resolve. A Vite app (build script running `vite build`, or `index.html` with a Vite config/dependency) always delegates to its build script even if it also has `src/index.ts`; declare `source` in `package.json` to explicitly opt into library mode. `onekit dev` delegates to the project `dev` script, `onekit preview` requires a `dist` directory and delegates to the `preview` script, and `onekit test` delegates to the project `test` script while preserving the child process exit code. Use `--cwd <directory>` to run commands from another project and pass additional arguments after the command.
 
 ```bash
 onekit dev --cwd ./my-app -- --host 0.0.0.0
@@ -1067,7 +1067,7 @@ view.unmount();
 cleanup();
 ```
 
-The `onekit-js/query` entry point provides a framework-neutral `QueryClient` with request deduplication, stale-time reads, subscribers, manual `setData()`, invalidation, removal, cache clearing, retry, cancellation, mutation lifecycle hooks, and shared cache tags. It is intentionally a small primitive rather than a replacement for a server-state ecosystem.
+The `onekit-js/query` entry point provides a framework-neutral `QueryClient` with request deduplication, stale-time reads, subscribers, manual `setData()`, invalidation, removal, cache clearing, retry, cancellation, mutation lifecycle hooks, shared cache tags, opt-in cache eviction, and an opt-in serial mutation queue. It is intentionally a small primitive rather than a replacement for a server-state ecosystem.
 
 ```ts
 const queries = createQueryClient();
@@ -1098,6 +1098,21 @@ await queries.mutate(
     onSuccess: () => queries.invalidateQueries(["users"]),
   },
 );
+```
+
+Cache growth is unbounded by default. Opt in to eviction with `gcTime` (evict an entry after it has had no subscribers and no in-flight load for that many milliseconds; reads, writes, and fetches count as use and restart the window) and/or `maxEntries` (a soft cap that evicts least-recently-used inactive entries first). Subscribed and in-flight entries are never evicted, so the cache can temporarily exceed `maxEntries` while entries are active. A per-query `gcTime` overrides the client value, and `gcTime: Infinity` pins an entry:
+
+```ts
+const bounded = createQueryClient({ gcTime: 5 * 60_000, maxEntries: 200 });
+await bounded.fetch(["report", id], loadReport, { gcTime: 30_000 });
+await bounded.fetch(["settings"], loadSettings, { gcTime: Infinity });
+```
+
+Mutations run concurrently by default. Pass `queue: true` to run a mutation serially behind earlier queued mutations, or `queue: "<scope>"` to serialize only within a named scope (different scopes run in parallel). The whole pipeline — `onMutate`, the optimistic update, retries, and the settled callbacks — holds the queue slot, so a queued mutation's optimistic update applies on top of the previous mutation's committed or rolled-back value. `createQueryClient({ mutationQueue: true })` makes serial execution the client default; `queue: false` opts a single mutation out. Aborting a mutation while it is still queued rejects it without running hooks or its optimistic update. The queue is in-memory only; it is not persisted or shared across tabs.
+
+```ts
+await queries.mutate({ id }, { queue: "todos", mutationFn: saveTodo });
+await queries.mutate({ id }, { queue: "todos", mutationFn: publishTodo });
 ```
 
 A client can persist settled query state and revalidate remembered loaders after browser focus or network reconnect. Persistence is best-effort: use a storage adapter appropriate for the application, avoid storing secrets, and create one client per SSR request. The adapter may be synchronous or asynchronous. For browser caches that should not compete with the limited quota of Web Storage, OneKit also provides an optional IndexedDB adapter. It is safe to construct during SSR; on runtimes without IndexedDB, reads return `null` and writes become no-ops.
