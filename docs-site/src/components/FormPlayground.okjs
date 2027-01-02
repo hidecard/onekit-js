@@ -1,0 +1,132 @@
+<script lang="ts">
+// Live form specimen — createForm validation, as a .okjs single-file
+// component. The template owns the markup (ok-on.input /
+// ok-on.focusout / ok-on.submit.prevent, ok-bind.disabled,
+// interpolation for errors and status); createForm owns the state.
+//
+// Sanitizer note: the template engine strips attributes outside its
+// allowlist, so label "for" and input "autocomplete" cannot be
+// declared in the template. Inputs carry aria-label instead, and
+// mounted() restores the label association + autocomplete values.
+import { createForm } from 'getonekit/forms';
+
+const BTN =
+  'inline-flex items-center justify-center rounded-lg px-3.5 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50';
+const BTN_PRIMARY = `${BTN} bg-brand-600 text-white hover:bg-brand-500`;
+const BTN_GHOST = `${BTN} border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800`;
+const INPUT =
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
+
+export default {
+  name: 'FormPlayground',
+
+  data: () => ({
+    nameError: '',
+    emailError: '',
+    nameErrorClass: 'mt-1 min-h-5 text-sm text-red-600 dark:text-red-400 invisible',
+    emailErrorClass: 'mt-1 min-h-5 text-sm text-red-600 dark:text-red-400 invisible',
+    submitting: false,
+    status: '',
+    btnPrimary: BTN_PRIMARY,
+    btnGhost: BTN_GHOST,
+    inputCls: INPUT,
+  }),
+
+  methods: {
+    syncFromForm(this: any) {
+      const form = this._form;
+      const renderField = (field: 'name' | 'email') => {
+        const message = form.state.touched[field] ? form.state.errors[field] : undefined;
+        this.state[`${field}Error`] = message ?? '';
+        // Reserve the error line's height: showing it on blur must not
+        // shift layout between mousedown and mouseup and eat the
+        // Submit click.
+        this.state[`${field}ErrorClass`] =
+          `mt-1 min-h-5 text-sm text-red-600 dark:text-red-400${message ? '' : ' invisible'}`;
+      };
+      renderField('name');
+      renderField('email');
+      this.state.submitting = form.state.submitting;
+    },
+    onFieldInput(this: any, event: Event) {
+      const input = event.target as HTMLInputElement;
+      const field = input.dataset.field as 'name' | 'email' | undefined;
+      if (field) this._form.setField(field, input.value);
+    },
+    onFieldFocusOut(this: any, event: Event) {
+      const input = event.target as HTMLInputElement;
+      const field = input.dataset.field as 'name' | 'email' | undefined;
+      if (field) {
+        this._form.touch(field);
+        void this._form.validate();
+      }
+    },
+    onSubmit(this: any) {
+      const form = this._form;
+      (['name', 'email'] as const).forEach((field) => form.touch(field));
+      void form
+        .submit(async (values: { name: string; email: string }) => {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          this.state.status = `Saved ${values.name} <${values.email}>`;
+        })
+        .then((ok: boolean) => {
+          if (!ok) this.state.status = 'Fix the errors above, then submit again.';
+        });
+    },
+    onReset(this: any) {
+      this._form.reset();
+      // The component root element is the form itself.
+      (this.element as HTMLFormElement | null)?.reset?.();
+      this.state.status = '';
+      this.syncFromForm();
+    },
+  },
+
+  mounted(this: any) {
+    this._form = createForm({ email: '', name: '' }, (values: { email: string; name: string }) => {
+      const errors: { email?: string; name?: string } = {};
+      if (!values.name.trim()) errors.name = 'Name is required';
+      if (!values.email.includes('@')) errors.email = 'Enter a valid email';
+      return errors;
+    });
+    this._unsubscribe = this._form.subscribe(() => this.syncFromForm());
+    this.syncFromForm();
+    // Restore attributes the template sanitizer strips (see header).
+    const root = this.element as HTMLElement | null;
+    // The component root element is the form itself; the template
+    // sanitizer strips the novalidate attribute, so set it here.
+    if (root instanceof HTMLFormElement) root.noValidate = true;
+    root?.querySelectorAll('label[data-for]').forEach((label) => {
+      (label as HTMLLabelElement).htmlFor = (label as HTMLElement).dataset.for ?? '';
+    });
+    root?.querySelectorAll('input[data-autocomplete]').forEach((input) => {
+      (input as HTMLInputElement).autocomplete =
+        (input as HTMLElement).dataset.autocomplete ?? '';
+    });
+  },
+
+  unmounted(this: any) {
+    this._unsubscribe?.();
+  },
+};
+</script>
+
+<template>
+  <form ok-on.submit.prevent="onSubmit()" ok-on.input="onFieldInput($event)" ok-on.focusout="onFieldFocusOut($event)" class="space-y-4">
+    <div>
+      <label data-for="pg-name" class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Name</label>
+      <input id="pg-name" data-field="name" data-autocomplete="name" ok-bind.class="inputCls" type="text" placeholder="Arkar Yan" aria-label="Name" />
+      <p ok-bind.class="nameErrorClass">{{nameError}}</p>
+    </div>
+    <div>
+      <label data-for="pg-email" class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Email</label>
+      <input id="pg-email" data-field="email" data-autocomplete="email" ok-bind.class="inputCls" type="email" placeholder="you@example.com" aria-label="Email" />
+      <p ok-bind.class="emailErrorClass">{{emailError}}</p>
+    </div>
+    <div class="flex items-center gap-3">
+      <button type="submit" ok-bind.class="btnPrimary" ok-bind.disabled="submitting">{{submitting ? 'Submitting…' : 'Submit'}}</button>
+      <button type="button" ok-on.click="onReset()" ok-bind.class="btnGhost">Reset</button>
+      <p class="text-sm text-slate-500 dark:text-slate-400" role="status">{{status}}</p>
+    </div>
+  </form>
+</template>

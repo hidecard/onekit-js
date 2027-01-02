@@ -1,0 +1,88 @@
+<script lang="ts">
+// Live cart specimen — computed subtotal/tax/total derivations, as a
+// .okjs single-file component. Rows render through ok-html for the
+// same ok-for limitation documented in TodoPlayground.okjs (directives
+// inside repeated items do not attach); quantity buttons delegate to
+// the container, and the totals are template interpolation.
+import { computed, effect } from 'getonekit/reactive';
+
+const BTN_GHOST =
+  'inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800';
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+interface CartItem { name: string; price: number; quantity: number }
+
+export default {
+  name: 'CartPlayground',
+
+  data: () => ({
+    items: [
+      { name: 'Keyboard', price: 49, quantity: 1 },
+      { name: 'Mouse', price: 25, quantity: 2 },
+      { name: 'USB-C cable', price: 9, quantity: 3 },
+    ] as CartItem[],
+    rowsHtml: '',
+    subtotalText: '',
+    taxText: '',
+    totalText: '',
+  }),
+
+  methods: {
+    onRowsClick(this: any, event: Event) {
+      const target = (event.target as HTMLElement).closest<HTMLElement>('[data-inc],[data-dec]');
+      if (!target) return;
+      const inc = target.dataset.inc;
+      const index = Number(inc ?? target.dataset.dec);
+      const item = (this.state.items as CartItem[])[index];
+      if (!item) return;
+      item.quantity = Math.max(0, item.quantity + (inc !== undefined ? 1 : -1));
+    },
+  },
+
+  mounted(this: any) {
+    const money = (n: number) => `$${n.toFixed(2)}`;
+    const subtotal = computed(() =>
+      (this.state.items as CartItem[]).reduce((sum, item) => sum + item.price * item.quantity, 0),
+    );
+    const tax = computed(() => Math.round(subtotal.value * 0.05 * 100) / 100);
+    const total = computed(() => subtotal.value + tax.value);
+    this._stopEffect = effect(() => {
+      const items = this.state.items as CartItem[];
+      this.state.rowsHtml = items
+        .map(
+          (item, index) => `
+      <div class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+        <span class="flex-1 text-sm font-medium text-slate-800 dark:text-slate-100">${escapeHtml(item.name)}
+          <span class="text-slate-400">· ${money(item.price)}</span></span>
+        <button type="button" data-dec="${index}" class="${BTN_GHOST} !px-2.5 !py-1" aria-label="Decrease ${escapeHtml(item.name)}">−</button>
+        <span class="min-w-8 text-center font-mono text-sm font-semibold">${item.quantity}</span>
+        <button type="button" data-inc="${index}" class="${BTN_GHOST} !px-2.5 !py-1" aria-label="Increase ${escapeHtml(item.name)}">+</button>
+        <span class="min-w-16 text-right font-mono text-sm">${money(item.price * item.quantity)}</span>
+      </div>`,
+        )
+        .join('');
+      this.state.subtotalText = money(subtotal.value);
+      this.state.taxText = money(tax.value);
+      this.state.totalText = money(total.value);
+    });
+  },
+
+  unmounted(this: any) {
+    this._stopEffect?.();
+  },
+};
+</script>
+
+<template>
+  <div>
+    <div ok-html="rowsHtml" ok-on.click="onRowsClick($event)" class="space-y-2"></div>
+    <div class="mt-4 space-y-1 border-t border-slate-200 pt-3 text-sm dark:border-slate-800">
+      <div class="flex justify-between"><span class="text-slate-500">Subtotal (computed)</span><span class="font-mono font-semibold">{{subtotalText}}</span></div>
+      <div class="flex justify-between"><span class="text-slate-500">Tax 5% (computed)</span><span class="font-mono font-semibold">{{taxText}}</span></div>
+      <div class="flex justify-between text-base"><span class="font-semibold text-slate-900 dark:text-white">Total (computed)</span><span class="font-mono font-bold text-brand-600 dark:text-brand-300">{{totalText}}</span></div>
+    </div>
+  </div>
+</template>

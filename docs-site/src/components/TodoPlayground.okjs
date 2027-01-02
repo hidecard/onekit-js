@@ -1,0 +1,102 @@
+<script lang="ts">
+// Live todo specimen — reactive list + computed remaining count, as a
+// .okjs single-file component.
+//
+// Why the list itself is ok-html instead of ok-for: in the current
+// template engine, directive attributes inside an ok-for item are
+// stripped before the item template is cloned, so ok-bind.checked,
+// ok-model and ok-on inside a repeated item never attach (verified
+// against getonekit@3.2.1). The rows therefore render through the
+// ok-html directive registered in App.okjs, with change/click
+// delegation on the list container — the same markup and behavior as
+// the previous innerHTML version. The form above the list is plain
+// template syntax (ok-model + ok-on.submit.prevent).
+import { computed, effect } from 'getonekit/reactive';
+
+interface Todo { id: number; title: string; done: boolean }
+
+const BTN =
+  'inline-flex items-center justify-center rounded-lg px-3.5 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50';
+const BTN_PRIMARY = `${BTN} bg-brand-600 text-white hover:bg-brand-500`;
+const INPUT =
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+export default {
+  name: 'TodoPlayground',
+
+  data: () => ({
+    items: [
+      { id: 1, title: 'npm i getonekit', done: true },
+      { id: 2, title: 'Read the Reactive State page', done: false },
+      { id: 3, title: 'Ship something with OneKit', done: false },
+    ] as Todo[],
+    draft: '',
+    listHtml: '',
+    summary: '',
+    btnPrimary: BTN_PRIMARY,
+    inputCls: INPUT,
+  }),
+
+  methods: {
+    add(this: any) {
+      const title = String(this.state.draft).trim();
+      if (!title) return;
+      this.state.items.push({ id: Date.now(), title, done: false });
+      this.state.draft = '';
+      this.element?.querySelector('[data-todo-input]')?.focus();
+    },
+    onListChange(this: any, event: Event) {
+      const target = event.target as HTMLInputElement;
+      const id = Number(target.dataset.toggle);
+      const item = (this.state.items as Todo[]).find((todo) => todo.id === id);
+      if (item) item.done = target.checked;
+    },
+    onListClick(this: any, event: Event) {
+      const id = Number((event.target as HTMLElement).closest<HTMLElement>('[data-remove]')?.dataset.remove);
+      if (id) this.state.items = (this.state.items as Todo[]).filter((todo) => todo.id !== id);
+    },
+  },
+
+  mounted(this: any) {
+    const remaining = computed(
+      () => (this.state.items as Todo[]).filter((item) => !item.done).length,
+    );
+    this._stopEffect = effect(() => {
+      const items = this.state.items as Todo[];
+      this.state.listHtml = items.length
+        ? items
+            .map(
+              (item) => `
+        <li class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+          <input type="checkbox" data-toggle="${item.id}" ${item.done ? 'checked' : ''}
+            class="h-4 w-4 accent-brand-600" aria-label="Toggle ${escapeHtml(item.title)}" />
+          <span class="flex-1 text-sm ${item.done ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-slate-100'}">${escapeHtml(item.title)}</span>
+          <button type="button" data-remove="${item.id}" class="text-sm font-medium text-slate-400 hover:text-red-500" aria-label="Remove ${escapeHtml(item.title)}">Remove</button>
+        </li>`,
+            )
+            .join('')
+        : '<li class="text-sm text-slate-500">Your list is clear.</li>';
+      this.state.summary = `${remaining.value} remaining · ${items.length} total`;
+    });
+  },
+
+  unmounted(this: any) {
+    this._stopEffect?.();
+  },
+};
+</script>
+
+<template>
+  <div>
+    <form ok-on.submit.prevent="add()" class="flex gap-2">
+      <input data-todo-input ok-model="draft" ok-bind.class="inputCls" type="text" placeholder="Add a task…" aria-label="New task" />
+      <button type="submit" ok-bind.class="btnPrimary">Add</button>
+    </form>
+    <ul ok-html="listHtml" ok-on.change="onListChange($event)" ok-on.click="onListClick($event)" class="mt-4 space-y-2"></ul>
+    <p class="mt-4 text-sm text-slate-500 dark:text-slate-400">{{summary}}</p>
+  </div>
+</template>

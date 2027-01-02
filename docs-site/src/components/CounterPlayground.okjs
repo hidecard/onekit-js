@@ -1,0 +1,62 @@
+<script lang="ts">
+// Live counter specimen — reactive state + effect + watch, as a .okjs
+// single-file component. Mounted by App.okjs into the playground
+// placeholder on pages that include the counter block.
+import { effect, watch } from 'getonekit/reactive';
+
+export default {
+  name: 'CounterPlayground',
+
+  data: () => ({
+    count: 0,
+    runs: 0,
+    last: '—',
+  }),
+
+  methods: {
+    increment(this: any) {
+      this.state.count += 1;
+    },
+    decrement(this: any) {
+      this.state.count -= 1;
+    },
+    reset(this: any) {
+      this.state.count = 0;
+    },
+  },
+
+  mounted(this: any) {
+    // effect runs once immediately and again on every count change;
+    // watch reports the previous -> next transition.
+    this._runCount = 0;
+    this._stopEffect = effect(() => {
+      void this.state.count;
+      this._runCount += 1;
+      this.state.runs = this._runCount;
+    });
+    this._stopWatch = watch(
+      () => this.state.count,
+      (next: unknown, previous: unknown) => {
+        this.state.last = `${String(previous)} → ${String(next)}`;
+      },
+    );
+  },
+
+  unmounted(this: any) {
+    this._stopEffect?.();
+    this._stopWatch?.();
+  },
+};
+</script>
+
+<template>
+  <div class="flex flex-wrap items-center gap-4">
+    <div class="flex items-center gap-2">
+      <button type="button" ok-on.click="decrement()" class="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800" aria-label="Decrement">−</button>
+      <span class="min-w-16 text-center font-mono text-3xl font-bold text-slate-900 dark:text-white">{{count}}</span>
+      <button type="button" ok-on.click="increment()" class="inline-flex items-center justify-center rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" aria-label="Increment">+</button>
+    </div>
+    <button type="button" ok-on.click="reset()" class="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Reset</button>
+    <p class="text-sm text-slate-500 dark:text-slate-400">effect runs: <span class="font-mono font-semibold">{{runs}}</span> · last change: <span class="font-mono font-semibold">{{last}}</span></p>
+  </div>
+</template>

@@ -1,0 +1,73 @@
+<script lang="ts">
+// Live query specimen — QueryClient cache, as a .okjs single-file
+// component. Buttons and output are template syntax; the output
+// element is a div with pre-wrap because the template sanitizer
+// strips pre/code elements.
+import { createQueryClient } from 'getonekit/query';
+
+const BTN =
+  'inline-flex items-center justify-center rounded-lg px-3.5 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50';
+const BTN_PRIMARY = `${BTN} bg-brand-600 text-white hover:bg-brand-500`;
+const BTN_GHOST = `${BTN} border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800`;
+
+export default {
+  name: 'QueryPlayground',
+
+  data: () => ({
+    runs: 0,
+    fetching: false,
+    output: 'No data yet — fetch once, then fetch again inside staleTime (10s).',
+    btnPrimary: BTN_PRIMARY,
+    btnGhost: BTN_GHOST,
+  }),
+
+  methods: {
+    onInvalidate(this: any) {
+      this._queries.invalidateQueries(['profile']);
+      this.state.output = 'Cache invalidated — the next fetch will run the loader again.';
+    },
+    onFetch(this: any) {
+      this.state.fetching = true;
+      const started = performance.now();
+      void this._queries
+        .fetch(['profile'], this._loadProfile, { staleTime: 10_000 })
+        .then((data: { name: string; fetchedAt: string }) => {
+          const ms = Math.max(0, Math.round(performance.now() - started));
+          this.state.runs = this._loaderRuns;
+          this.state.output = `${JSON.stringify(data, null, 2)}\n// resolved in ${ms}ms ${ms < 50 ? '(cache hit)' : '(loader ran)'}`;
+        })
+        .catch((error: unknown) => {
+          this.state.output = `Error: ${error instanceof Error ? error.message : String(error)}`;
+        })
+        .finally(() => {
+          this.state.fetching = false;
+        });
+    },
+  },
+
+  mounted(this: any) {
+    this._queries = createQueryClient({ gcTime: 60_000, maxEntries: 50 });
+    this._loaderRuns = 0;
+    this._loadProfile = async (): Promise<{ name: string; fetchedAt: string }> => {
+      this._loaderRuns += 1;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return { name: 'OneKit developer', fetchedAt: new Date().toLocaleTimeString() };
+    };
+  },
+
+  unmounted(this: any) {
+    this._queries?.dispose();
+  },
+};
+</script>
+
+<template>
+  <div>
+    <div class="flex flex-wrap items-center gap-3">
+      <button type="button" ok-on.click="onFetch()" ok-bind.class="btnPrimary" ok-bind.disabled="fetching">Fetch profile</button>
+      <button type="button" ok-on.click="onInvalidate()" ok-bind.class="btnGhost">Invalidate cache</button>
+      <p class="text-sm text-slate-500 dark:text-slate-400">loader runs: <span class="font-mono font-semibold">{{runs}}</span></p>
+    </div>
+    <div class="mt-4 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-100 p-3 font-mono text-[13px] text-slate-700 dark:bg-slate-900 dark:text-slate-200">{{output}}</div>
+  </div>
+</template>
