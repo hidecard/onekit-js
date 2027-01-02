@@ -1,6 +1,20 @@
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve as resolvePath } from 'node:path';
-import * as typescript from 'typescript';
+import { createRequire } from 'node:module';
+// typescript is an optional peer dependency; load lazily so importing
+// getonekit/vite works without it (only .okjs transform needs it).
+type TypeScriptModule = typeof import('typescript');
+let typescriptCache: TypeScriptModule | undefined;
+function loadTypeScript(): TypeScriptModule {
+  if (!typescriptCache) {
+    try {
+      typescriptCache = createRequire(import.meta.url)('typescript') as TypeScriptModule;
+    } catch {
+      throw new Error('OneKit Vite plugin .okjs transform needs TypeScript (optional peer dependency). Install it: npm i -D typescript');
+    }
+  }
+  return typescriptCache;
+}
 import { compileOkjs } from './okjs';
 import { createFileRouteAssociations, createFileRouteManifest, findFileRouteConflicts } from './modules/file-routes';
 import { prerenderRoutes, type PrerenderPaths, type PrerenderRenderContext, type PrerenderValue, type PrerenderedPage } from './modules/prerender';
@@ -76,6 +90,7 @@ type ComponentBoundary = 'client' | 'server' | 'shared';
 
 function compileOkjsForVite(source: string, id: string): { code: string; map: null } {
   const compiled = compileOkjs(source, id);
+  const typescript = loadTypeScript();
   const transpiled = typescript.transpileModule(compiled.code, {
     compilerOptions: {
       module: typescript.ModuleKind.ESNext,
