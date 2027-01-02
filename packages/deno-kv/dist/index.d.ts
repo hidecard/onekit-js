@@ -1,4 +1,4 @@
-import type { ISRCache, ISRCacheLock, ISRKeyValueStore, SerializedISRCacheOptions } from 'onekit-js/isr';
+import type { ISRCache, ISRCacheLock, ISRKeyValueStore, SerializedISRCacheOptions } from '@zepalang/onekit-js/isr';
 type DenoKvKeyPart = string | number | bigint | boolean;
 type DenoKvKey = readonly DenoKvKeyPart[];
 export interface DenoKVEntry<T> {
@@ -68,5 +68,5 @@ export declare function createDenoKVISRAdapters(kv: DenoKVClient, options?: Deno
     cache: ISRCache;
     lock: ISRCacheLock;
 };
-export type { ISRCache, ISRCacheLease, ISRCacheLock, ISRKeyValueStore, ISRLockOptions, ISRPageEntry } from 'onekit-js/isr';
+export type { ISRCache, ISRCacheLease, ISRCacheLock, ISRKeyValueStore, ISRLockOptions, ISRPageEntry } from '@zepalang/onekit-js/isr';
 //# sourceMappingURL=index.d.ts.map
