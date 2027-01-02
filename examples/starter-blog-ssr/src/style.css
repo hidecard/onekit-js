@@ -1,0 +1,33 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 2rem 1rem; background: #eef1fb; color: #172033; }
+.card { max-width: 26rem; margin: 0 auto; padding: 2rem; background: #fff; border: 1px solid #dbe2ff; border-radius: 1rem; }
+.card.wide { max-width: 42rem; }
+.eyebrow { margin: 0; color: #5757d5; font-size: .78rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+h1 { margin: .4rem 0 1rem; }
+h2 { margin: .2rem 0; font-size: 1.15rem; }
+label { display: block; margin: 1rem 0 .3rem; font-weight: 600; }
+input[type="text"], input[type="email"], input[type="password"] { width: 100%; padding: .65rem .8rem; margin-top: .3rem; border: 1px solid #c7d0ef; border-radius: .5rem; font: inherit; background: inherit; color: inherit; }
+button { padding: .65rem 1.1rem; border: 0; border-radius: .5rem; background: #5757d5; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .55; cursor: wait; }
+button.ghost { background: transparent; color: #5757d5; border: 1px solid #c7d0ef; padding: .45rem .8rem; }
+button.danger { color: #c0392b; }
+form button[type="submit"] { margin-top: 1rem; }
+.row { display: flex; gap: .6rem; align-items: center; }
+.row input { flex: 1; }
+.row-between { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+.list { list-style: none; padding: 0; margin: 1.2rem 0; display: grid; gap: .6rem; }
+.list li { display: flex; gap: .7rem; align-items: center; padding: .7rem .9rem; border: 1px solid #e3e8fb; border-radius: .6rem; }
+.list li span { flex: 1; }
+.done { text-decoration: line-through; opacity: .6; }
+.error { color: #c0392b; margin: .3rem 0 0; font-size: .92rem; }
+.status { min-height: 1.2em; }
+.hint { color: #5b6478; font-size: .92rem; }
+.excerpt { font-size: 1.1rem; color: #3c465e; }
+a { color: #5757d5; }
+@media (prefers-color-scheme: dark) {
+  body { background: #0d1120; color: #e8ebf8; }
+  .card { background: #161c33; border-color: #2a3358; }
+  .list li { border-color: #2a3358; }
+  .hint, .excerpt { color: #a7b0cc; }
+}
