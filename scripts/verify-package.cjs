@@ -4,17 +4,37 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
+// Mirror of lib/cli/spawn-npm.js (canonical): spawning npm.cmd with
+// shell:false throws EINVAL on Windows Node >= 20.12, so run npm's CLI
+// entry with the current Node binary instead. This script is CJS and
+// cannot reliably require() the ESM helper, hence the small mirror.
+function execNpm(args, options) {
+  const dir = path.dirname(process.execPath);
+  const candidates = [
+    process.env.npm_execpath,
+    path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ];
+  const npmCli = candidates.find(c => c && c.endsWith('npm-cli.js') && fs.existsSync(c));
+  if (npmCli) return execFileSync(process.execPath, [npmCli, ...args], options);
+  if (process.platform === 'win32') {
+    const quote = v => `"${String(v).replace(/"/g, '\\"')}"`;
+    return execFileSync(['npm.cmd', ...args.map(quote)].join(' '), [], { ...options, shell: true });
+  }
+  return execFileSync('npm', args, options);
+}
+
 const repo = path.resolve(__dirname, '..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'onekit-package-'));
 // Build generated library and Vite subpath artifacts before packing. This keeps
 // clean CI checkouts equivalent to local release builds.
-execFileSync('npm', ['run', 'build'], { cwd: repo, stdio: 'inherit' });
-const tarball = execFileSync('npm', ['pack', '--silent'], { cwd: repo, encoding: 'utf8' }).trim().split(/\r?\n/).pop();
+execNpm(['run', 'build'], { cwd: repo, stdio: 'inherit' });
+const tarball = execNpm(['pack', '--silent'], { cwd: repo, encoding: 'utf8' }).trim().split(/\r?\n/).pop();
 const tarballPath = path.join(repo, tarball);
 
 try {
-  execFileSync('npm', ['init', '-y'], { cwd: temp, stdio: 'ignore' });
-  execFileSync('npm', ['install', '--ignore-scripts', tarballPath], { cwd: temp, stdio: 'inherit' });
+  execNpm(['init', '-y'], { cwd: temp, stdio: 'ignore' });
+  execNpm(['install', '--ignore-scripts', tarballPath], { cwd: temp, stdio: 'inherit' });
 
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import * as OneKit from 'onekit-js';
@@ -71,7 +91,7 @@ try {
     if (typeof CJSErgonomics.state !== 'function') throw new Error('CJS ergonomics subpath export missing');
   `], { cwd: temp, stdio: 'inherit' });
 
-  execFileSync('node', [path.join(temp, 'node_modules', 'onekit-js', 'bin', 'onekit.js'), '--help'], {
+  execFileSync(process.execPath, [path.join(temp, 'node_modules', 'onekit-js', 'bin', 'onekit.js'), '--help'], {
     cwd: temp,
     stdio: 'inherit'
   });

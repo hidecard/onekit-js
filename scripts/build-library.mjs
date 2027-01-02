@@ -24,13 +24,16 @@ await rm(distDir, { recursive: true, force: true });
 await mkdir(distDir, { recursive: true });
 
 const { rollup } = await import('rollup');
-const config = (await import('../rollup.config.js')).default;
-const bundle = await rollup(config);
-
-try {
-  for (const output of config.output) await bundle.write(output);
-} finally {
-  await bundle.close();
+const configs = (await import('../rollup.config.js')).default;
+for (const config of Array.isArray(configs) ? configs : [configs]) {
+  const bundle = await rollup(config);
+  try {
+    for (const output of Array.isArray(config.output) ? config.output : [config.output]) {
+      await bundle.write(output);
+    }
+  } finally {
+    await bundle.close();
+  }
 }
 
 // Per-subpath runtime entries + NodeNext-ready declarations (.d.ts/.d.cts).
