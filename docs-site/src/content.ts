@@ -44,10 +44,10 @@ export const PAGES: Page[] = [
     path: '/',
     title: 'Introduction',
     section: 'Get Started',
-    description: 'OneKit JS is a TypeScript-first framework with its own runtime — reactive UI, router, store, query, forms, SSR and deployment adapters in one package.',
+    description: 'OneKit JS is a TypeScript-first reactive UI runtime — router, store, query and forms in one package, with SSR and deployment adapters labelled Experimental.',
     keywords: 'onekit introduction overview framework reactive typescript getonekit',
     blocks: [
-      p('<strong>OneKit JS</strong> is a full-stack JavaScript/TypeScript framework with its own runtime — reactive UI, router, store, QueryClient, forms, SSR/prerender, security helpers and deployment adapters in <strong>one package</strong> with granular entrypoints. There is no React, Vue or Svelte dependency underneath.'),
+      p('<strong>OneKit JS</strong> is a TypeScript-first reactive UI runtime with router, store, QueryClient, forms and security helpers in <strong>one package</strong> with granular entrypoints, plus a Fetch-compatible server API. SSR string rendering has a Stable baseline; streaming SSR, prerender/SSG, ISR, RSC-style records and edge/deployment adapters are <strong>Experimental</strong>. There is no React, Vue or Svelte dependency underneath, and it is not a drop-in React, Next.js or NestJS replacement.'),
       p('You can start with a single <code>reactive</code> object and grow into component-, route- and server-based projects without adopting a large runtime or a prescribed architecture. This documentation site is itself built with OneKit + Tailwind CSS — the counter below, the routing, the search and the theme toggle are all live OneKit state.'),
       code('bash', 'npm i getonekit', 'Install'),
       play('counter', 'Live: reactive counter', 'Powered by <code>reactive()</code> + <code>effect()</code> from <code>getonekit/reactive</code>, running on this page right now.'),
@@ -73,8 +73,8 @@ export const PAGES: Page[] = [
         '<strong>Myanmar-first learning path.</strong> OneKit ships with Myanmar documentation and a course ladder (AtuThin + Mm Code) that global frameworks do not have.',
       ]),
       h2('requirements', 'Requirements'),
-      p('Node.js <strong>&gt;= 20.19</strong> for the library, CLI and generated starter projects (which use Vite 7). TypeScript declarations ship in the package — no separate <code>@types</code> package is needed. OneKit is MIT licensed.'),
-      tip('New here?', 'Follow <a href="/installation">Installation</a> then the <a href="/quick-start">Quick Start</a> — you will have a running app in about five minutes.'),
+      p('Node.js floor is split: the library and CLI need <strong>&gt;= 20.19</strong> (<code>engines: &gt;=20.19</code>), while generated starter projects use Vite 7 and declare <code>engines: ^20.19.0 || &gt;=22.12.0</code> — so starter development/build needs Node 20.19+ on the 20 line, or 22.12+ (Node 18/21 and 22.0–22.11 are not supported for the starter toolchain). TypeScript declarations ship in the package — no separate <code>@types</code> package is needed. OneKit is MIT licensed.'),
+      tip('New here?', 'Follow <a href="/installation">Installation</a>, the <a href="/quick-start">Quick Start</a>, then the <a href="/recommended-path">Recommended Path</a> — the minimal API set and default workflow, with Stable vs Experimental labels.'),
     ],
   },
   {
@@ -116,6 +116,7 @@ onekit create my-app`),
       p('The renderer filters user-controlled URL/event/style values by policy, but never pass untrusted input to raw-markup helpers.'),
       h2('bundle-size', 'Bundle size, honestly'),
       p('The full root bundle is not small: <code>dist/onekit.esm.min.js</code> is about 188 KB (~58 KB gzip). ESM consumers get per-module output with a truthful <code>sideEffects</code> allowlist, so tree-shaking works — importing only <code>{ reactive, effect }</code> measures roughly <strong>4.0 KB minified / 1.7 KB gzip</strong> (Rollup). Prefer subpath imports such as <code>getonekit/reactive</code> in size-sensitive code.'),
+      p('Install footprint, measured: a clean <code>npm i getonekit</code> installs <strong>2 packages, ~12 MB</strong> of <code>node_modules</code> (from 3.2.2; Rollup + TypeScript for CLI library builds are optional peers). The runtime bundle is tree-shaken: reactive-only imports measure <strong>~4 KB minified</strong>.'),
       h2('version', 'Version'),
       p('This documentation covers <strong>getonekit 3.2.1</strong>. Pin the exact version you tested. Release notes are on the <a href="/changelog">Changelog</a> page.'),
     ],
@@ -204,10 +205,149 @@ effect(() => {
       play('todo', 'Live: todo mini-app', 'A reactive list with a <code>computed()</code> remaining count. Add, toggle and remove items — the summary updates itself.'),
       h2('next-steps', 'Next steps'),
       list([
+        '<a href="/recommended-path">Recommended Path</a> — the minimal API set and default workflow from here.',
         '<a href="/reactive">Reactive State</a> — the model underneath everything.',
         '<a href="/components">Components</a> and <a href="/templates">Templates &amp; Directives</a> — structure your UI.',
         '<a href="/router">Router</a>, <a href="/store">Store</a> and <a href="/data-fetching">Data Fetching</a> — grow into a full app.',
       ]),
+    ],
+  },
+  {
+    path: '/recommended-path',
+    title: 'Recommended Path',
+    section: 'Get Started',
+    description: 'The minimal OneKit API set and the default workflow: install, create, reactive state, component/template, router with loaders, store, then build and test.',
+    keywords: 'recommended path minimal api workflow install create reactive component template router loader loading error store build test stable experimental',
+    blocks: [
+      p('OneKit has 27 entrypoints and 950 documented exports — you do not need most of them. This page is the opinionated default: a small API set, in the order you would normally adopt it, with each piece labelled <strong>Stable</strong> or <strong>Experimental</strong>. Every example is copied from the existing guides on this site.'),
+      h2('minimal-api-set', 'The minimal API set'),
+      table(['Step', 'Learn these', 'Label'], [
+        ['Reactive state', '<code>reactive</code>, <code>effect</code>, <code>computed</code> (or the beginner layer: <code>state</code>, <code>derive</code>, <code>watchEffect</code>)', '<strong>Stable</strong>'],
+        ['Component + template', '<code>createApp</code> with a <code>template</code>, or <code>defineComponent</code> / <code>register</code> / <code>create</code> / <code>mount</code>; <code>{{…}}</code>, <code>ok-if</code>, <code>ok-for</code>, <code>ok-model</code>, <code>ok-on</code>', '<strong>Stable</strong>'],
+        ['Router + data', '<code>createRouter</code>, route <code>loader</code>, <code>createRouterView</code>, <code>createLoadingBoundary</code>, <code>createErrorBoundary</code>', '<strong>Stable</strong> baseline'],
+        ['Shared state', '<code>defineStore</code> (state, getters, actions, <code>$patch</code>/<code>$reset</code>/<code>$subscribe</code>)', '<strong>Stable</strong>'],
+        ['Server data cache', '<code>createQueryClient</code> — only when loaders/direct fetches need dedupe, stale-time or invalidation', '<strong>Stable</strong> baseline'],
+        ['Forms', '<code>createForm</code> — only when a form needs typed values and validation', '<strong>Stable</strong>'],
+        ['SSR / prerender / ISR / edge', '<code>renderToString</code> + hydration (Stable baseline); streaming, prerender/SSG, ISR, file-route composition, RSC-style records, edge adapters', '<strong>Experimental</strong> — adopt deliberately, see <a href="/ssr">SSR &amp; Prerender</a>'],
+      ]),
+      p('Import from the root (<code>getonekit</code>) for normal applications; use a subpath (<code>getonekit/reactive</code>, <code>getonekit/router</code>, <code>getonekit/store</code>…) when you want the tree-shaking boundary explicit.'),
+      h2('step-1-install-create', '1. Install and create — Stable'),
+      p('New app (Vite + TypeScript starter; Node <code>^20.19.0 || &gt;=22.12.0</code> for the starter toolchain, library/CLI <code>&gt;=20.19</code>):'),
+      code('bash', `npx @zepalang/create-onekit my-app
+cd my-app
+npm install
+npm run dev`),
+      p('Existing project: <code>npm i getonekit</code> and import only what you use. A clean install is 2 packages / ~12 MB of <code>node_modules</code> (from 3.2.2; Rollup + TypeScript are optional peers for CLI library builds); reactive-only runtime code tree-shakes to ~4 KB minified. See <a href="/installation">Installation</a>.'),
+      h2('step-2-reactive', '2. Reactive state first — Stable'),
+      p('Start with one reactive object and an effect; add <code>computed()</code> for derived values instead of recomputing by hand:'),
+      code('ts', `import { reactive, effect } from 'getonekit';
+
+const state = reactive({ count: 0 });
+const app = document.querySelector<HTMLButtonElement>('#counter')!;
+
+effect(() => {
+  app.textContent = 'Count: ' + state.count;
+});
+
+app.addEventListener('click', () => {
+  state.count += 1;
+});`, 'src/main.ts'),
+      h2('step-3-component-template', '3. Component and template — Stable'),
+      p('When the UI needs structure, mount one root component with a template. <code>state()</code>/<code>derive()</code> are the beginner layer over the same reactivity:'),
+      code('ts', `import { createApp, state, derive, watchEffect } from 'getonekit';
+
+const todos = state({ items: [] as { id: number; title: string; done: boolean }[] });
+const openCount = derive(() => todos.items.filter((todo) => !todo.done).length);
+
+const stopLogging = watchEffect(() => {
+  console.log(openCount.value + ' open tasks');
+});
+
+const app = createApp({
+  setup: () => ({ todos, openCount }),
+  template: \`
+    <section>
+      <p>{{openCount.value}} open tasks</p>
+      <ul ok-for="todo in todos.items">
+        <li>{{todo.title}}</li>
+      </ul>
+    </section>
+  \`,
+});
+
+app.mount('#app');
+// Call stopLogging() when the application scope is disposed.`),
+      p('Split into named components with <code>defineComponent</code>/<code>register</code>/<code>create</code>/<code>mount</code> only when reuse or props demand it — see <a href="/components">Components</a> and <a href="/templates">Templates &amp; Directives</a>.'),
+      h2('step-4-router-loader', '4. Router with a loader, loading and error states — Stable baseline'),
+      p('Add routing when the app has more than one screen. Load data in the route <code>loader</code> (not in the component), render committed matches with <code>createRouterView()</code>, and track pending/failed loaders with the boundary primitives:'),
+      code('ts', `import { createElement, createRouter, createRouterView } from 'getonekit';
+
+const router = createRouter([
+  { path: '/', loader: () => ({ title: 'Home' }) },
+  { path: '/settings' },
+], { mode: 'history' });
+
+const view = createRouterView(router, {
+  target: document.querySelector('#app')!,
+  render: ({ route, data }) => createElement(
+    'main',
+    { 'data-route': route.path },
+    typeof data === 'object' && data !== null && 'title' in data
+      ? String(data.title)
+      : route.path,
+  ),
+});
+
+await router.start();
+// Call view.dispose() and router.stop() with the application scope.`),
+      code('ts', `import { createErrorBoundary, createLoadingBoundary, createQueryClient } from 'getonekit';
+import { createRouter } from 'getonekit/router';
+
+const queries = createQueryClient();
+const loading = createLoadingBoundary<unknown>();
+const errors = createErrorBoundary({
+  fallback: (error, reset) => ({ kind: 'error', message: error.message, reset }),
+});
+
+const router = createRouter([
+  {
+    path: '/reports',
+    queryKey: ['reports'],
+    queryOptions: { staleTime: 30_000 },
+    loader: () => loadReports(),
+  },
+], { queryClient: queries, loadingBoundary: loading, errorBoundary: errors });
+
+const navigation = router.navigate('/reports');
+// Bind loading.render(loadingView, readyView) to the application renderer.
+await navigation;`),
+      p('The loading boundary tracks only the latest loader attempt, so stale completions do not replace current data; the error boundary receives the loader error and exposes <code>reset()</code> to retry. Routes without <code>queryKey</code> keep normal uncached loader behaviour. File-based route composition is <strong>Experimental</strong> — the explicit route array above is the default. See <a href="/router">Router</a>.'),
+      h2('step-5-store', '5. Store for shared state — Stable'),
+      p('Keep state local until two screens need it; then move it into a store. Actions mutate <code>this.$state</code>, getters are computed refs read via <code>.value</code>:'),
+      code('ts', `import { defineStore } from 'getonekit';
+
+const cart = defineStore('cart', () => ({
+  state: () => ({ items: [] as string[] }),
+  getters: {
+    total: (state) => state.items.length,
+  },
+  actions: {
+    add(item: unknown) {
+      (this.$state.items as string[]).push(String(item));
+    },
+  },
+}));
+
+cart.add('Keyboard');
+console.log(cart.total.value);`),
+      p('Server data does not belong in a store by default — keep it in route loaders / <code>QueryClient</code> and put only client-owned state (cart, session UI, preferences) in stores. See <a href="/store">Store</a> and <a href="/data-fetching">Data Fetching</a>.'),
+      h2('step-6-build-test', '6. Build and test — Stable'),
+      p('The CLI delegates to your project scripts and preserves exit codes, so CI can call either form:'),
+      code('bash', `onekit build   # Vite apps: delegates to the project build script
+onekit test    # delegates to the project test script
+onekit preview # validates dist exists, then delegates to preview`),
+      p('Pin the exact <code>getonekit</code> version you tested. Before adopting any <strong>Experimental</strong> surface (streaming SSR, prerender/SSG, ISR, file routes, RSC-style records, edge/provider adapters), read its page and the <a href="/positioning">Positioning</a> gaps — those APIs may still change shape.'),
+      tip('The whole path in one line', 'Install → create → <code>reactive</code>/<code>effect</code> → <code>createApp</code> + template → <code>createRouter</code> + loader with loading/error boundaries → <code>defineStore</code> for shared state → <code>onekit build</code> / <code>onekit test</code>. Everything else is opt-in.'),
     ],
   },
   {
@@ -968,7 +1108,7 @@ console.log(VERSION); // '3.2.1'`),
       h2('release-3-2-1', 'getonekit 3.2.1'),
       code('bash', `npm i getonekit@3.2.1
 npx @zepalang/create-onekit my-app`),
-      p('Version 3.2.1 continues the V3 production-hardening line and publishes under the new package name <code>getonekit</code> (the GitHub repository stays <code>hidecard/onekit-js</code>). The creator is <code>@zepalang/create-onekit@1.0.10</code>, and the official integrations publish as <code>@zepalang/onekit-redis</code>, <code>@zepalang/onekit-deno-kv</code> and <code>@zepalang/onekit-vercel-global-config</code> (all 0.1.0). Node floor is <code>&gt;=20.19</code>.'),
+      p('Version 3.2.1 continues the V3 production-hardening line and publishes under the new package name <code>getonekit</code> (the GitHub repository stays <code>hidecard/onekit-js</code>). The creator is <code>@zepalang/create-onekit@1.0.10</code>, and the official integrations publish as <code>@zepalang/onekit-redis</code>, <code>@zepalang/onekit-deno-kv</code> and <code>@zepalang/onekit-vercel-global-config</code> (all 0.1.0). Node floor is split: library/CLI <code>&gt;=20.19</code>; generated Vite 7 starters <code>^20.19.0 || &gt;=22.12.0</code>.'),
       h2('highlights', 'Highlights'),
       list([
         '<strong>All-in-one backend foundation:</strong> Fetch-compatible <code>createServerApp()</code>/<code>createApi()</code> with middleware, <code>validateBody()</code>, auth/session/token contracts, rate limiting (memory + Redis-backed), resource CRUD, and decorator-free <code>defineModule()</code>/<code>defineController()</code> composition.',

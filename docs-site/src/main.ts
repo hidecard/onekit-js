@@ -248,8 +248,8 @@ function heroHtml(): string {
     <div class="pointer-events-none absolute -right-10 -top-10 h-48 w-48 rounded-full bg-white/10"></div>
     <div class="pointer-events-none absolute -bottom-16 right-32 h-40 w-40 rounded-full bg-white/10"></div>
     <img src="/logo.png" alt="OneKit JS logo" class="h-16 w-16 rounded-2xl shadow-lg" width="64" height="64" />
-    <h1 class="mt-5 max-w-xl text-4xl font-extrabold tracking-tight sm:text-5xl">One framework.<br />Your whole stack.</h1>
-    <p class="mt-4 max-w-xl text-base leading-7 !text-brand-50">Reactive UI, router, store, QueryClient, forms, SSR and a Fetch-compatible server — in one TypeScript-first package with its own runtime. This docs site is built with OneKit itself.</p>
+    <h1 class="mt-5 max-w-xl text-4xl font-extrabold tracking-tight sm:text-5xl">Reactive UI, router, store and forms.<br />One package, honest labels.</h1>
+    <p class="mt-4 max-w-xl text-base leading-7 !text-brand-50">A TypeScript-first reactive UI runtime with router, store, QueryClient and forms in one package — plus a Fetch-compatible server API. Streaming SSR, prerender/SSG, ISR and edge adapters are Experimental, not Next.js/Nuxt-grade yet. This docs site is built with OneKit itself.</p>
     <div class="mt-6 flex flex-wrap items-center gap-3">
       <a href="/quick-start" class="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold !text-brand-700 shadow !no-underline hover:bg-brand-50">Get started ${ICONS.arrowRight}</a>
       <span class="inline-flex items-center gap-2 rounded-xl bg-slate-950/40 px-4 py-2.5 font-mono text-sm">
