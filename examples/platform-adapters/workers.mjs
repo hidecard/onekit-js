@@ -1,8 +1,8 @@
 // Cloudflare Workers entrypoint (app-owned). Deploy with wrangler; bindings
 // (KV/D1/secrets) arrive as `env` — declare your own Env interface.
-import { createServerApp } from '@zepalang/onekit-js';
-import { createEdgeHandler } from '@zepalang/onekit-js/edge';
-import { cacheControlHeader } from '@zepalang/onekit-js/deployment';
+import { createServerApp } from 'onekitjs';
+import { createEdgeHandler } from 'onekitjs/edge';
+import { cacheControlHeader } from 'onekitjs/deployment';
 
 const app = createServerApp();
 app.get('/health', (ctx) => ctx.json({ ok: true }));
