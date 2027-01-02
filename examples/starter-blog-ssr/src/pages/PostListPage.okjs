@@ -1,0 +1,36 @@
+<script lang="ts">
+// Blog list. `posts` arrives as a prop from the route loader
+// (src/app-router.ts) — this screen never fetches by itself.
+import { go } from '../app-router';
+
+export default {
+  name: 'PostListPage',
+
+  props: {
+    posts: { type: 'array', default: [] },
+  },
+
+  methods: {
+    open(this: any, slug: string) {
+      go('/posts/' + slug);
+    },
+  },
+};
+</script>
+
+<template>
+  <main class="card wide">
+    <p class="eyebrow">OneKit JS starter · Blog + SSR</p>
+    <h1>Blog</h1>
+    <ul class="list">
+      <li ok-for="post in posts" ok-bind.key="post.slug">
+        <article>
+          <h2><a href="#" ok-on.click.prevent="open(post.slug)">{{post.title}}</a></h2>
+          <p class="hint">{{post.date}}</p>
+          <p>{{post.excerpt}}</p>
+        </article>
+      </li>
+      <li class="hint" ok-if="posts.length === 0">No posts yet.</li>
+    </ul>
+  </main>
+</template>

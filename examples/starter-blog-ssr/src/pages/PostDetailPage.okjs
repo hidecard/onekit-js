@@ -1,0 +1,35 @@
+<script lang="ts">
+// Blog detail. `post` arrives as a prop from the /posts/:slug loader;
+// an unknown slug loads null and shows the not-found state.
+import { go } from '../app-router';
+
+export default {
+  name: 'PostDetailPage',
+
+  props: {
+    post: { type: 'object', default: null },
+  },
+
+  methods: {
+    back(this: any) {
+      go('/');
+    },
+  },
+};
+</script>
+
+<template>
+  <main class="card wide">
+    <button type="button" class="ghost" ok-on.click="back()">← All posts</button>
+    <article ok-if="post">
+      <p class="eyebrow">{{post.date}}</p>
+      <h1>{{post.title}}</h1>
+      <p class="excerpt">{{post.excerpt}}</p>
+      <p ok-for="paragraph in post.body">{{paragraph}}</p>
+    </article>
+    <article ok-if="!post">
+      <h1>Post not found</h1>
+      <p class="hint">That slug does not match any post. Go back to the list.</p>
+    </article>
+  </main>
+</template>
