@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createApp } from '@zepalang/onekit-js/cli/create';
+import { createApp } from 'onekitjs/cli/create';
 
 const KNOWN_OPTIONS = ['--template', '--javascript', '--js', '--typescript', '--ts', '--full-stack', '--help', '-h'];
 function suggest(value, candidates) {
