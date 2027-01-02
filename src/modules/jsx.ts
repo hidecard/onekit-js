@@ -17,8 +17,8 @@ export interface OKJSElement {
 /* string tags via the loose `h()` fallback overload. The global JSX   */
 /* namespace lets plain `.tsx` files type-check without importing      */
 /* anything; the exported `JSX` namespace is what TypeScript's         */
-/* automatic runtime (`jsxImportSource: "onekitjs"`) looks for in     */
-/* `onekitjs/jsx-runtime`, which re-exports it.                       */
+/* automatic runtime (`jsxImportSource: "getonekit"`) looks for in     */
+/* `getonekit/jsx-runtime`, which re-exports it.                       */
 /* ------------------------------------------------------------------ */
 
 /** A reconciliation key. Only strings and numbers are stored on a VNode. */
@@ -854,7 +854,7 @@ export function h(
  * Dual-purpose `jsx`: hyperscript `jsx(tag, props, ...children)` and
  * automatic-runtime `jsx(type, propsWithChildren, key)` are both accepted.
  * The runtime form is recognized by a `children` prop; without one, extra
- * arguments are children. Use `jsxDEV`/`onekitjs/jsx-runtime` when a key
+ * arguments are children. Use `jsxDEV`/`getonekit/jsx-runtime` when a key
  * must be passed for an element without children.
  */
 export function jsx<K extends keyof JSXIntrinsicElements>(
