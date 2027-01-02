@@ -6,7 +6,7 @@ The official OneKit JS project creator. The next release candidate is `create-on
 npm create onekit@latest my-app
 ```
 
-The package delegates project generation to the published `onekitjs` CLI implementation and requires Node.js 20.19 or newer.
+The package delegates project generation to the published `getonekit` CLI implementation and requires Node.js 20.19 or newer.
 
 ## Usage
 
@@ -36,7 +36,7 @@ The generated project contains a Vite-compatible entrypoint, a starter component
 
 ## Requirements
 
-Node.js 20.19 or newer is required. The generated project installs `onekitjs` and its application dependencies from npm.
+Node.js 20.19 or newer is required. The generated project installs `getonekit` and its application dependencies from npm.
 
 ## Development from the OneKit repository
 
@@ -54,7 +54,7 @@ npm install /path/to/onekit-js/zepalang-onekit-js-3.2.1.tgz /path/to/onekit-js/c
 npx create-onekit demo-app
 ```
 
-The package is published independently from `onekitjs`. Publishing `onekitjs` alone does not create the `npm create onekit` command.
+The package is published independently from `getonekit`. Publishing `getonekit` alone does not create the `npm create onekit` command.
 
 ## Publishing
 
