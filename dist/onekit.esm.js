@@ -2584,14 +2584,44 @@ function compileTemplate(template, context, adoptRoot, options = {}) {
             return null;
     }
     const resolveNode = (node) => adoptPairs?.get(node) ?? node;
-    // Process all elements for directives
+    // Process all elements for directives.
+    //
+    // Directives inside an ok-for row (including other directives on the
+    // ok-for element itself, and any nested ok-for) are NOT bound here: the
+    // item/index variables are not in scope at this level. Their attributes
+    // stay in place so the ok-for handler's per-item compileTemplate call
+    // binds them against the item context. Only the ok-for attribute itself
+    // is consumed at this level.
+    const hasForDirective = (element) => Array.from(element.attributes).some(attr => parseDirective(attr.name)?.name === 'for');
     const elements = container.querySelectorAll('*');
+    // Snapshot before collection removes any ok-for attribute, so row
+    // descendants are still recognisable after their ancestor is processed.
+    const forElements = new Set();
+    elements.forEach(element => {
+        if (hasForDirective(element))
+            forElements.add(element);
+    });
+    const isInsideForRow = (node) => {
+        let current = node.parentNode;
+        while (current && current !== container) {
+            if (forElements.has(current))
+                return true;
+            current = current.parentNode;
+        }
+        return false;
+    };
     const directiveBindings = [];
     elements.forEach(element => {
+        if (isInsideForRow(element))
+            return;
+        const elementHasFor = forElements.has(element);
         const attributes = Array.from(element.attributes);
         attributes.forEach(attr => {
             const directive = parseDirective(attr.name);
             if (!directive)
+                return;
+            // Sibling directives on the ok-for element belong to the row scope.
+            if (elementHasFor && directive.name !== 'for')
                 return;
             const { name, modifiers, rawName } = directive;
             const expression = attr.value;
@@ -2656,6 +2686,10 @@ function compileTemplate(template, context, adoptRoot, options = {}) {
     textNodes.forEach((textNode) => {
         const source = textNode.nodeValue ?? '';
         if (!/\{\{[^}]+\}\}/.test(source))
+            return;
+        // Row text is interpolated by the per-item compile, where the
+        // item/index variables are in scope.
+        if (isInsideForRow(textNode))
             return;
         const target = resolveNode(textNode);
         let firstRun = true;
@@ -2746,10 +2780,32 @@ registerDirective('for', {
                     ordered.push(previous.element);
                     return;
                 }
-                const context = reactive({
-                    ...ctx.rootContext,
+                // Row scope: item/index are reactive locals; every other name
+                // delegates live to the parent context (no spread snapshot, so
+                // root state and methods stay current inside the row, and writes
+                // to non-local names land on the parent). Nested ok-for rows chain
+                // through this context the same way.
+                const locals = reactive({
                     [itemName]: item,
                     ...(indexName ? { [indexName]: index } : {}),
+                });
+                const parentContext = (ctx.rootContext ?? {});
+                const context = new Proxy(locals, {
+                    get(target, key) {
+                        if (key in target)
+                            return Reflect.get(target, key);
+                        return parentContext[key];
+                    },
+                    set(target, key, value) {
+                        if (key === itemName || key === indexName) {
+                            return Reflect.set(target, key, value);
+                        }
+                        parentContext[key] = value;
+                        return true;
+                    },
+                    has(target, key) {
+                        return key in target || key in parentContext;
+                    },
                 });
                 const scope = effectScope(true);
                 const element = scope.run(() => compileTemplate(templateElement.outerHTML, context));
@@ -12164,7 +12220,7 @@ function jsxDEV(type, props, key, _isStaticChildren, _source, _self) {
 // Main entry point with tree-shaking friendly exports
 // Core systems
 // Version info
-const VERSION = '3.2.2';
+const VERSION = '3.2.3';
 
 export { API, DEVTOOLS_MAX_HISTORY_SIZE, DEVTOOLS_SNAPSHOT_DEFAULTS, DependencyInjector, EdgeRuntimeError, Fragment, HydrationMismatchError, ISRLockUnavailableError, ISRRenderer, ONEKIT_RSC_PROTOCOL_VERSION, OneKit, OneKitWebComponent, QueryClient, RouteDataTransportError, Router, ServerError, StreamingRenderer, VERSION, activate, addScript, addStorePlugin, addStyle, addToBody, addToHead, animations, announce, patch as apiPatch, applyHead, applyResponseHeaders, applyRouteDataPayload, assertClient, assertEdgeRuntime, assertServer, autorun, batch, bind, bindHydratedComponent, cache, cacheControlHeader, cleanup, clearDevToolsDependencies, clearDevToolsProfiler, clientOnly, compileOkjs, compileTemplate, component, composeFileRouteInfrastructure, composeRouteLayouts, composeRouteMiddleware, computed, create, createApi, createApp, createEdgeHandler, createEdgeRequestContext, createElement, createErrorBoundary, createErrorReport, createFileRouteAssociations, createFileRouteManifest, createFileRoutes, createForm, createHeadManager, createHmacSha256Signer, createISRObservabilityCollector, createISRRenderer, createISRResponseHeaders, createIndexedDBQueryStorage, createJSXElement, createLandmarks, createLoadingBoundary, createMemoryISRCache, createMemoryRateLimitStore, createMemoryServerDataCache, createMongoDBAdapter, createMySQLAdapter, createNodeHandler, createPostgreSQLAdapter, createPrerenderFileMap, createQueryBroadcastSync, createQueryClient, createRSCClientReference, createRSCFlightRecord, createRSCFlightStream, createRedisRateLimitStore, createRouteDataPayload, createRouteManifest, createRouter, createRouterView, createSQLiteAdapter, createSSRContext, createSerializedISRCache, createServerApp, createServerData, createServerError, createSkipLink, createStorage, createStore, createStoreRegistry, createStreamedRouteResponse, createStreamingBoundary, debounce, decodeRSCFlight, deepClone, deepCloneSafe, defineComponent, defineController, defineHandler, defineLayoutRoute, defineMiddleware, defineModule, defineRoute, defineStore, del, derive, destroy, detectEdgeRuntime, devToolsSnapshot, di, disableScopeLeakWarnings, disposeDevToolsResource, effect, effectScope, emitDevToolsEvent, enableDevTools, enableScopeLeakWarnings, encodeRSCFlight, errorHandler, filePathToRoutePath, findFileRouteConflicts, fireEvent, flush, generateCSPHeader, generateId, generateSitemapIndexXml, generateSitemapXml, get, getActiveScopeDiagnostics, getAllStores, getCurrentScope, getDependencyGraph, getDevToolsEffectId, getDevToolsProfilerSummary, getDevToolsScopeId, getDevToolsTargetId, getInstance, getResourceGraph, getRuntimeEnvironment, getSecurityConfig, h, hasDirective, hotUpdateComponent, hydrate, initTemplateEngine, isClient, isClientRuntime, isDevToolsEnabled, isSafeURL, isServer, isServerRuntime, jsonResponse, jsx$1 as jsx, jsxDEV$1 as jsxDEV, jsx as jsxRuntime, jsxDEV as jsxRuntimeDEV, jsxs, localStorage, makeFocusable, makeUnfocusable, manageTabOrder, measureDevTools, mount, nextTick, normalizeSlots, ok, okjs, onDestroyed, onDevToolsEvent, onMounted, onPropsChanged, onScopeDispose, onUpdated, parseOkjs, parseRouteDataPayload, patch$1 as patch, pluginManager, post, preloadModule, preloadScript, preloadStyle, prerenderFilePath, prerenderRoutes, prerenderRoutesToFiles, put, reactive, readStreamingPayloads, recordDevToolsDependency, recordDevToolsError, register, registerDevToolsInspector, registerDevToolsResource, registerDirective, registerDisposable, registerWebComponent, removeStore, render, renderHead, renderMeta$1 as renderMeta, renderOpenGraph, renderStatefulComponentToString, renderTest, renderTitle, renderToString, request, resolveRSCFlight, resolveSlot, resumeStreamingBoundary, resumeStreamingBoundaryChunk, rewriteAssetManifest, routeHref, router, safeMethod, sanitizeHTML, sanitizeInput, sanitizeStyleValue, sanitizeURL, securityMiddleware, serverErrorResponse, serverMiddleware, serverOnly, sessionStorage, setAriaAttributes, setErrorReporter, setMeta, setupComponent, signWebhookPayload, skipToContent, snapshot, state, stop, textResponse, throttle, trapFocus, unbindHydratedComponent, unmount, unregisterDirective, updateComponentProps, updateSecurityConfig, useStore, validateAccessibility, validateBody, validateJSON, validateSelector, validateStorageKey, patch$1 as vdomPatch, verifyWebhookSignature, waitFor, watch, watchEffect, withCache, withScope };
 //# sourceMappingURL=onekit.esm.js.map

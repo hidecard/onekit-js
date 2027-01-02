@@ -2586,14 +2586,44 @@ function compileTemplate(template, context, adoptRoot, options = {}) {
             return null;
     }
     const resolveNode = (node) => adoptPairs?.get(node) ?? node;
-    // Process all elements for directives
+    // Process all elements for directives.
+    //
+    // Directives inside an ok-for row (including other directives on the
+    // ok-for element itself, and any nested ok-for) are NOT bound here: the
+    // item/index variables are not in scope at this level. Their attributes
+    // stay in place so the ok-for handler's per-item compileTemplate call
+    // binds them against the item context. Only the ok-for attribute itself
+    // is consumed at this level.
+    const hasForDirective = (element) => Array.from(element.attributes).some(attr => parseDirective(attr.name)?.name === 'for');
     const elements = container.querySelectorAll('*');
+    // Snapshot before collection removes any ok-for attribute, so row
+    // descendants are still recognisable after their ancestor is processed.
+    const forElements = new Set();
+    elements.forEach(element => {
+        if (hasForDirective(element))
+            forElements.add(element);
+    });
+    const isInsideForRow = (node) => {
+        let current = node.parentNode;
+        while (current && current !== container) {
+            if (forElements.has(current))
+                return true;
+            current = current.parentNode;
+        }
+        return false;
+    };
     const directiveBindings = [];
     elements.forEach(element => {
+        if (isInsideForRow(element))
+            return;
+        const elementHasFor = forElements.has(element);
         const attributes = Array.from(element.attributes);
         attributes.forEach(attr => {
             const directive = parseDirective(attr.name);
             if (!directive)
+                return;
+            // Sibling directives on the ok-for element belong to the row scope.
+            if (elementHasFor && directive.name !== 'for')
                 return;
             const { name, modifiers, rawName } = directive;
             const expression = attr.value;
@@ -2658,6 +2688,10 @@ function compileTemplate(template, context, adoptRoot, options = {}) {
     textNodes.forEach((textNode) => {
         const source = textNode.nodeValue ?? '';
         if (!/\{\{[^}]+\}\}/.test(source))
+            return;
+        // Row text is interpolated by the per-item compile, where the
+        // item/index variables are in scope.
+        if (isInsideForRow(textNode))
             return;
         const target = resolveNode(textNode);
         let firstRun = true;
@@ -2748,10 +2782,32 @@ registerDirective('for', {
                     ordered.push(previous.element);
                     return;
                 }
-                const context = reactive({
-                    ...ctx.rootContext,
+                // Row scope: item/index are reactive locals; every other name
+                // delegates live to the parent context (no spread snapshot, so
+                // root state and methods stay current inside the row, and writes
+                // to non-local names land on the parent). Nested ok-for rows chain
+                // through this context the same way.
+                const locals = reactive({
                     [itemName]: item,
                     ...(indexName ? { [indexName]: index } : {}),
+                });
+                const parentContext = (ctx.rootContext ?? {});
+                const context = new Proxy(locals, {
+                    get(target, key) {
+                        if (key in target)
+                            return Reflect.get(target, key);
+                        return parentContext[key];
+                    },
+                    set(target, key, value) {
+                        if (key === itemName || key === indexName) {
+                            return Reflect.set(target, key, value);
+                        }
+                        parentContext[key] = value;
+                        return true;
+                    },
+                    has(target, key) {
+                        return key in target || key in parentContext;
+                    },
                 });
                 const scope = effectScope(true);
                 const element = scope.run(() => compileTemplate(templateElement.outerHTML, context));
@@ -12166,7 +12222,7 @@ function jsxDEV(type, props, key, _isStaticChildren, _source, _self) {
 // Main entry point with tree-shaking friendly exports
 // Core systems
 // Version info
-const VERSION = '3.2.2';
+const VERSION = '3.2.3';
 
 exports.API = API;
 exports.DEVTOOLS_MAX_HISTORY_SIZE = DEVTOOLS_MAX_HISTORY_SIZE;
