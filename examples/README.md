@@ -1,6 +1,6 @@
 # OneKit JS examples
 
-Production-minded examples against the current `@zepalang/onekit-js` package API.
+Production-minded examples against the current `onekitjs` package API.
 The Vite-based starter toolchain requires Node `^20.19.0 || >=22.12.0`
 (the library and CLI themselves support Node 18+).
 
@@ -17,7 +17,7 @@ The Vite-based starter toolchain requires Node `^20.19.0 || >=22.12.0`
 
 `counter/`, `todo/`, and `edge-fetch/` are covered by
 `examples/tsconfig.json` and import the published package name
-(`@zepalang/onekit-js`), so they type-check against the same declarations an
+(`onekitjs`), so they type-check against the same declarations an
 installed user gets:
 
 ```bash
