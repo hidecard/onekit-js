@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OneKit JS — Documentation</title>
+    <meta name="description" content="OneKit JS documentation: reactive state, components, templates, router, store, QueryClient, forms, SSR and prerender — one TypeScript-first framework, npm i getonekit." />
+    <meta name="theme-color" content="#0b1220" />
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <meta property="og:title" content="OneKit JS — Documentation" />
+    <meta property="og:description" content="A full-stack TypeScript framework with its own runtime. This docs site is built with OneKit itself." />
+    <meta property="og:type" content="website" />
+    <script>
+      // Apply the saved/system theme before first paint (no flash).
+      (function () {
+        try {
+          var saved = localStorage.getItem('onekit-docs-theme');
+          var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) { /* storage unavailable: fall back to light */ }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript><p style="padding:2rem;font-family:system-ui">OneKit JS documentation needs JavaScript — fittingly, it is a live OneKit app. Install with <code>npm i getonekit</code>.</p></noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
