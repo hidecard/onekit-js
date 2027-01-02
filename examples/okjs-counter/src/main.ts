@@ -1,4 +1,4 @@
-import { create, destroy, mount, register } from 'onekitjs';
+import { create, destroy, mount, register } from 'getonekit';
 import Counter from './Counter.okjs';
 import './style.css';
 
