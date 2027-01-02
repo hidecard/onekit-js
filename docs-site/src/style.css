@@ -109,6 +109,13 @@ html.lang-mm .tracking-tight,
 html.lang-mm .tracking-wide,
 html.lang-mm .tracking-wider { letter-spacing: normal; }
 
+/* Prerendered static copy (scripts/prerender.mjs) sits inside #app
+   until main.ts replaces it on boot. If the saved language is
+   Myanmar, hide the English prerender instead of flashing the wrong
+   language; JS-off readers never get .lang-mm, so they always see
+   the static content. */
+html.lang-mm [data-prerender-lang="en"] { display: none; }
+
 @keyframes fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .page-enter { animation: fade-up 0.25s ease both; }
 @media (prefers-reduced-motion: reduce) {
