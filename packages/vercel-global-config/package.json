@@ -1,5 +1,5 @@
 {
-  "name": "@onekit-js/vercel-global-config",
+  "name": "@zepalang/onekit-vercel-global-config",
   "version": "0.1.0",
   "description": "Vercel Global Config (formerly Edge Config) reader integration for OneKit JS.",
   "type": "module",
@@ -26,7 +26,7 @@
     "type-check": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@zepalang/onekit-js": ">=3.2.1",
+    "onekitjs": ">=3.2.1",
     "@vercel/global-config": ">=1.0.0"
   },
   "peerDependenciesMeta": {
