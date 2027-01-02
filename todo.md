@@ -107,7 +107,7 @@
 
 - [x] Create `docs/V3.2.0_ROADMAP.md` with scope pillars, M0-M5 milestones, non-goals, compatibility gates, and open decisions.
 - [x] Link the V3.2.0 roadmap from README without presenting planned APIs as stable V3.1.19 behavior.
-- [ ] Approve the route data lifecycle RFC before implementing new Stable APIs.
+- [x] Route data lifecycle RFC approved 2027-01-02: Option A (application-owned cache, framework contract) — Stable flow closed.
   - [x] Decision-ready RFC drafted 2026-12-17: `docs/RFC_ROUTE_DATA_LIFECYCLE.md` (options A application-owned cache / B framework-owned / C status quo, recommended contract, 6 owner decisions). Awaiting Smith's approval; dependent Stable-API items stay blocked.
 - [ ] Implement route-level data loading, typed navigation, failure boundaries, and SSR payload reuse in milestone order.
 
