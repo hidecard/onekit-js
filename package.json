@@ -365,7 +365,7 @@
   "bugs": {
     "url": "https://github.com/hidecard/onekit-js/issues"
   },
-  "homepage": "https://github.com/hidecard/onekit-js#readme",
+  "homepage": "https://onekit-js-docs.vercel.app",
   "devDependencies": {
     "@playwright/test": "^1.62.1",
     "@rollup/plugin-commonjs": "^29.0.0",

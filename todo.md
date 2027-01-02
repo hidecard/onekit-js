@@ -1,10 +1,10 @@
 # OneKit JS V3 — Current Release Status
 
-> **Current local release candidate:** `getonekit@3.2.1` (renamed from `onekit-js` for this publish, 2027-01-02) and `create-onekit@1.0.10`.
+> **Current published release:** `getonekit@3.2.1` (`npm i getonekit`, renamed from `onekit-js` for this publish, 2027-01-02), `@zepalang/create-onekit@1.0.10`, and `@zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0`. Docs: https://onekit-js-docs.vercel.app
 >
-> **Branch:** `main` is canonical and the GitHub default branch since 2026-12-17 (V3 merged into main, workflow triggers cover `main` + `V3`, CI green on main; V3/V2 branches kept). The next release tags are `v3.2.1` and `create-onekit-v1.0.10` (`v3.2.0` GitHub release exists but its npm publish failed E404 trusted-publishing; 3.2.0 never reached npm).
+> **Branch:** `main` is canonical and the GitHub default branch since 2026-12-17 (V3 merged into main, workflow triggers cover `main` + `V3`, CI green on main; V3/V2 branches kept). The 3.2.1 / 1.0.10 / 0.1.0 set was published 2027-01-02 (`v3.2.0` GitHub release exists but its npm publish failed E404 trusted-publishing; 3.2.0 never reached npm).
 >
-> **Release status:** The previous `onekit-js@3.1.19` and `create-onekit@1.0.9` releases are published and verified. The `3.2.1`/`1.0.10` candidates are prepared locally and await final validation and npm publication.
+> **Release status:** `getonekit@3.2.1`, `@zepalang/create-onekit@1.0.10`, and the `@zepalang/onekit-*@0.1.0` integrations are published on npm. The previous `onekit-js@3.1.19` and unscoped `create-onekit@1.0.9` releases remain historical under hidecard.
 
 - [x] Synchronize package versions, lockfiles, public `VERSION`, README, guides, and changelog.
 - [x] Add the main-package provenance workflow for `v3.1.19`.
@@ -571,7 +571,7 @@
   - [x] Added normalized error reports, isolated application reporters, opt-in DevTools runtime error events, bounded diagnostics, and documentation warning applications to redact sensitive data.
 - [x] Publish the V3.1.19 patch release after versioning, changelog, migration notes, clean-install verification, and registry checks were prepared.
 
-> The current published release is `onekit-js@3.1.19`; npm latest, GitHub tag/release, clean-install verification, and the `V3` branch are synchronized.
+> At that point the published release was `onekit-js@3.1.19`; npm latest, GitHub tag/release, clean-install verification, and the `V3` branch were synchronized. (Superseded by `getonekit@3.2.1`, published 2027-01-02.)
 
 ## Remaining production roadmap after V3.1.19
 
@@ -702,8 +702,9 @@
 - [x] Add npm workspace package `@zepalang/onekit-vercel-global-config` for injected, read-only `@vercel/global-config` access; preserve legacy Edge Config discoverability without treating Global Config as an ISR cache.
 - [x] Add isolated package TypeScript builds, optional vendor peer dependency policy, package READMEs, focused contract tests, and official integrations documentation.
 - [x] Register workspace/package build metadata and update README, API stability, and production-readiness documentation.
-- [ ] Publish the packages to npm and add platform-native Workers/Deno/Vercel environment typings only after provider-version and deployment acceptance tests are available.
-  - [ ] 2026-12-17: Smith approved publish, 3.2.0 npm publish failed E404 trusted-publishing, Smith chose 3.2.1 (getonekit@3.2.1 after the 2027-01-02 rename decision + create-onekit@1.0.10 + @zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0, tag order in `docs/PUBLISH_DRY_RUN.md` Phase 4). Not published yet; platform typings remain separate.
+- [x] Publish the packages to npm (done 2027-01-02: `getonekit@3.2.1`, `@zepalang/create-onekit@1.0.10`, `@zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0`).
+- [ ] Add platform-native Workers/Deno/Vercel environment typings only after provider-version and deployment acceptance tests are available.
+  - [ ] 2026-12-17: Smith approved publish, 3.2.0 npm publish failed E404 trusted-publishing, Smith chose 3.2.1 (getonekit@3.2.1 after the 2027-01-02 rename decision + create-onekit@1.0.10 + @zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0, tag order in `docs/PUBLISH_DRY_RUN.md` Phase 4). Not published at that point; platform typings remain separate. (Published 2027-01-02 — see release status at top.)
   - [ ] 2026-12-17: 3.2.1 publish also failed E404 after trusted publisher configured — cause: workflows lacked npm >=11.5.1 upgrade (Node 22 bundled npm 10.x, no OIDC exchange). Fix: `npm install -g 'npm@^11.5.1'` step added to all 3 publish workflows; re-publish after it lands on main.
 - [x] Add provider outage, retry/timeout, connection lifecycle, lease expiry, eviction, CDN header, authenticated revalidation webhook, observability exporter, and deployment-manifest acceptance suites.
   - [x] 2026-12-17: `tests/provider-acceptance.test.ts` (29 tests, fakes only) pins outage/retry-timeout-absence/lifecycle/lease-expiry/eviction/observability contracts; CDN headers, webhook auth, exporter, manifest and queue have no framework API and are acceptance-tested as app-owned wiring in `examples/production-adapters/`. Three outage bugs reproduced and fixed (lease-release masking regeneration, throwing scheduler breaking stale serve, throwing `waitUntil` breaking edge scheduling).
