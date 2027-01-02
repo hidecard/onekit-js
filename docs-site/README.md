@@ -7,6 +7,11 @@ framework: routing (`getonekit/router`, history mode), reactive state,
 search, the theme toggle, and the live counter/todo/cart/form/query
 playgrounds are all OneKit, in `.okjs` files.
 
+The site is bilingual: an **EN | မြန်မာ** toggle in the header switches
+the UI chrome, playgrounds and page content between English and
+Myanmar (Burmese) on the same routes, and search matches both
+languages either way. See "Languages (English / Myanmar)" below.
+
 ## Develop
 
 ```bash
@@ -45,20 +50,33 @@ All application code is `.okjs`:
 
 - `src/App.okjs` — app shell component: header/sidebar/main/footer
   template (interpolation, `ok-on`, `ok-model`, `ok-if`, `ok-bind`),
-  history-mode router, search, theme, TOC, code-block rendering and
-  copy buttons, playground mounting.
-- `src/content.okjs` — all 17 documentation pages as named exports
-  (`PAGES`, `SECTIONS`, `pageByPath`) from its script block. The
-  `.okjs` compiler requires every file to be a component with a
-  template block, so its default export is a never-mounted placeholder
-  and its template is empty; the named exports are the real API.
+  history-mode router, bilingual search, theme + language toggles,
+  TOC, code-block rendering and copy buttons, playground mounting,
+  and the English/Myanmar UI-chrome strings.
+- `src/content.okjs` — all 20 documentation pages (including the
+  three tutorial pages) as named exports (`PAGES`, `SECTIONS`,
+  `pageByPath`) from its script block. The `.okjs` compiler requires
+  every file to be a component with a template block, so its default
+  export is a never-mounted placeholder and its template is empty;
+  the named exports are the real API.
+- `src/content-mm.okjs` — derives the Myanmar pages (`PAGES_MM`,
+  `SECTIONS_MM`, `TRANSLATION_STATS`) from `PAGES` plus the
+  translation dictionaries; same placeholder-default pattern.
+- `src/content-mm-a.okjs` / `src/content-mm-b.okjs` — the Myanmar
+  translation dictionaries (`MM_A` / `MM_B`, ten pages each), keyed
+  by page path. All 20 pages are fully translated
+  (`TRANSLATION_STATS`: 322/322 non-code blocks, 100%); a page that
+  later gains an untranslated block shows a banner in Myanmar mode
+  until its dictionary entry catches up.
 - `src/components/CounterPlayground.okjs` — reactive + effect + watch.
 - `src/components/TodoPlayground.okjs` — reactive list + `computed`.
 - `src/components/CartPlayground.okjs` — computed subtotal/tax/total.
 - `src/components/FormPlayground.okjs` — `createForm` validation.
 - `src/components/QueryPlayground.okjs` — `QueryClient` cache.
 - `src/style.css` — Tailwind v4 theme + documentation prose styles
-  (with an `@source` directive so Tailwind scans `.okjs` files).
+  (with an `@source` directive so Tailwind scans `.okjs` files),
+  the Noto Sans Myanmar webfont, and `html.lang-mm` typography
+  (taller Burmese line-height, no letter-spacing).
 
 The only non-`.okjs` source files, and why:
 
@@ -71,6 +89,54 @@ The only non-`.okjs` source files, and why:
 - `vite.config.ts` — Vite/plugin configuration (build tooling).
 - `src/okjs.d.ts`, `src/vite-env.d.ts` — type declarations only.
 - `index.html` — the HTML shell Vite requires.
+
+## Languages (English / Myanmar)
+
+The header **EN | မြန်မာ** toggle switches language in place — same
+route, no navigation — and persists the choice in `localStorage`
+(`onekit-docs-lang`; `index.html` applies it before first paint,
+like the theme, and sets `<html lang="my">` + a `lang-mm` class).
+Routes are identical in both languages, and code blocks stay
+English verbatim.
+
+- **UI chrome + playgrounds** are fully translated: shell strings
+  live in the `UI` dict in `App.okjs`; each playground carries its
+  own strings and reads the saved language when it (re)mounts.
+- **Page content** comes from `PAGES_MM` in `src/content-mm.okjs`,
+  derived from the English `PAGES` and the dictionaries in
+  `src/content-mm-a.okjs` / `src/content-mm-b.okjs`. A page with any
+  untranslated block shows a "translation in progress" banner in
+  Myanmar mode; it disappears automatically once the page is fully
+  translated. Coverage is exported as `TRANSLATION_STATS`
+  (translated vs total **non-code blocks** across all pages;
+  titles/descriptions and code are not counted).
+- **Search** (and the sidebar filter) match **both** languages
+  regardless of UI language — title, keywords, description/section,
+  body text and code, ranked in that order — and display results in
+  the current language.
+
+### Adding a translation
+
+Add an entry to `MM_A` or `MM_B` (each file's header lists its
+pages) keyed by the page path, with the translated `title`,
+`description`, optional extra Burmese `keywords`, and a `blocks`
+array aligned to the **non-code** blocks of the English page, in
+order (code blocks get no entry — they are reused as-is):
+
+| English block | Dictionary entry |
+| --- | --- |
+| `h2` / `h3` | string (heading text; anchor id is kept) |
+| `p` | string (HTML) |
+| `list` | string[] (same length) |
+| `callout` | `{ title, html }` |
+| `table` | `{ head, rows }` (same dimensions) |
+| `playground` | `{ title, blurb }` |
+| `cards` | `{ cards: [{ title, html }] }` (hrefs come from English) |
+
+Use `null` for a not-yet-translated block. Null, missing or
+shape-mismatched entries keep the English block and count as
+untranslated; extra entries are ignored, so a partial translation
+can never break a page.
 
 ## Template limitations (verified against getonekit@3.2.1)
 
@@ -107,5 +173,9 @@ site-authored markup:
 One cost to know: the `.okjs` compiler emits
 `import { defineComponent } from 'getonekit'` (the package root), so
 the bundle includes root-entry code the previous subpath-only version
-avoided — measured 183.5 kB JS (57.9 kB gzip) vs 148.0 kB before,
-CSS essentially unchanged at 43.4 kB.
+avoided. With the beginner/tutorial expansion and the full Myanmar
+translation in the same chunk, the production build measures
+459.6 kB JS (118.3 kB gzip) and 45.2 kB CSS (8.2 kB gzip). If that
+matters more than instant language switching, the Myanmar
+dictionaries are the natural code-split point (lazy-load on first
+toggle/search) — not done yet.

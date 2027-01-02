@@ -7,13 +7,20 @@
     <meta name="description" content="OneKit JS documentation: reactive state, components, templates, router, store, QueryClient, forms, SSR and prerender — one TypeScript-first framework, npm i getonekit." />
     <meta name="theme-color" content="#0b1220" />
     <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <meta property="og:title" content="OneKit JS — Documentation" />
     <meta property="og:description" content="A full-stack TypeScript framework with its own runtime. This docs site is built with OneKit itself." />
     <meta property="og:type" content="website" />
     <script>
-      // Apply the saved/system theme before first paint (no flash).
+      // Apply the saved/system theme and saved language before
+      // first paint (no flash).
       (function () {
         try {
+          if (localStorage.getItem('onekit-docs-lang') === 'mm') {
+            document.documentElement.lang = 'my';
+            document.documentElement.classList.add('lang-mm');
+          }
           var saved = localStorage.getItem('onekit-docs-theme');
           var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
           if (dark) document.documentElement.classList.add('dark');
