@@ -58,4 +58,4 @@ export type {
 export { jsx as jsxRuntime, jsxs, jsxDEV as jsxRuntimeDEV } from './jsx-runtime';
 
 // Version info
-export const VERSION = '3.2.2';
+export const VERSION = '3.2.3';
