@@ -37,20 +37,20 @@ try {
   execNpm(['install', '--ignore-scripts', tarballPath], { cwd: temp, stdio: 'inherit' });
 
   execFileSync(process.execPath, ['--input-type=module', '-e', `
-    import * as OneKit from 'onekitjs';
-    import * as SSR from 'onekitjs/ssr';
-    import * as Head from 'onekitjs/head';
-    import * as JSXRuntime from 'onekitjs/jsx-runtime';
-    import * as Query from 'onekitjs/query';
-    import * as Forms from 'onekitjs/forms';
-    import * as Testing from 'onekitjs/testing';
-    import * as Router from 'onekitjs/router';
-    import * as API from 'onekitjs/api';
-    import * as Storage from 'onekitjs/storage';
-    import * as A11y from 'onekitjs/a11y';
-    import * as Ergonomics from 'onekitjs/ergonomics';
-    import * as WebComponents from 'onekitjs/web-components';
-    import * as Vite from 'onekitjs/vite';
+    import * as OneKit from 'getonekit';
+    import * as SSR from 'getonekit/ssr';
+    import * as Head from 'getonekit/head';
+    import * as JSXRuntime from 'getonekit/jsx-runtime';
+    import * as Query from 'getonekit/query';
+    import * as Forms from 'getonekit/forms';
+    import * as Testing from 'getonekit/testing';
+    import * as Router from 'getonekit/router';
+    import * as API from 'getonekit/api';
+    import * as Storage from 'getonekit/storage';
+    import * as A11y from 'getonekit/a11y';
+    import * as Ergonomics from 'getonekit/ergonomics';
+    import * as WebComponents from 'getonekit/web-components';
+    import * as Vite from 'getonekit/vite';
     if (typeof OneKit.reactive !== 'function') throw new Error('root reactive export missing');
     if (typeof SSR.renderToString !== 'function') throw new Error('SSR export missing');
     if (typeof Head.createHeadManager !== 'function' || typeof Head.renderHead !== 'function') throw new Error('Head subpath export missing');
@@ -69,16 +69,16 @@ try {
   `], { cwd: temp, stdio: 'inherit' });
 
   execFileSync(process.execPath, ['-e', `
-    const OneKit = require('onekitjs');
-    const CJSApi = require('onekitjs/api');
-    const CJSHead = require('onekitjs/head');
-    const CJSJSXRuntime = require('onekitjs/jsx-runtime');
-    const CJSQuery = require('onekitjs/query');
-    const CJSForms = require('onekitjs/forms');
-    const CJSTesting = require('onekitjs/testing');
-    const CJSRouter = require('onekitjs/router');
-    const CJSStorage = require('onekitjs/storage');
-    const CJSErgonomics = require('onekitjs/ergonomics');
+    const OneKit = require('getonekit');
+    const CJSApi = require('getonekit/api');
+    const CJSHead = require('getonekit/head');
+    const CJSJSXRuntime = require('getonekit/jsx-runtime');
+    const CJSQuery = require('getonekit/query');
+    const CJSForms = require('getonekit/forms');
+    const CJSTesting = require('getonekit/testing');
+    const CJSRouter = require('getonekit/router');
+    const CJSStorage = require('getonekit/storage');
+    const CJSErgonomics = require('getonekit/ergonomics');
     if (typeof OneKit.reactive !== 'function') throw new Error('CJS reactive export missing');
     if (typeof CJSHead.createHeadManager !== 'function' || typeof CJSHead.renderHead !== 'function') throw new Error('CJS head subpath export missing');
     if (typeof CJSJSXRuntime.jsx !== 'function' || typeof CJSJSXRuntime.jsxs !== 'function') throw new Error('CJS JSX runtime export missing');
@@ -91,7 +91,7 @@ try {
     if (typeof CJSErgonomics.state !== 'function') throw new Error('CJS ergonomics subpath export missing');
   `], { cwd: temp, stdio: 'inherit' });
 
-  execFileSync(process.execPath, [path.join(temp, 'node_modules', 'onekitjs', 'bin', 'onekit.js'), '--help'], {
+  execFileSync(process.execPath, [path.join(temp, 'node_modules', 'getonekit', 'bin', 'onekit.js'), '--help'], {
     cwd: temp,
     stdio: 'inherit'
   });
