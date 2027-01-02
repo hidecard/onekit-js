@@ -16,8 +16,30 @@
       // Apply the saved/system theme and saved language before
       // first paint (no flash).
       (function () {
+        // Prerendered Myanmar pages live under /mm/ (see
+        // scripts/prerender.mjs) for crawlers and JS-off readers.
+        // With JS, select Myanmar and normalise to the canonical
+        // route before the app module runs, so the router only ever
+        // sees the 20 canonical routes; the EN|မြန်မာ toggle then
+        // works exactly as before.
+        var mmPath =
+          window.location.pathname === '/mm' ||
+          window.location.pathname.indexOf('/mm/') === 0;
+        if (mmPath) {
+          document.documentElement.lang = 'my';
+          document.documentElement.classList.add('lang-mm');
+          try {
+            localStorage.setItem('onekit-docs-lang', 'mm');
+          } catch (e) { /* storage unavailable: this page still shows Myanmar */ }
+          var canonical = window.location.pathname.slice(3) || '/';
+          window.history.replaceState(
+            null,
+            '',
+            canonical + window.location.search + window.location.hash,
+          );
+        }
         try {
-          if (localStorage.getItem('onekit-docs-lang') === 'mm') {
+          if (!mmPath && localStorage.getItem('onekit-docs-lang') === 'mm') {
             document.documentElement.lang = 'my';
             document.documentElement.classList.add('lang-mm');
           }
@@ -30,7 +52,7 @@
   </head>
   <body>
     <div id="app"></div>
-    <noscript><p style="padding:2rem;font-family:system-ui">OneKit JS documentation needs JavaScript — fittingly, it is a live OneKit app. Install with <code>npm i getonekit</code>.</p></noscript>
+    <noscript><p style="padding:1rem;font-family:system-ui;text-align:center">JavaScript is off: you are reading the prerendered documentation. The live playgrounds, search and language toggle need JavaScript. Install with <code>npm i getonekit</code>.</p></noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

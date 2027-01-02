@@ -22,9 +22,27 @@ npm run dev
 ## Build
 
 ```bash
-npm run build   # tsc --noEmit && vite build  →  dist/
+npm run build   # tsc --noEmit && vite build && prerender  →  dist/
 npm run preview # serve the production build locally
 ```
+
+The build ends with `scripts/prerender.mjs`, which writes a static
+HTML file per route into `dist/` — all 20 English routes plus a
+Myanmar mirror under `/mm/` — each with its real title, description,
+canonical/hreflang, Open Graph/Twitter meta and the full readable
+page content (headings, prose, tables, code), plus `sitemap.xml`
+(40 URLs with language alternates) and `robots.txt`. Crawlers and
+JS-off readers get real content instead of an empty SPA shell; with
+JS, `src/main.ts` clears `#app` and mounts the live app over the
+static copy, so routing, search, the language toggle and the
+playgrounds behave exactly as before. A `/mm/...` landing selects
+Myanmar and normalises to the canonical route before the app boots
+(inline script in `index.html`). The prerenderer reads the same
+`content.okjs` / `content-mm*.okjs` data modules the app imports
+(script-block extraction + TypeScript transpile in Node), so there is
+no second copy of the content to keep in sync. Set `SITE_URL` at
+build time to override the canonical origin
+(default `https://onekit-js-docs.vercel.app`).
 
 `vite.config.ts` registers `oneKitVitePlugin()` from `getonekit/vite`,
 which compiles every `.okjs` file. The plugin lazy-loads TypeScript
@@ -32,8 +50,10 @@ for that transform, so `typescript` is a devDependency of this package.
 
 ## Deploy (Vercel)
 
-`vercel.json` is included (framework: vite, output: `dist`, SPA rewrite
-to `index.html`). From this directory:
+`vercel.json` is included (framework: vite, output: `dist`,
+`cleanUrls` + `trailingSlash: false`, SPA rewrite to `index.html`).
+Vercel serves the prerendered per-route files first and only falls
+back to the rewrite for unknown routes. From this directory:
 
 ```bash
 npx vercel        # preview deployment
@@ -86,7 +106,11 @@ The only non-`.okjs` source files, and why:
   does only that (import styles, register + create + mount `App.okjs`,
   HMR dispose) — the same pattern as `examples/okjs-counter`. No
   application logic lives there.
-- `vite.config.ts` — Vite/plugin configuration (build tooling).
+- `vite.config.ts` — Vite/plugin configuration (build tooling),
+  including a preview-only middleware that serves the prerendered
+  per-route files before the SPA fallback, mirroring Vercel.
+- `scripts/prerender.mjs` — build-time prerender/SSG + sitemap/robots
+  generation described under "Build" above.
 - `src/okjs.d.ts`, `src/vite-env.d.ts` — type declarations only.
 - `index.html` — the HTML shell Vite requires.
 
