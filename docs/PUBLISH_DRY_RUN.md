@@ -10,7 +10,14 @@
 > `zepa-lang` session (trusted publishing/OIDC can be configured only after
 > the package exists); publish order is `getonekit` first, then
 > regenerate `create-onekit/package-lock.json`, then `create-onekit` and
-> the `@onekit-js/*` integrations.
+> the `@zepalang/onekit-*` integrations.
+>
+> **Outcome (2027-01-02):** `getonekit@3.2.1`,
+> `@zepalang/create-onekit@1.0.10`, and
+> `@zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0` are
+> published on npm; `onekit-js@3.1.19` / unscoped `create-onekit@1.0.9`
+> remain historical. Everything below is the pre-publish dry-run record,
+> kept as historical evidence — do not execute its publish steps.
 
 ## Re-verified 2026-12-31 (prep batch, nothing published/tagged/pushed)
 

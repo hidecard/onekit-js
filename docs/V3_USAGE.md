@@ -1,13 +1,14 @@
 # OneKit JS V3 Usage Guide
 
-**Published stable on npm:** `onekit-js@3.1.19` · `create-onekit@1.0.9`
-**Release candidates in this repository (not yet published):** `getonekit@3.2.1` · `@zepalang/create-onekit@1.0.10`
+**Published stable on npm:** `getonekit@3.2.1` (`npm i getonekit`) · `@zepalang/create-onekit@1.0.10`
+**Docs:** https://onekit-js-docs.vercel.app
+**Previous release (historical, old names):** `onekit-js@3.1.19` · `create-onekit@1.0.9`
 **License:** MIT  
 **Runtime:** Browser-first JavaScript and TypeScript
 
 OneKit is a compact reactive JavaScript framework for building component-based browser applications without requiring a large runtime or a prescribed application architecture. The V3 package exposes reactive state, components, templates, JSX helpers, routing, stores, SSR utilities, HTTP helpers, storage, accessibility utilities, security helpers, plugins, dependency injection, animations, and Web Components from one tree-shakeable entry point.
 
-> The examples in this guide use the public package entry point. They are intentionally small and can be copied into a Vite or OneKit CLI project. This guide documents the 3.2.1 candidate, which publishes under the new name `getonekit`; until it is published that name does not resolve on npm, and the stable 3.1.19 package remains available under the old name `onekit-js@3.1.19`, which may not contain candidate-only APIs described here. Pin the exact version you tested.
+> The examples in this guide use the public package entry point. They are intentionally small and can be copied into a Vite or OneKit CLI project. This guide documents the published 3.2.1 release, which publishes under the new name `getonekit` (`npm i getonekit`); the previous stable 3.1.19 package remains available under the old name `onekit-js@3.1.19`, which may not contain APIs added in 3.2.1 and described here. Pin the exact version you tested.
 
 ## Production status and limitations
 
@@ -36,7 +37,7 @@ The package also exposes subpath metadata for feature-oriented imports. Prefer t
 The CLI is included in the package and provides a zero-configuration starter and a production build command.
 
 ```bash
-npm create onekit@1.0.9 my-app
+npm create @zepalang/onekit@latest my-app
 # or: npx --yes --package=getonekit onekit create my-app
 # or: npx @zepalang/create-onekit my-app
 cd my-app

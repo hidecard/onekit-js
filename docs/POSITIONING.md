@@ -10,9 +10,9 @@ OneKit JS is a full-stack JavaScript/TypeScript framework with its own
 runtime — reactive UI, router, query, SSR/prerender, forms, security
 helpers and deployment adapters in one package with granular entrypoints,
 no React/Svelte/Vue dependency underneath. Node floor is **>=20.19**
-(decided; `engines` in `package.json`). Published release is 3.1.19;
-3.2.1 is the release candidate in this tree, not yet on npm
-(verified 2027-01-02).
+(decided; `engines` in `package.json`). Published release is `getonekit@3.2.1` on npm
+(`npm i getonekit`); 3.1.19 was the previous stable release, under
+the old `onekit-js` name (verified 2027-01-02).
 
 ## When to choose OneKit (decision guide, not feature list)
 
@@ -27,12 +27,12 @@ no React/Svelte/Vue dependency underneath. Node floor is **>=20.19**
 ## OneKit vs React vs Vue
 
 Versions verified 2027-01-02 against the npm registry: React
-**19.3.1**, Vue **3.5.49**, OneKit published **3.1.19** (RC 3.2.1 in
-this tree). OneKit is not a drop-in replacement for either — it is a
+**19.3.1**, Vue **3.5.49**, OneKit published **3.2.1**
+(`getonekit@3.2.1`). OneKit is not a drop-in replacement for either — it is a
 TypeScript-first reactive runtime aimed at progressive adoption plus
 all-in-one full-stack primitives in a single package.
 
-| Aspect | OneKit JS (3.1.19 / RC 3.2.1) | React (19.3.1) | Vue (3.5.49) |
+| Aspect | OneKit JS (3.2.1) | React (19.3.1) | Vue (3.5.49) |
 |---|---|---|---|
 | Philosophy | Progressive adoption + full-stack primitives in one package | UI library only; the rest comes from its ecosystem | Progressive UI framework, batteries-included |
 | Reactivity | Proxy-based (`reactive`, `computed`, `effect`, `watch`, `batch`) | Immutable state + Hooks (`useState`, `useEffect`) | Proxy-based (`ref`, `reactive`, `computed`, `watch`) |
@@ -93,12 +93,12 @@ keeps the allowlisted effectful modules for root imports (~43 KB /
 (For Astro/SvelteKit/TanStack Start/Hono, see the decision guide
 above.)
 
-## Quickstart (5 minutes, after 3.2.1 publish)
+## Quickstart (5 minutes)
 
 Requires Node >=20.19.
 
 ```bash
-npm create onekit@latest my-app
+npm create @zepalang/onekit@latest my-app
 cd my-app
 npm install
 npm run dev
