@@ -5,7 +5,7 @@ Redis-backed adapters for OneKit JS ISR. This package provides a serialized ISR 
 ## Install
 
 ```bash
-npm install onekitjs @zepalang/onekit-redis redis
+npm install getonekit @zepalang/onekit-redis redis
 ```
 
 `redis` is an optional peer dependency because the adapter uses a small structural client interface and does not hard-code a client import.
@@ -15,7 +15,7 @@ npm install onekitjs @zepalang/onekit-redis redis
 ```ts
 import { createClient } from 'redis';
 import { createRedisISRAdapters } from '@zepalang/onekit-redis';
-import { ISRRenderer } from 'onekitjs/isr';
+import { ISRRenderer } from 'getonekit/isr';
 
 const redis = createClient({ url: process.env.REDIS_URL });
 await redis.connect();
