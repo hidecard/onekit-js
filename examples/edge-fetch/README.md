@@ -3,9 +3,9 @@
 This example is intentionally vendor-neutral. It can be adapted to a Worker, Deno Deploy, Vercel Edge, or another runtime that exposes Fetch APIs and Web Streams.
 
 ```ts
-import { createEdgeHandler } from 'onekit-js/edge';
-import { createISRRenderer, createSerializedISRCache } from 'onekit-js/isr';
-import { createServerApp } from 'onekit-js';
+import { createEdgeHandler } from '@zepalang/onekit-js/edge';
+import { createISRRenderer, createSerializedISRCache } from '@zepalang/onekit-js/isr';
+import { createServerApp } from '@zepalang/onekit-js';
 
 const app = createServerApp();
 const edge = createEdgeHandler(app, { requireStreaming: true });
