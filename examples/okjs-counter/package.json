@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "onekit-js": "^3.1.18"
+    "@zepalang/onekit-js": "^3.2.1"
   },
   "devDependencies": {
     "@types/node": "^20.19.0 || >=22.12.0",

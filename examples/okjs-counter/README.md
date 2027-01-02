@@ -32,7 +32,7 @@ The example's `main.ts` remains a conventional application entrypoint. `Counter.
 When developing the example against the current checkout instead of the published package, replace the dependency with:
 
 ```json
-"onekit-js": "file:../.."
+"@zepalang/onekit-js": "file:../.."
 ```
 
 Build the library from the repository root first:
