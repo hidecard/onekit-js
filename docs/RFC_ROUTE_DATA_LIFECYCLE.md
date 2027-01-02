@@ -1,6 +1,6 @@
 # RFC: Route Data Lifecycle Contract
 
-**Status:** Awaiting owner approval — no new Stable API is implemented from this RFC until it is approved.
+**Status:** APPROVED — Option A chosen by owner 2027-01-02. Application-owned cache, framework contract. The existing router loader + QueryClient + boundary flow is the Stable path; no framework-owned server cache (Option B) — that may come later as Experimental.
 **Scope:** Route-level data loading, typed navigation, failure boundaries, and SSR payload reuse (V3.2.0 roadmap M1/M2).
 **Existing foundation:** `Router` loaders with last-write-wins cancellation, `Router.dehydrate()`/`hydrate()` snapshots, the signed route-data envelope and tagged cache revalidation in [V3_SSR_ROUTE_DATA.md](V3_SSR_ROUTE_DATA.md), and `QueryClient` invalidation/persistence. This RFC decides the contract that unifies them; it does not replace them.
 
