@@ -13,7 +13,7 @@
     "esModuleInterop": true,
     "baseUrl": ".",
     "paths": {
-      "@zepalang/onekit-js/isr": ["../../dist/types/modules/isr.d.ts"]
+      "onekitjs/isr": ["../../dist/types/modules/isr.d.ts"]
     },
     "types": ["node"]
   },
