@@ -1,4 +1,4 @@
-import type { ISRCache, ISRCacheLock, ISRKeyValueStore, SerializedISRCacheOptions } from 'onekit-js/isr';
+import type { ISRCache, ISRCacheLock, ISRKeyValueStore, SerializedISRCacheOptions } from '@zepalang/onekit-js/isr';
 export interface RedisSetOptions {
     NX?: boolean;
     PX?: number;
@@ -49,5 +49,5 @@ export declare function createRedisISRAdapters(client: RedisISRClient, options?:
     cache: ISRCache;
     lock: ISRCacheLock;
 };
-export type { ISRCache, ISRCacheLease, ISRCacheLock, ISRKeyValueStore, ISRLockOptions, ISRPageEntry } from 'onekit-js/isr';
+export type { ISRCache, ISRCacheLease, ISRCacheLock, ISRKeyValueStore, ISRLockOptions, ISRPageEntry } from '@zepalang/onekit-js/isr';
 //# sourceMappingURL=index.d.ts.map

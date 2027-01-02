@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createSerializedISRCache } from 'onekit-js/isr';
+import { createSerializedISRCache } from '@zepalang/onekit-js/isr';
 function normalizePrefix(prefix) {
     if (typeof prefix !== 'string' || prefix.length === 0) {
         throw new TypeError('Redis adapter prefixes must be non-empty strings');
