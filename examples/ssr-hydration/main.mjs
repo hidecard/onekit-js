@@ -15,7 +15,7 @@ import {
   hydrate,
   renderToString,
   setMeta,
-} from '@zepalang/onekit-js';
+} from 'onekitjs';
 
 function App(props) {
   return h('main', { id: 'app' },
