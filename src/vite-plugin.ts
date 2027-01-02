@@ -8,7 +8,7 @@ let typescriptCache: TypeScriptModule | undefined;
 function loadTypeScript(): TypeScriptModule {
   if (!typescriptCache) {
     try {
-      typescriptCache = createRequire(import.meta.url)('typescript') as TypeScriptModule;
+      typescriptCache = createRequire(`${process.cwd()}/package.json`)('typescript') as TypeScriptModule;
     } catch {
       throw new Error('OneKit Vite plugin .okjs transform needs TypeScript (optional peer dependency). Install it: npm i -D typescript');
     }
