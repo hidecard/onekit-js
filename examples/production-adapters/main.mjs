@@ -13,10 +13,10 @@
 //   node examples/production-adapters/main.mjs
 //
 import { randomUUID } from 'node:crypto';
-import { createServerApp } from 'onekitjs';
-import { createEdgeHandler } from 'onekitjs/edge';
-import { createISRRenderer, createSerializedISRCache } from 'onekitjs/isr';
-import { createISRObservabilityCollector, createISRResponseHeaders, signWebhookPayload, verifyWebhookSignature } from 'onekitjs/deployment';
+import { createServerApp } from 'getonekit';
+import { createEdgeHandler } from 'getonekit/edge';
+import { createISRRenderer, createSerializedISRCache } from 'getonekit/isr';
+import { createISRObservabilityCollector, createISRResponseHeaders, signWebhookPayload, verifyWebhookSignature } from 'getonekit/deployment';
 
 /* ------------------------------------------------------------------ */
 /* App-owned fake Redis-style client (replace with a real client).     */
@@ -128,7 +128,7 @@ const queue = {
 };
 
 /* ------------------------------------------------------------------ */
-/* CDN cache headers via onekitjs/deployment helpers; the            */
+/* CDN cache headers via getonekit/deployment helpers; the            */
 /* deployment decides how a CDN may reuse hit/stale/miss responses.    */
 /* ------------------------------------------------------------------ */
 function cacheControlFor(result) {
@@ -137,7 +137,7 @@ function cacheControlFor(result) {
 
 /* ------------------------------------------------------------------ */
 /* App-owned authenticated revalidation webhook (HMAC-SHA256).         */
-/* Verify with onekitjs/deployment before enqueueing work.           */
+/* Verify with getonekit/deployment before enqueueing work.           */
 /* ------------------------------------------------------------------ */
 const WEBHOOK_SECRET = process.env.REVALIDATION_SECRET ?? 'demo-secret-change-me';
 
