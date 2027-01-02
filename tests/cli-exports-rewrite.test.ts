@@ -75,11 +75,14 @@ describe('CLI library-mode exports rewriting', () => {
       ].join('\n'));
       await writeFile(path.join(root, 'src', 'util.ts'), "export const helper = (name: string): string => 'hi ' + name;\n");
       await writeFile(path.join(root, 'src', 'style.css'), '.my-lib { color: red; }\n');
+      await mkdir(path.join(root, 'src', 'features'), { recursive: true });
+      await writeFile(path.join(root, 'src', 'features', 'alpha.ts'), "export const alpha = 'A';\n");
+      await writeFile(path.join(root, 'src', 'features', 'beta.ts'), "export const beta = 'B';\n");
 
       const { stderr } = await run(process.execPath, [cli, 'build', '--no-minify'], { cwd: root });
       // Entries that cannot be honoured are dropped loudly, not shipped broken.
-      expect(stderr).toContain('pattern subpaths cannot be bundled');
       expect(stderr).toContain('dropping exports entry "./missing"');
+      expect(stderr).not.toContain('pattern');
 
       const outputPackage = await readOutputPackage(root);
       expect(outputPackage.source).toBeUndefined();
@@ -98,6 +101,10 @@ describe('CLI library-mode exports rewriting', () => {
         },
         './style.css': './style.css',
         './internal': null,
+        // The "./features/*" pattern expands to the concrete subpaths
+        // whose source files exist.
+        './features/alpha': './features/alpha.esm.js',
+        './features/beta': './features/beta.esm.js',
         './package.json': './package.json',
       });
       // Every advertised target exists inside the output package root.
@@ -120,10 +127,11 @@ describe('CLI library-mode exports rewriting', () => {
         '--input-type=module', '-e',
         "const root = await import('my-lib');"
         + "const util = await import('my-lib/util');"
+        + "const alpha = await import('my-lib/features/alpha');"
         + "const pkg = await import('my-lib/package.json', { with: { type: 'json' } });"
-        + "console.log(root.greet('a'), util.helper('b'), 'greet' in util, pkg.default.name);",
+        + "console.log(root.greet('a'), util.helper('b'), 'greet' in util, alpha.alpha, pkg.default.name);",
       ], { cwd: consumerDir });
-      expect(esm.stdout.trim()).toBe('hi a hi b false my-lib');
+      expect(esm.stdout.trim()).toBe('hi a hi b false A my-lib');
       const cjs = await run(process.execPath, [
         '-e',
         "const root = require('my-lib'); const util = require('my-lib/util');"
@@ -243,6 +251,103 @@ describe('CLI library-mode exports rewriting', () => {
         .resolves.toContain('root');
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('expands pattern subpaths with conditions, nested captures, assets, and explicit wins', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'onekit-cli-exports-pattern-'));
+    try {
+      await writePackage(root, {
+        name: 'pat-lib',
+        version: '1.0.0',
+        type: 'module',
+        exports: {
+          '.': './src/index.ts',
+          './features/*': {
+            types: './src/features/*.ts',
+            import: './src/features/*.ts',
+            require: './src/features/*.ts',
+          },
+          // Explicit listing wins over the pattern match for the same key.
+          './features/alpha': './src/features/alpha.ts',
+          './assets/*': './src/assets/*.css',
+          './missing/*': './src/nope/*.ts',
+          './fixed/*': './src/index.ts',
+        },
+      });
+      await mkdir(path.join(root, 'src', 'features', 'deep'), { recursive: true });
+      await mkdir(path.join(root, 'src', 'assets'), { recursive: true });
+      await writeFile(path.join(root, 'src', 'index.ts'), 'export const root = 1;\n');
+      await writeFile(path.join(root, 'src', 'features', 'alpha.ts'), "export const alpha = 'A';\n");
+      await writeFile(path.join(root, 'src', 'features', 'beta.ts'), "export const beta = 'B';\n");
+      await writeFile(path.join(root, 'src', 'features', 'deep', 'gamma.ts'), "export const gamma = 'G';\n");
+      // Declaration-only files are not runtime pattern matches.
+      await writeFile(path.join(root, 'src', 'features', 'types-only.d.ts'), 'export type Only = string;\n');
+      await writeFile(path.join(root, 'src', 'assets', 'theme.css'), '.theme { color: blue; }\n');
+
+      const { stderr } = await run(process.execPath, [cli, 'build', '--no-minify'], { cwd: root });
+      expect(stderr).toContain('already listed explicitly');
+      expect(stderr).toContain('dropping exports entry "./missing/*": no source files match');
+      expect(stderr).toContain('dropping exports entry "./fixed/*"');
+
+      const outputPackage = await readOutputPackage(root);
+      expect(outputPackage.exports).toEqual({
+        '.': './pat-lib.esm.js',
+        './features/beta': {
+          types: './features/beta.d.ts',
+          import: './features/beta.esm.js',
+          require: './features/beta.cjs',
+        },
+        './features/deep/gamma': {
+          types: './features/deep/gamma.d.ts',
+          import: './features/deep/gamma.esm.js',
+          require: './features/deep/gamma.cjs',
+        },
+        './features/alpha': './features/alpha.esm.js',
+        './assets/theme': './assets/theme.css',
+      });
+      for (const leaf of exportLeaves(outputPackage.exports)) {
+        await expect(access(path.join(root, 'dist', leaf))).resolves.toBeUndefined();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('builds with --cwd from another directory without scanning the caller tree', async () => {
+    const project = await mkdtemp(path.join(os.tmpdir(), 'onekit-cli-cwd-project-'));
+    const caller = await mkdtemp(path.join(os.tmpdir(), 'onekit-cli-cwd-caller-'));
+    try {
+      await writePackage(project, { name: 'cwd-lib', version: '1.0.0', type: 'module' });
+      await mkdir(path.join(project, 'src'), { recursive: true });
+      await writeFile(path.join(project, 'src', 'index.ts'), [
+        'interface Greeter { greet(name: string): string }',
+        'export const greeter: Greeter = { greet: (name: string): string => "hi " + name };',
+        '',
+      ].join('\n'));
+      // A broken TypeScript file in the caller's tree must not leak into
+      // the build: @rollup/plugin-typescript scans process.cwd() unless
+      // the build runs from the project directory.
+      await mkdir(path.join(caller, 'nested'), { recursive: true });
+      await writeFile(path.join(caller, 'package.json'), '{"name":"caller","version":"1.0.0"}');
+      await writeFile(
+        path.join(caller, 'nested', 'bad.ts'),
+        'export const broken: number = "not a number";\nconst x: Missing = 1;\n',
+      );
+
+      const { stdout, stderr } = await run(
+        process.execPath,
+        [cli, 'build', '--cwd', project, '--no-minify'],
+        { cwd: caller },
+      );
+      expect(stdout).toContain('Build completed successfully');
+      expect(stderr).not.toContain('bad.ts');
+      const bundle = await readFile(path.join(project, 'dist', 'cwd-lib.esm.js'), 'utf8');
+      expect(bundle).toContain('hi ');
+      expect(bundle).not.toContain('interface Greeter');
+    } finally {
+      await rm(project, { recursive: true, force: true });
+      await rm(caller, { recursive: true, force: true });
     }
   });
 });
