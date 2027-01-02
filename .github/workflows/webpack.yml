@@ -64,6 +64,119 @@ jobs:
       - name: Check diff whitespace
         run: git diff --check
 
+  # Real Windows coverage: the Linux validate matrix cannot catch .cmd shim,
+  # npm.cmd spawn (lib/cli/spawn-npm.js), backslash path-separator, CRLF, or
+  # native-binary (esbuild/rollup) breakage. One Node version only (22.x, the
+  # version the browser/package jobs use; Linux validate still covers the
+  # 20.x floor) and no macOS job, to bound runner cost. Runs in parallel with
+  # validate instead of needing it, so Windows-only failures surface fast;
+  # the workflow-level concurrency group cancels superseded runs.
+  windows:
+    name: Windows validate + CLI smoke (Node 22.x)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run type-check
+
+      # No --coverage here: Linux validate already collects it, and coverage
+      # instrumentation only adds Windows minutes. --runInBand matches Linux.
+      - name: Test
+        run: npm test -- --runInBand
+
+      - name: Build library
+        run: npm run build
+
+      # End-to-end CLI smoke in pwsh (not bash, so backslash paths and .cmd
+      # shims are exercised as a Windows user hits them):
+      #   create-onekit.cmd -> scaffold TS app -> npm install -> onekit.cmd
+      #   build (which spawns npm via lib/cli/spawn-npm.js -> tsc + vite build)
+      # Both packages are installed from locally packed tarballs, with an npm
+      # override pinning create-onekit's onekit-js dependency to the tarball,
+      # so the smoke tests this checkout instead of the published registry
+      # release the scaffold's ^3.1.19 range would otherwise resolve to.
+      # verify:package is deliberately not run here: scripts/verify-package.cjs
+      # spawns npm via execFileSync without a shell, which cannot start
+      # npm.cmd on Windows; the Linux package job covers packed contents.
+      - name: CLI smoke (create-onekit scaffold + onekit build)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-Checked {
+            param(
+              [Parameter(Mandatory)][string]$File,
+              [string[]]$Arguments = @()
+            )
+            & $File @Arguments
+            if ($LASTEXITCODE -ne 0) {
+              throw "$File $($Arguments -join ' ') failed with exit code $LASTEXITCODE"
+            }
+          }
+
+          New-Item -ItemType Directory -Force windows-smoke\creator | Out-Null
+          Invoke-Checked npm @('pack', '--pack-destination', 'windows-smoke')
+          Push-Location create-onekit
+          try {
+            Invoke-Checked npm @('pack', '--pack-destination', '..\windows-smoke')
+          } finally { Pop-Location }
+
+          $onekitTarball = Get-ChildItem windows-smoke\onekit-js-*.tgz | Select-Object -First 1
+          $creatorTarball = Get-ChildItem windows-smoke\create-onekit-*.tgz | Select-Object -First 1
+          if (-not $onekitTarball -or -not $creatorTarball) {
+            throw 'npm pack did not produce both onekit-js and create-onekit tarballs'
+          }
+
+          $harness = [ordered]@{
+            name = 'onekit-windows-smoke'
+            version = '0.0.0'
+            private = $true
+            dependencies = [ordered]@{
+              'create-onekit' = "file:../$($creatorTarball.Name)"
+              'onekit-js' = "file:../$($onekitTarball.Name)"
+            }
+            overrides = [ordered]@{
+              'onekit-js' = "file:../$($onekitTarball.Name)"
+            }
+          }
+          $harness | ConvertTo-Json -Depth 5 | Set-Content windows-smoke\creator\package.json
+
+          Push-Location windows-smoke\creator
+          try {
+            Invoke-Checked npm @('install', '--no-audit', '--no-fund')
+          } finally { Pop-Location }
+
+          Push-Location windows-smoke
+          try {
+            Invoke-Checked '.\creator\node_modules\.bin\create-onekit.cmd' @('onekit-app', '--template', 'ts')
+            Push-Location onekit-app
+            try {
+              Invoke-Checked npm @('install', '--no-audit', '--no-fund', $onekitTarball.FullName)
+              Invoke-Checked '.\node_modules\.bin\onekit.cmd' @('build')
+              if (-not (Test-Path 'dist\index.html')) {
+                throw 'onekit build did not produce dist\index.html'
+              }
+            } finally { Pop-Location }
+          } finally { Pop-Location }
+
+          # The onekit create entry point itself (no install/build needed).
+          Invoke-Checked node @('bin\onekit.js', '--version')
+          Invoke-Checked node @('bin\onekit.js', 'create', 'windows-smoke\onekit-create-js', '--template', 'js')
+          if (-not (Test-Path 'windows-smoke\onekit-create-js\src\main.js')) {
+            throw 'onekit create did not scaffold src\main.js'
+          }
+
   browser:
     name: Browser smoke tests (${{ matrix.browser }})
     runs-on: ubuntu-latest
