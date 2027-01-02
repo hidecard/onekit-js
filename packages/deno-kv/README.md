@@ -11,14 +11,14 @@ deno add npm:@onekit-js/deno-kv
 For npm-compatible Deno projects:
 
 ```bash
-npm install onekit-js @onekit-js/deno-kv
+npm install @zepalang/onekit-js @onekit-js/deno-kv
 ```
 
 ## Usage in Deno
 
 ```ts
 import { createDenoKVISRAdapters } from '@onekit-js/deno-kv';
-import { ISRRenderer } from 'onekit-js/isr';
+import { ISRRenderer } from '@zepalang/onekit-js/isr';
 
 const kv = await Deno.openKv();
 const { cache, lock } = createDenoKVISRAdapters(kv, {
