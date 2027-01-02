@@ -1,4 +1,4 @@
-import { effect, reactive } from 'onekitjs';
+import { effect, reactive } from 'getonekit';
 import './style.css';
 
 const state = reactive({ count: 0 });
