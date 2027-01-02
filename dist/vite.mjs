@@ -3025,7 +3025,7 @@ let typescriptCache;
 function loadTypeScript() {
     if (!typescriptCache) {
         try {
-            typescriptCache = createRequire(import.meta.url)('typescript');
+            typescriptCache = createRequire(`${process.cwd()}/package.json`)('typescript');
         }
         catch {
             throw new Error('OneKit Vite plugin .okjs transform needs TypeScript (optional peer dependency). Install it: npm i -D typescript');

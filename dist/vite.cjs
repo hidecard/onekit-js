@@ -3029,7 +3029,7 @@ let typescriptCache;
 function loadTypeScript() {
     if (!typescriptCache) {
         try {
-            typescriptCache = node_module.createRequire((_isNode ? require('u' + 'rl').pathToFileURL(__filename).href : (_documentCurrentScript && _documentCurrentScript.tagName.toUpperCase() === 'SCRIPT' && _documentCurrentScript.src || new URL('vite.cjs', document.baseURI).href)))('typescript');
+            typescriptCache = node_module.createRequire(`${process.cwd()}/package.json`)('typescript');
         }
         catch {
             throw new Error('OneKit Vite plugin .okjs transform needs TypeScript (optional peer dependency). Install it: npm i -D typescript');
