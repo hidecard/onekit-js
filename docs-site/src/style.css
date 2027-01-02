@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+/* Class-based dark mode (toggle + system preference, set in index.html/main.ts) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --color-brand-50: #eef6ff;
+  --color-brand-100: #d9eaff;
+  --color-brand-200: #bcdbff;
+  --color-brand-300: #8ec4ff;
+  --color-brand-400: #59a3fc;
+  --color-brand-500: #3381f6;
+  --color-brand-600: #1c61eb;
+  --color-brand-700: #154cd8;
+  --color-brand-800: #183faf;
+  --color-brand-900: #1a398a;
+  --color-accent-400: #2dd4bf;
+  --color-accent-500: #14b8a6;
+}
+
+/* No global smooth scroll: it makes programmatic scrollIntoView land late.
+   TOC clicks request smooth behavior explicitly. */
+body { @apply bg-white text-slate-800 antialiased dark:bg-[#0b1220] dark:text-slate-200; }
+::selection { @apply bg-brand-200 text-brand-900 dark:bg-brand-800 dark:text-brand-50; }
+
+/* ---------- Documentation prose (content rendered by main.ts) ---------- */
+.doc h2 { @apply mt-12 mb-4 scroll-mt-24 text-2xl font-bold tracking-tight text-slate-900 dark:text-white; }
+.doc h2:first-child { @apply mt-0; }
+.doc h3 { @apply mt-8 mb-3 scroll-mt-24 text-lg font-semibold text-slate-900 dark:text-white; }
+.doc p { @apply my-4 leading-7 text-slate-700 dark:text-slate-300; }
+.doc a { @apply font-medium text-brand-600 underline decoration-brand-300 underline-offset-2 hover:decoration-brand-600 dark:text-brand-300; }
+.doc ul { @apply my-4 list-disc space-y-2 pl-6 leading-7 text-slate-700 dark:text-slate-300; }
+.doc ol { @apply my-4 list-decimal space-y-2 pl-6 leading-7 text-slate-700 dark:text-slate-300; }
+.doc li::marker { @apply text-brand-500; }
+.doc strong { @apply font-semibold text-slate-900 dark:text-white; }
+.doc code:not(pre code) {
+  @apply rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[0.85em] text-brand-700 dark:bg-slate-800 dark:text-brand-200;
+}
+.doc table { @apply my-6 w-full border-collapse overflow-hidden text-left text-sm; }
+.doc .table-wrap { @apply my-6 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800; }
+.doc .table-wrap table { @apply my-0; }
+.doc th { @apply border-b border-slate-200 bg-slate-50 px-4 py-3 font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white; }
+.doc td { @apply border-b border-slate-100 px-4 py-3 align-top leading-6 text-slate-700 dark:border-slate-800/60 dark:text-slate-300; }
+.doc tr:last-child td { @apply border-b-0; }
+
+/* ---------- Code blocks ---------- */
+.code-block { @apply my-6 overflow-hidden rounded-xl border border-slate-800 bg-[#0d1526] shadow-sm; }
+.code-block pre { @apply overflow-x-auto p-4 font-mono text-[13px] leading-6 text-slate-200; }
+.code-block .tok-kw { color: #7dd3fc; }
+.code-block .tok-str { color: #86efac; }
+.code-block .tok-com { color: #64748b; font-style: italic; }
+.code-block .tok-num { color: #fbbf24; }
+.code-block .tok-fn { color: #c4b5fd; }
+
+/* ---------- Sidebar / TOC ---------- */
+.nav-link { @apply block rounded-lg px-3 py-1.5 text-sm text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white; }
+.nav-link.active { @apply bg-brand-50 font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300; }
+.toc-link { @apply block border-l-2 border-slate-200 py-1 pl-3 text-[13px] text-slate-500 transition hover:border-brand-400 hover:text-slate-900 dark:border-slate-800 dark:text-slate-400 dark:hover:text-white; }
+.toc-link.active { @apply border-brand-500 font-medium text-brand-600 dark:text-brand-300; }
+
+/* Thin scrollbars for rails */
+.rail { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / 0.4) transparent; }
+.rail::-webkit-scrollbar { width: 6px; }
+.rail::-webkit-scrollbar-thumb { @apply rounded-full bg-slate-300 dark:bg-slate-700; }
+
+@keyframes fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.page-enter { animation: fade-up 0.25s ease both; }
+@media (prefers-reduced-motion: reduce) {
+  .page-enter { animation: none; }
+}
