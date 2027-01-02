@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
-/* Class-based dark mode (toggle + system preference, set in index.html/main.ts) */
+/* Components are .okjs single-file components; make sure Tailwind
+   scans them for utility classes (template markup + ok-html strings). */
+@source "./**/*.okjs";
+
+/* Class-based dark mode (toggle + system preference, set in index.html/App.okjs) */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
@@ -25,7 +29,7 @@
 body { @apply bg-white text-slate-800 antialiased dark:bg-[#0b1220] dark:text-slate-200; }
 ::selection { @apply bg-brand-200 text-brand-900 dark:bg-brand-800 dark:text-brand-50; }
 
-/* ---------- Documentation prose (content rendered by main.ts) ---------- */
+/* ---------- Documentation prose (content rendered by App.okjs) ---------- */
 .doc h2 { @apply mt-12 mb-4 scroll-mt-24 text-2xl font-bold tracking-tight text-slate-900 dark:text-white; }
 .doc h2:first-child { @apply mt-0; }
 .doc h3 { @apply mt-8 mb-3 scroll-mt-24 text-lg font-semibold text-slate-900 dark:text-white; }
