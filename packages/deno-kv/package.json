@@ -1,5 +1,5 @@
 {
-  "name": "@onekit-js/deno-kv",
+  "name": "@zepalang/onekit-deno-kv",
   "version": "0.1.0",
   "description": "Deno KV ISR cache and atomic lease adapters for OneKit JS.",
   "type": "module",
@@ -26,7 +26,7 @@
     "type-check": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@zepalang/onekit-js": ">=3.2.1"
+    "onekitjs": ">=3.2.1"
   },
   "license": "MIT",
   "repository": {

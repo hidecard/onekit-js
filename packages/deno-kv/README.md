@@ -1,24 +1,24 @@
-# @onekit-js/deno-kv
+# @zepalang/onekit-deno-kv
 
 Deno KV adapters for OneKit JS ISR. This package adapts a `Deno.Kv`-compatible client to OneKit's serialized ISR cache and provides an atomic cross-instance regeneration lease with KV expiration.
 
 ## Install
 
 ```bash
-deno add npm:@onekit-js/deno-kv
+deno add npm:@zepalang/onekit-deno-kv
 ```
 
 For npm-compatible Deno projects:
 
 ```bash
-npm install @zepalang/onekit-js @onekit-js/deno-kv
+npm install onekitjs @zepalang/onekit-deno-kv
 ```
 
 ## Usage in Deno
 
 ```ts
-import { createDenoKVISRAdapters } from '@onekit-js/deno-kv';
-import { ISRRenderer } from '@zepalang/onekit-js/isr';
+import { createDenoKVISRAdapters } from '@zepalang/onekit-deno-kv';
+import { ISRRenderer } from 'onekitjs/isr';
 
 const kv = await Deno.openKv();
 const { cache, lock } = createDenoKVISRAdapters(kv, {
