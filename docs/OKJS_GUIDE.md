@@ -12,7 +12,6 @@ export default {
   methods: {
     increment(this: any) {
       this.state.count += 1;
-      this.update();
     },
   },
 };
@@ -143,13 +142,15 @@ export default {
 <template>
   <section>
     <strong>{{openCount.value}} open</strong>
-    <ul ok-for="todo in todos.items">
-      <li>
-        <button ok-on.click="toggle(todo)">{{todo.title}}</button>
+    <ul>
+      <li ok-for="todo in todos.items">
+        <input type="checkbox" ok-model="todo.done" />
+        <span>{{todo.title}}</span>
+        <button ok-on.click="toggle(todo)" type="button">Toggle</button>
       </li>
     </ul>
   </section>
 </template>
 ```
 
-Use `createApp(component).mount('#app', props)` when a component is the application root. Use `register`, `create`, and `mount` directly when an application needs named registries, dynamic factories, or advanced lifecycle control.
+Mount the root component from `main.ts` with `register` / `create` / `mount` (the starter does this for `App.okjs`). Directives inside `ok-for` rows — `ok-on`, `ok-model`, `ok-bind`, `ok-if`, and nested `ok-for` — attach per row with the item (and index, via `(todo, i) in todos.items`) in scope.

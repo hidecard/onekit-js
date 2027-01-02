@@ -991,33 +991,59 @@ Never place an npm access token in source files, commit history, chat messages, 
 
 ## 0. Beginner-first application API
 
-For a new application, prefer the small ergonomic layer exported from the package root. It keeps the existing lower-level V3 APIs available while reducing the number of concepts needed for a first component.
+For a new application, write screens as `.okjs` single-file components: state and methods in the `<script>` block, HTML in the `<template>` block. The ergonomic layer (`state`, `derive`, `watchEffect`) is available inside `setup()`:
 
-```ts
-import { createApp, state, derive, watchEffect } from 'getonekit';
+```okjs
+<script lang="ts">
+import { derive, state } from 'getonekit';
 
-const todos = state({ items: [] as { id: number; title: string; done: boolean }[] });
-const openCount = derive(() => todos.items.filter((todo) => !todo.done).length);
+type Todo = { id: number; title: string; done: boolean };
 
-const stopLogging = watchEffect(() => {
-  console.log(`${openCount.value} open tasks`);
-});
+export default {
+  name: 'TodoApp',
+  setup: () => {
+    const todos = state({
+      items: [
+        { id: 1, title: 'Read the guide', done: false },
+      ] as Todo[],
+    });
+    const draft = state({ title: '' });
+    const remaining = derive(
+      () => todos.items.filter((todo) => !todo.done).length,
+    );
+    function add() {
+      const title = draft.title.trim();
+      if (!title) return;
+      todos.items = [...todos.items, { id: Date.now(), title, done: false }];
+      draft.title = '';
+    }
+    function remove(id: number) {
+      todos.items = todos.items.filter((todo) => todo.id !== id);
+    }
+    return { todos, draft, remaining, add, remove };
+  },
+};
+</script>
 
-const app = createApp({
-  setup: () => ({ todos, openCount }),
-  template: `
-    <section>
-      <p>{{openCount.value}} open tasks</p>
-      <ul ok-for="todo in todos.items">
-        <li>{{todo.title}}</li>
-      </ul>
-    </section>
-  `,
-});
-
-app.mount('#app');
-// Call stopLogging() when the surrounding application scope is disposed.
+<template>
+  <main>
+    <form ok-on.submit.prevent="add()">
+      <input ok-model="draft.title" type="text" placeholder="Add a task" />
+      <button type="submit">Add</button>
+    </form>
+    <ul>
+      <li ok-for="todo in todos.items">
+        <input type="checkbox" ok-model="todo.done" />
+        <span>{{todo.title}}</span>
+        <button type="button" ok-on.click="remove(todo.id)">Remove</button>
+      </li>
+    </ul>
+    <p>{{remaining.value}} remaining</p>
+  </main>
+</template>
 ```
+
+Mount the root component from `main.ts` with `register` / `create` / `mount` (the starter does this for `App.okjs`). Directives inside `ok-for` rows attach per row with the item in scope.
 
 `state(object)` returns the normal reactive proxy, while `state(primitive)` returns an explicit ref with a `.value` property. This boundary is intentional: JavaScript cannot make an ordinary primitive binding such as `count++` update a runtime signal without a compiler transform. The ergonomic layer therefore stays predictable and type-safe instead of promising unsupported syntax.
 
@@ -1027,29 +1053,7 @@ app.mount('#app');
 | Object state | `useState({})` plus immutable updates | `reactive({})` | `state({})` |
 | Derived value | `useMemo(fn, deps)` | `computed(fn)` | `derive(fn)` |
 | Reactive effect disposal | `useEffect` cleanup | `watchEffect` stop handle | `watchEffect(fn)` returns disposer |
-| First mount | `createRoot(...).render(...)` | `createApp(...).mount(...)` | `createApp(definition).mount(target)` |
-
-For `.okjs` single-file components, the recommended V3 shape is:
-
-```okjs
-<script lang="ts">
-import { state } from 'getonekit';
-
-export default {
-  name: 'Counter',
-  setup: () => ({
-    count: state(0),
-    increment() {
-      this.count.value += 1;
-    },
-  }),
-};
-</script>
-
-<template>
-  <button ok-on.click="increment()">Count: {{count.value}}</button>
-</template>
-```
+| First mount | `createRoot(...).render(...)` | `createApp(...).mount(...)` | `.okjs` root component mounted from `main.ts` |
 
 The existing `reactive`, `effect`, `watch`, `register`, `create`, and `mount` APIs remain supported for advanced applications and migration compatibility.
 
