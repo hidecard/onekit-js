@@ -1,16 +1,8 @@
 <script lang="ts">
 // Live todo specimen — reactive list + computed remaining count, as a
-// .okjs single-file component.
-//
-// Why the list itself is ok-html instead of ok-for: in the current
-// template engine, directive attributes inside an ok-for item are
-// stripped before the item template is cloned, so ok-bind.checked,
-// ok-model and ok-on inside a repeated item never attach (verified
-// against getonekit@3.2.1). The rows therefore render through the
-// ok-html directive registered in App.okjs, with change/click
-// delegation on the list container — the same markup and behavior as
-// the previous innerHTML version. The form above the list is plain
-// template syntax (ok-model + ok-on.submit.prevent).
+// .okjs single-file component. Rows are plain ok-for template syntax:
+// ok-model on the checkbox and ok-on.click on the remove button attach
+// per row with the item in scope.
 //
 // Labels/seeds follow the docs language: App.okjs persists the
 // choice in localStorage ('onekit-docs-lang') and remounts
@@ -62,10 +54,6 @@ function strings() {
   }
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
-
 export default {
   name: 'TodoPlayground',
 
@@ -81,7 +69,10 @@ export default {
         done: index === 0,
       })) as Todo[],
       draft: '',
-      listHtml: '',
+      titleCls: 'flex-1 text-sm text-slate-800 dark:text-slate-100',
+      doneCls: 'flex-1 text-sm text-slate-400 line-through',
+      removeText: t.removeLabel,
+      emptyLabel: t.emptyLabel,
       summary: '',
       btnPrimary: BTN_PRIMARY,
       inputCls: INPUT,
@@ -96,15 +87,14 @@ export default {
       this.state.draft = '';
       this.element?.querySelector('[data-todo-input]')?.focus();
     },
-    onListChange(this: any, event: Event) {
-      const target = event.target as HTMLInputElement;
-      const id = Number(target.dataset.toggle);
-      const item = (this.state.items as Todo[]).find((todo) => todo.id === id);
-      if (item) item.done = target.checked;
+    remove(this: any, id: number) {
+      this.state.items = (this.state.items as Todo[]).filter((todo) => todo.id !== id);
     },
-    onListClick(this: any, event: Event) {
-      const id = Number((event.target as HTMLElement).closest<HTMLElement>('[data-remove]')?.dataset.remove);
-      if (id) this.state.items = (this.state.items as Todo[]).filter((todo) => todo.id !== id);
+    toggleLabel(this: any, title: string) {
+      return strings().toggleAria(title);
+    },
+    removeLabel(this: any, title: string) {
+      return strings().removeAria(title);
     },
   },
 
@@ -115,19 +105,6 @@ export default {
     );
     this._stopEffect = effect(() => {
       const items = this.state.items as Todo[];
-      this.state.listHtml = items.length
-        ? items
-            .map(
-              (item) => `
-        <li class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
-          <input type="checkbox" data-toggle="${item.id}" ${item.done ? 'checked' : ''}
-            class="h-4 w-4 accent-brand-600" aria-label="${escapeHtml(t.toggleAria(item.title))}" />
-          <span class="flex-1 text-sm ${item.done ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-slate-100'}">${escapeHtml(item.title)}</span>
-          <button type="button" data-remove="${item.id}" class="text-sm font-medium text-slate-400 hover:text-red-500" aria-label="${escapeHtml(t.removeAria(item.title))}">${escapeHtml(t.removeLabel)}</button>
-        </li>`,
-            )
-            .join('')
-        : `<li class="text-sm text-slate-500">${escapeHtml(t.emptyLabel)}</li>`;
       this.state.summary = t.summary(remaining.value, items.length);
     });
   },
@@ -144,7 +121,14 @@ export default {
       <input data-todo-input ok-model="draft" ok-bind.class="inputCls" type="text" ok-bind.placeholder="placeholder" ok-bind.aria-label="newTaskLabel" />
       <button type="submit" ok-bind.class="btnPrimary">{{addLabel}}</button>
     </form>
-    <ul ok-html="listHtml" ok-on.change="onListChange($event)" ok-on.click="onListClick($event)" class="mt-4 space-y-2"></ul>
+    <ul class="mt-4 space-y-2">
+      <li ok-for="todo in items" class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+        <input type="checkbox" ok-model="todo.done" class="h-4 w-4 accent-brand-600" ok-bind.aria-label="toggleLabel(todo.title)" />
+        <span ok-bind.class="todo.done ? doneCls : titleCls">{{todo.title}}</span>
+        <button type="button" ok-on.click="remove(todo.id)" class="text-sm font-medium text-slate-400 hover:text-red-500" ok-bind.aria-label="removeLabel(todo.title)">{{removeText}}</button>
+      </li>
+      <li ok-if="items.length === 0" class="text-sm text-slate-500">{{emptyLabel}}</li>
+    </ul>
     <p class="mt-4 text-sm text-slate-500 dark:text-slate-400">{{summary}}</p>
   </div>
 </template>

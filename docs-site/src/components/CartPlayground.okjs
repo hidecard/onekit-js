@@ -1,9 +1,7 @@
 <script lang="ts">
 // Live cart specimen — computed subtotal/tax/total derivations, as a
-// .okjs single-file component. Rows render through ok-html for the
-// same ok-for limitation documented in TodoPlayground.okjs (directives
-// inside repeated items do not attach); quantity buttons delegate to
-// the container, and the totals are template interpolation.
+// .okjs single-file component. Rows are plain ok-for template syntax
+// with per-row ok-on.click quantity buttons; totals are interpolation.
 //
 // Labels/item names follow the docs language: App.okjs persists the
 // choice in localStorage ('onekit-docs-lang') and remounts
@@ -43,10 +41,6 @@ function strings() {
   }
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
-
 interface CartItem { name: string; price: number; quantity: number }
 
 export default {
@@ -63,7 +57,7 @@ export default {
         { name: t.itemNames[1], price: 25, quantity: 2 },
         { name: t.itemNames[2], price: 9, quantity: 3 },
       ] as CartItem[],
-      rowsHtml: '',
+      btnGhost: BTN_GHOST + ' !px-2.5 !py-1',
       subtotalText: '',
       taxText: '',
       totalText: '',
@@ -71,19 +65,24 @@ export default {
   },
 
   methods: {
-    onRowsClick(this: any, event: Event) {
-      const target = (event.target as HTMLElement).closest<HTMLElement>('[data-inc],[data-dec]');
-      if (!target) return;
-      const inc = target.dataset.inc;
-      const index = Number(inc ?? target.dataset.dec);
-      const item = (this.state.items as CartItem[])[index];
-      if (!item) return;
-      item.quantity = Math.max(0, item.quantity + (inc !== undefined ? 1 : -1));
+    increase(this: any, item: CartItem) {
+      item.quantity += 1;
+    },
+    decrease(this: any, item: CartItem) {
+      item.quantity = Math.max(0, item.quantity - 1);
+    },
+    money(this: any, value: number) {
+      return '$' + value.toFixed(2);
+    },
+    decreaseLabel(this: any, name: string) {
+      return strings().decreaseAria(name);
+    },
+    increaseLabel(this: any, name: string) {
+      return strings().increaseAria(name);
     },
   },
 
   mounted(this: any) {
-    const t = strings();
     const money = (n: number) => `$${n.toFixed(2)}`;
     const subtotal = computed(() =>
       (this.state.items as CartItem[]).reduce((sum, item) => sum + item.price * item.quantity, 0),
@@ -91,20 +90,6 @@ export default {
     const tax = computed(() => Math.round(subtotal.value * 0.05 * 100) / 100);
     const total = computed(() => subtotal.value + tax.value);
     this._stopEffect = effect(() => {
-      const items = this.state.items as CartItem[];
-      this.state.rowsHtml = items
-        .map(
-          (item, index) => `
-      <div class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
-        <span class="flex-1 text-sm font-medium text-slate-800 dark:text-slate-100">${escapeHtml(item.name)}
-          <span class="text-slate-400">· ${money(item.price)}</span></span>
-        <button type="button" data-dec="${index}" class="${BTN_GHOST} !px-2.5 !py-1" aria-label="${escapeHtml(t.decreaseAria(item.name))}">−</button>
-        <span class="min-w-8 text-center font-mono text-sm font-semibold">${item.quantity}</span>
-        <button type="button" data-inc="${index}" class="${BTN_GHOST} !px-2.5 !py-1" aria-label="${escapeHtml(t.increaseAria(item.name))}">+</button>
-        <span class="min-w-16 text-right font-mono text-sm">${money(item.price * item.quantity)}</span>
-      </div>`,
-        )
-        .join('');
       this.state.subtotalText = money(subtotal.value);
       this.state.taxText = money(tax.value);
       this.state.totalText = money(total.value);
@@ -119,7 +104,15 @@ export default {
 
 <template>
   <div>
-    <div ok-html="rowsHtml" ok-on.click="onRowsClick($event)" class="space-y-2"></div>
+    <div class="space-y-2">
+      <div ok-for="item in items" class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+        <span class="flex-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{item.name}} <span class="text-slate-400">· {{money(item.price)}}</span></span>
+        <button type="button" ok-on.click="decrease(item)" ok-bind.class="btnGhost" ok-bind.aria-label="decreaseLabel(item.name)">−</button>
+        <span class="min-w-8 text-center font-mono text-sm font-semibold">{{item.quantity}}</span>
+        <button type="button" ok-on.click="increase(item)" ok-bind.class="btnGhost" ok-bind.aria-label="increaseLabel(item.name)">+</button>
+        <span class="min-w-16 text-right font-mono text-sm">{{money(item.price * item.quantity)}}</span>
+      </div>
+    </div>
     <div class="mt-4 space-y-1 border-t border-slate-200 pt-3 text-sm dark:border-slate-800">
       <div class="flex justify-between"><span class="text-slate-500">{{subtotalLabel}}</span><span class="font-mono font-semibold">{{subtotalText}}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">{{taxLabel}}</span><span class="font-mono font-semibold">{{taxText}}</span></div>
