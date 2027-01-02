@@ -1,4 +1,4 @@
-import { defineStore, effect, type Store } from 'onekitjs';
+import { defineStore, effect, type Store } from 'getonekit';
 import './style.css';
 
 type Todo = { id: number; title: string; done: boolean };
