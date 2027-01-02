@@ -1,5 +1,5 @@
-import { createEdgeHandler } from '@zepalang/onekit-js/edge';
-import { createServerApp } from '@zepalang/onekit-js';
+import { createEdgeHandler } from 'onekitjs/edge';
+import { createServerApp } from 'onekitjs';
 
 const app = createServerApp();
 app.get('/health', context => context.json({ ok: true }));
