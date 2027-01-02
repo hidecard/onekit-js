@@ -16,8 +16,7 @@
 // Playgrounds remount on switch and read the saved language
 // themselves. Untranslated Burmese pages show an honest banner.
 //
-// Template-engine limits that shape this file (verified against
-// getonekit@3.2.1, see README "Template limitations"):
+// Template-engine notes that shape this file:
 //  - There is no built-in ok-html directive, and the template
 //    sanitizer strips svg/pre/code/dl/figure elements. Docs prose,
 //    code blocks, icons and the hero therefore render through a
@@ -25,13 +24,12 @@
 //    registerDirective API. The HTML is trusted, site-authored
 //    content — the same strings the previous version assigned with
 //    innerHTML.
-//  - Directive attributes inside ok-for items are stripped before
-//    the item template is cloned, and nested ok-for does not work,
-//    so dynamic lists with links/attributes (sidebar nav, search
-//    results, TOC) also render through ok-html from reactive state.
-//    Everything else — shell structure, search input, theme and
-//    language toggles, sidebar toggle, playground controls — is
-//    template syntax.
+//  - Sidebar nav, search results and TOC are generated HTML strings
+//    (links, anchors, highlighted matches), so they render through
+//    ok-html from reactive state instead of ok-for rows. Everything
+//    else — shell structure, search input, theme and language
+//    toggles, sidebar toggle, playground controls and rows — is
+//    template syntax, including directives inside ok-for items.
 import { effect } from 'getonekit/reactive';
 import { createRouter } from 'getonekit/router';
 import { registerDirective } from 'getonekit/template';

@@ -79,7 +79,7 @@ export const MM_B: Record<string, MmPageLike> = {
       'အခြေခံ routing',
       'Mode များမှာ <code>history</code>၊ <code>hash</code> နှင့် <code>memory</code> တို့ဖြစ်ပြီး နောက်ဆုံးတစ်ခုသည် test များနှင့် SSR အတွက် အကောင်းဆုံးဖြစ်သည်။ Static နှင့် dynamic path များ၊ optional segment များ (<code>:tab?</code>၊ <code>*?</code>)၊ query parsing၊ redirects၊ 404 route များ၊ guards (<code>beforeEach</code>/<code>beforeEnter</code>/<code>afterEach</code>) နှင့် browser back/forward တို့ အားလုံးကို ထောက်ပံ့ထားသည်။ Guard က ပယ်ဖျက်လိုက်သော navigation သည် အတည်ပြုပြီးသော URL ကို ပြန်ထားပေးသည်။',
       'Match များကို ပြသခြင်း',
-      'Match များကို subscribe လုပ်ပြီး renderer တစ်ခုခုနှင့် ချိတ်ဆက်ပါ၊ သို့မဟုတ် <code>createRouterView()</code> ကို သုံး၍ အတည်ပြုပြီးသော match များကို VDOM patcher နှင့် ချိတ်ပါ။ ထို helper က subscription၊ target patching နှင့် disposal တို့ကို ကိုင်တွယ်ပေးသည် — <code>MatchedRoute</code> တစ်ခုကို VNode သို့မဟုတ် text အဖြစ် မည်သို့ပြောင်းမည်ကိုတော့ သင်ပဲ ဆုံးဖြတ်ရမည် —',
+      'Screen များသည် <code>.okjs</code> page component များ ဖြစ်သည်။ <code>main.ts</code> ထဲတွင် commit ဖြစ်ပြီးသား match များကို subscribe လုပ်ပြီး ကိုက်ညီသော စာမျက်နှာကို mount လုပ်ကာ loader data ကို props အဖြစ် ပေးပို့ပါ (Tutorial အပိုင်း 3 က ဤအရာကို အပြည့်အစုံ တည်ဆောက်သည်)။ VNode rendering အတွက်ဆိုလျှင် <code>createRouterView()</code> က match များကို VDOM patcher နှင့် ချိတ်ပေးသည် —',
       'Loader များ၊ prefetch နှင့် QueryClient',
       [
         '<code>router.prefetch(path)</code> သည် လက်ရှိ route၊ history၊ handlers သို့မဟုတ် subscribers တို့ကို မပြောင်းလဲဘဲ guards နှင့် loader ကို run ပေးသည် — hover/focus တွင် ဒေတာ ကြိုတင်နွေးထွေးစေရန် သုံးပါ။ Prefetch မအောင်မြင်လျှင် caller ထံသို့ reject ပြန်ပေးသည်။',
@@ -321,10 +321,10 @@ export const MM_B: Record<string, MmPageLike> = {
   },
   '/api': {
     title: 'API Reference (API ကိုးကားရန်)',
-    description: 'getonekit 3.2.1 ၏ public entrypoint 27 ခုနှင့် မှတ်တမ်းတင်ထားသော export 950 ခု၏ ခြုံငုံသုံးသပ်ချက်။',
+    description: 'getonekit 3.2.2 ၏ public entrypoint 27 ခုနှင့် မှတ်တမ်းတင်ထားသော export 950 ခု၏ ခြုံငုံသုံးသပ်ချက်။',
     keywords: 'api reference entrypoints exports subpaths getonekit core reactive router query forms ssr ကိုးကား',
     blocks: [
-      'OneKit 3.2.1 သည် <strong>public entrypoint 27 ခု</strong> — root နှင့် feature subpath 26 ခု — ကို <strong>မှတ်တမ်းတင်ထားသော export 950 ခု</strong> နှင့်အတူ ထုတ်ပေးထားသည် (<code>exports</code> map တွင် <code>./cli/create</code> နှင့် <code>./package.json</code> တို့လည်း ပါဝင်သည်)။ ထုတ်ပေးထားသော reference အပြည့်အစုံသည် repository ရှိ <code>docs/API_REFERENCE.md</code> တွင် ရှိပြီး built declaration များမှ <code>npm run docs:api</code> ဖြင့် ပြန်ထုတ်ပေးသည် — docs-verify gate တစ်ခုသည် documentation code sample များသည် ရှိနေသော အမည်များကိုသာ import လုပ်ကြောင်း စစ်ဆေးပေးသည်။',
+      'OneKit 3.2.2 သည် <strong>public entrypoint 27 ခု</strong> — root နှင့် feature subpath 26 ခု — ကို <strong>မှတ်တမ်းတင်ထားသော export 950 ခု</strong> နှင့်အတူ ထုတ်ပေးထားသည် (<code>exports</code> map တွင် <code>./cli/create</code> နှင့် <code>./package.json</code> တို့လည်း ပါဝင်သည်)။ ထုတ်ပေးထားသော reference အပြည့်အစုံသည် repository ရှိ <code>docs/API_REFERENCE.md</code> တွင် ရှိပြီး built declaration များမှ <code>npm run docs:api</code> ဖြင့် ပြန်ထုတ်ပေးသည် — docs-verify gate တစ်ခုသည် documentation code sample များသည် ရှိနေသော အမည်များကိုသာ import လုပ်ကြောင်း စစ်ဆေးပေးသည်။',
       'Entrypoint များ',
       {
         head: ['Entrypoint', 'Exports', 'အသုံးဝင်ပုံ'],
@@ -387,7 +387,7 @@ export const MM_B: Record<string, MmPageLike> = {
       },
       'OneKit နှင့် React နှင့် Vue နှိုင်းယှဉ်ချက်',
       {
-        head: ['အသွင်အပြင်', 'OneKit JS 3.2.1', 'React', 'Vue'],
+        head: ['အသွင်အပြင်', 'OneKit JS 3.2.2', 'React', 'Vue'],
         rows: [
           ['ဒဿန', 'Package တစ်ခုတွင် progressive adoption + full-stack primitive များ', 'UI library သာ — ကျန်သည်များသည် ၎င်း၏ ecosystem မှ လာသည်', 'Progressive UI framework၊ batteries-included'],
           ['Reactivity', 'Proxy-based (<code>reactive</code>၊ <code>computed</code>၊ <code>effect</code>၊ <code>watch</code>၊ <code>batch</code>)', 'Immutable state + Hooks (<code>useState</code>၊ <code>useEffect</code>)', 'Proxy-based (<code>ref</code>၊ <code>reactive</code>၊ <code>computed</code>၊ <code>watch</code>)'],
@@ -425,12 +425,12 @@ export const MM_B: Record<string, MmPageLike> = {
     ],
   },
   '/changelog': {
-    title: 'Changelog — 3.2.1 (ပြောင်းလဲမှုမှတ်တမ်း)',
-    description: 'getonekit 3.2.1 တွင် ပါဝင်လာသည်များ — all-in-one backend အခြေခံ၊ hardening နှင့် package အမည်အသစ်။',
-    keywords: 'changelog release 3.2.1 notes version history getonekit create-onekit integrations ပြောင်းလဲမှု',
+    title: 'Changelog — 3.2.2 (ပြောင်းလဲမှုမှတ်တမ်း)',
+    description: 'getonekit 3.2.2 နှင့် 3.2.1 တွင် ပါဝင်လာသည်များ — all-in-one backend အခြေခံ၊ hardening နှင့် package အမည်အသစ်။',
+    keywords: 'changelog release 3.2.2 3.2.1 notes version history getonekit create-onekit integrations ပြောင်းလဲမှု',
     blocks: [
-      'getonekit 3.2.1',
-      'Version 3.2.1 သည် V3 production-hardening လိုင်းကို ဆက်လက်လုပ်ဆောင်ပြီး package အမည်အသစ် <code>getonekit</code> အောက်တွင် ထုတ်ဝေထားသည် (GitHub repository သည် <code>hidecard/onekit-js</code> အဖြစ် ကျန်ရှိသည်)။ Creator သည် <code>@zepalang/create-onekit@1.0.10</code> ဖြစ်ပြီး တရားဝင် integration များသည် <code>@zepalang/onekit-redis</code>၊ <code>@zepalang/onekit-deno-kv</code> နှင့် <code>@zepalang/onekit-vercel-global-config</code> (အားလုံး 0.1.0) အဖြစ် ထုတ်ဝေထားသည်။ Node floor ကို ခွဲထားသည် — library/CLI <code>&gt;=20.19</code> — ထုတ်ပေးထားသော Vite 7 starter များ <code>^20.19.0 || &gt;=22.12.0</code>။',
+      'getonekit 3.2.2 / 3.2.1',
+      'Version 3.2.2 သည် လက်ရှိ ထုတ်ဝေမှု ဖြစ်သည် (Rollup နှင့် TypeScript တို့သည် optional peer များ ဖြစ်လာသောကြောင့် သန့်ရှင်းသော install သည် package 2 ခု / ~12 MB ဖြစ်သည်)၊ 3.2.1 သည် V3 production-hardening လိုင်းကို package အမည်အသစ် <code>getonekit</code> အောက်တွင် ဆက်လက်လုပ်ဆောင်ခဲ့သည် (GitHub repository သည် <code>hidecard/onekit-js</code> အဖြစ် ကျန်ရှိသည်)။ Creator သည် <code>@zepalang/create-onekit@1.0.10</code> ဖြစ်ပြီး တရားဝင် integration များသည် <code>@zepalang/onekit-redis</code>၊ <code>@zepalang/onekit-deno-kv</code> နှင့် <code>@zepalang/onekit-vercel-global-config</code> (အားလုံး 0.1.0) အဖြစ် ထုတ်ဝေထားသည်။ Node floor ကို ခွဲထားသည် — library/CLI <code>&gt;=20.19</code> — ထုတ်ပေးထားသော Vite 7 starter များ <code>^20.19.0 || &gt;=22.12.0</code>။',
       'အဓိကအချက်များ',
       [
         '<strong>All-in-one backend အခြေခံ:</strong> middleware၊ <code>validateBody()</code>၊ auth/session/token contract များ၊ rate limiting (memory + Redis-backed)၊ resource CRUD နှင့် decorator-free <code>defineModule()</code>/<code>defineController()</code> composition တို့ပါသော Fetch-compatible <code>createServerApp()</code>/<code>createApi()</code>။',
