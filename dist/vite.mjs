@@ -1,6 +1,6 @@
 import { readFileSync, statSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, relative } from 'node:path';
-import * as typescript from 'typescript';
+import { createRequire } from 'node:module';
 
 function readBlock(source, tag) {
     const match = source.match(new RegExp(`<${tag}([^>]*)>([\\s\\S]*?)<\\/${tag}>`, 'i'));
@@ -3021,8 +3021,21 @@ async function prerenderRoutes(options) {
     }
 }
 
+let typescriptCache;
+function loadTypeScript() {
+    if (!typescriptCache) {
+        try {
+            typescriptCache = createRequire(import.meta.url)('typescript');
+        }
+        catch {
+            throw new Error('OneKit Vite plugin .okjs transform needs TypeScript (optional peer dependency). Install it: npm i -D typescript');
+        }
+    }
+    return typescriptCache;
+}
 function compileOkjsForVite(source, id) {
     const compiled = compileOkjs(source, id);
+    const typescript = loadTypeScript();
     const transpiled = typescript.transpileModule(compiled.code, {
         compilerOptions: {
             module: typescript.ModuleKind.ESNext,

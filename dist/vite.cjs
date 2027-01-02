@@ -2,28 +2,9 @@
 
 var node_fs = require('node:fs');
 var node_path = require('node:path');
-var typescript = require('typescript');
+var node_module = require('node:module');
 
 var _documentCurrentScript = typeof document !== 'undefined' ? document.currentScript : null;
-function _interopNamespaceDefault(e) {
-    var n = Object.create(null);
-    if (e) {
-        Object.keys(e).forEach(function (k) {
-            if (k !== 'default') {
-                var d = Object.getOwnPropertyDescriptor(e, k);
-                Object.defineProperty(n, k, d.get ? d : {
-                    enumerable: true,
-                    get: function () { return e[k]; }
-                });
-            }
-        });
-    }
-    n.default = e;
-    return Object.freeze(n);
-}
-
-var typescript__namespace = /*#__PURE__*/_interopNamespaceDefault(typescript);
-
 var _isNode = typeof document === 'undefined' || (typeof module === 'object' && module !== null && typeof module.require === 'function');
 function readBlock(source, tag) {
     const match = source.match(new RegExp(`<${tag}([^>]*)>([\\s\\S]*?)<\\/${tag}>`, 'i'));
@@ -3044,12 +3025,25 @@ async function prerenderRoutes(options) {
     }
 }
 
+let typescriptCache;
+function loadTypeScript() {
+    if (!typescriptCache) {
+        try {
+            typescriptCache = node_module.createRequire((_isNode ? require('u' + 'rl').pathToFileURL(__filename).href : (_documentCurrentScript && _documentCurrentScript.tagName.toUpperCase() === 'SCRIPT' && _documentCurrentScript.src || new URL('vite.cjs', document.baseURI).href)))('typescript');
+        }
+        catch {
+            throw new Error('OneKit Vite plugin .okjs transform needs TypeScript (optional peer dependency). Install it: npm i -D typescript');
+        }
+    }
+    return typescriptCache;
+}
 function compileOkjsForVite(source, id) {
     const compiled = compileOkjs(source, id);
-    const transpiled = typescript__namespace.transpileModule(compiled.code, {
+    const typescript = loadTypeScript();
+    const transpiled = typescript.transpileModule(compiled.code, {
         compilerOptions: {
-            module: typescript__namespace.ModuleKind.ESNext,
-            target: typescript__namespace.ScriptTarget.ES2020,
+            module: typescript.ModuleKind.ESNext,
+            target: typescript.ScriptTarget.ES2020,
             sourceMap: false,
         },
         fileName: id,
