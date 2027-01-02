@@ -1,6 +1,6 @@
 # OneKit JS examples
 
-Production-minded examples against the current `onekitjs` package API.
+Production-minded examples against the current `getonekit` package API.
 The Vite-based starter toolchain requires Node `^20.19.0 || >=22.12.0`
 (the library and CLI themselves support Node 18+).
 
@@ -17,7 +17,7 @@ The Vite-based starter toolchain requires Node `^20.19.0 || >=22.12.0`
 
 `counter/`, `todo/`, and `edge-fetch/` are covered by
 `examples/tsconfig.json` and import the published package name
-(`onekitjs`), so they type-check against the same declarations an
+(`getonekit`), so they type-check against the same declarations an
 installed user gets:
 
 ```bash
