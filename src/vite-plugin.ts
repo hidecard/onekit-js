@@ -183,8 +183,8 @@ function generateFileRouteTypes(manifest: ReturnType<typeof createFileRouteManif
   const routeModuleMap = manifest.routes.length
     ? `${manifest.routes.map((entry, index) => `Path extends ${JSON.stringify(entry.path)} ? typeof __route${index}`).join(' : ')} : never`
     : 'never';
-  return `${routeImports}\nimport type { FileRouteAssociation, FileRouteComponentPropsFor, FileRouteLoaderDataFor, FileRouteManifest, FileRouteManifestEntry, RouteParamsFor } from '@zepalang/onekit-js';
-import type { Route } from '@zepalang/onekit-js/router';
+  return `${routeImports}\nimport type { FileRouteAssociation, FileRouteComponentPropsFor, FileRouteLoaderDataFor, FileRouteManifest, FileRouteManifestEntry, RouteParamsFor } from 'onekitjs';
+import type { Route } from 'onekitjs/router';
 export type FileRoutePath = ${routePathUnion};
 export type FileRouteParams<Path extends FileRoutePath> = RouteParamsFor<Path>;
 export type FileRouteModuleFor<Path extends FileRoutePath> = ${routeModuleMap};
