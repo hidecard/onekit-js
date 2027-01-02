@@ -2,8 +2,8 @@
 // Generate per-subpath runtime entries and NodeNext-ready declarations.
 //
 // Every subpath used to resolve to the root bundle, so a name that exists in
-// two modules resolved to the root winner: `@zepalang/onekit-js/api`'s `patch` was the
-// VDOM patch (typed as HTTP patch) and `@zepalang/onekit-js/jsx-runtime`'s `jsx` was
+// two modules resolved to the root winner: `onekitjs/api`'s `patch` was the
+// VDOM patch (typed as HTTP patch) and `onekitjs/jsx-runtime`'s `jsx` was
 // the raw `h` helper with no default export. The generated ESM entries
 // re-export exactly the names each subpath's declarations declare, from that
 // subpath's own per-module file under dist/esm/ (the same files the root

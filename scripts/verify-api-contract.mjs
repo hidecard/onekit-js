@@ -90,15 +90,15 @@ for (const entry of entries) {
 // Historically-colliding names must be the right implementation.
 const root = await import(pkg.name);
 const api = await import(`${pkg.name}/api`);
-if (api.patch !== root.apiPatch) problems.push('@zepalang/onekit-js/api patch is not the HTTP patch (root apiPatch)');
-if (api.patch === root.patch) problems.push('@zepalang/onekit-js/api patch is still the VDOM patch');
+if (api.patch !== root.apiPatch) problems.push('onekitjs/api patch is not the HTTP patch (root apiPatch)');
+if (api.patch === root.patch) problems.push('onekitjs/api patch is still the VDOM patch');
 const jsxRuntime = await import(`${pkg.name}/jsx-runtime`);
-if (jsxRuntime.jsx !== root.jsxRuntime) problems.push('@zepalang/onekit-js/jsx-runtime jsx is not the automatic-runtime jsx');
-if (jsxRuntime.jsxDEV !== root.jsxRuntimeDEV) problems.push('@zepalang/onekit-js/jsx-runtime jsxDEV mismatch');
-if (jsxRuntime.default !== jsxRuntime.jsx) problems.push('@zepalang/onekit-js/jsx-runtime default export missing/wrong');
+if (jsxRuntime.jsx !== root.jsxRuntime) problems.push('onekitjs/jsx-runtime jsx is not the automatic-runtime jsx');
+if (jsxRuntime.jsxDEV !== root.jsxRuntimeDEV) problems.push('onekitjs/jsx-runtime jsxDEV mismatch');
+if (jsxRuntime.default !== jsxRuntime.jsx) problems.push('onekitjs/jsx-runtime default export missing/wrong');
 const keyed = jsxRuntime.jsx('div', { children: 'x' }, 'k1');
 if (keyed.props?.key !== 'k1' || keyed.children?.includes('k1')) {
-  problems.push(`@zepalang/onekit-js/jsx-runtime jsx mishandles key/children: ${JSON.stringify(keyed)}`);
+  problems.push(`onekitjs/jsx-runtime jsx mishandles key/children: ${JSON.stringify(keyed)}`);
 }
 
 // NodeNext + bundler TypeScript consumers.
@@ -107,10 +107,10 @@ try {
   fs.mkdirSync(path.join(consumerDir, 'node_modules', path.dirname(pkg.name)), { recursive: true });
   fs.symlinkSync(repo, path.join(consumerDir, 'node_modules', pkg.name), 'junction');
   const sample = [
-    `import { createElement, patch as vdomPatch } from '@zepalang/onekit-js';`,
-    `import { patch as httpPatch, get } from '@zepalang/onekit-js/api';`,
-    `import jsxDefault, { jsx, Fragment } from '@zepalang/onekit-js/jsx-runtime';`,
-    `import { reactive } from '@zepalang/onekit-js/reactive';`,
+    `import { createElement, patch as vdomPatch } from 'onekitjs';`,
+    `import { patch as httpPatch, get } from 'onekitjs/api';`,
+    `import jsxDefault, { jsx, Fragment } from 'onekitjs/jsx-runtime';`,
+    `import { reactive } from 'onekitjs/reactive';`,
     `const check: [typeof createElement, typeof vdomPatch, typeof httpPatch, typeof get,`,
     `  typeof jsxDefault, typeof jsx, typeof Fragment, typeof reactive] = null as never;`,
     `export default check;`,

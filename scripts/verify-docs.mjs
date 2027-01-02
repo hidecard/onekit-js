@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Validate documentation against the actual package API:
-// 1. Every named import from `@zepalang/onekit-js` / `@zepalang/onekit-js/<subpath>` inside a
+// 1. Every named import from `onekitjs` / `onekitjs/<subpath>` inside a
 //    Markdown code sample must exist as a runtime export or a declared type
 //    of that entrypoint (built dist required — run `npm run build` first).
 // 2. Relative Markdown links must point at files that exist.
@@ -79,7 +79,7 @@ for (const file of mdFiles) {
 
   for (const fence of text.matchAll(/```(?:js|javascript|ts|typescript|tsx|jsx)[^\n]*\n([\s\S]*?)```/g)) {
     samples += 1;
-    for (const imp of fence[1].matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+['"](@zepalang\/onekit-js[^'"]*)['"]/g)) {
+    for (const imp of fence[1].matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+['"](onekitjs[^'"]*)['"]/g)) {
       const specifier = imp[2];
       const available = await namesFor(specifier);
       for (const part of imp[1].split(',')) {

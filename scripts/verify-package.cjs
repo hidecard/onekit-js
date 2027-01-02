@@ -37,20 +37,20 @@ try {
   execNpm(['install', '--ignore-scripts', tarballPath], { cwd: temp, stdio: 'inherit' });
 
   execFileSync(process.execPath, ['--input-type=module', '-e', `
-    import * as OneKit from '@zepalang/onekit-js';
-    import * as SSR from '@zepalang/onekit-js/ssr';
-    import * as Head from '@zepalang/onekit-js/head';
-    import * as JSXRuntime from '@zepalang/onekit-js/jsx-runtime';
-    import * as Query from '@zepalang/onekit-js/query';
-    import * as Forms from '@zepalang/onekit-js/forms';
-    import * as Testing from '@zepalang/onekit-js/testing';
-    import * as Router from '@zepalang/onekit-js/router';
-    import * as API from '@zepalang/onekit-js/api';
-    import * as Storage from '@zepalang/onekit-js/storage';
-    import * as A11y from '@zepalang/onekit-js/a11y';
-    import * as Ergonomics from '@zepalang/onekit-js/ergonomics';
-    import * as WebComponents from '@zepalang/onekit-js/web-components';
-    import * as Vite from '@zepalang/onekit-js/vite';
+    import * as OneKit from 'onekitjs';
+    import * as SSR from 'onekitjs/ssr';
+    import * as Head from 'onekitjs/head';
+    import * as JSXRuntime from 'onekitjs/jsx-runtime';
+    import * as Query from 'onekitjs/query';
+    import * as Forms from 'onekitjs/forms';
+    import * as Testing from 'onekitjs/testing';
+    import * as Router from 'onekitjs/router';
+    import * as API from 'onekitjs/api';
+    import * as Storage from 'onekitjs/storage';
+    import * as A11y from 'onekitjs/a11y';
+    import * as Ergonomics from 'onekitjs/ergonomics';
+    import * as WebComponents from 'onekitjs/web-components';
+    import * as Vite from 'onekitjs/vite';
     if (typeof OneKit.reactive !== 'function') throw new Error('root reactive export missing');
     if (typeof SSR.renderToString !== 'function') throw new Error('SSR export missing');
     if (typeof Head.createHeadManager !== 'function' || typeof Head.renderHead !== 'function') throw new Error('Head subpath export missing');
@@ -69,16 +69,16 @@ try {
   `], { cwd: temp, stdio: 'inherit' });
 
   execFileSync(process.execPath, ['-e', `
-    const OneKit = require('@zepalang/onekit-js');
-    const CJSApi = require('@zepalang/onekit-js/api');
-    const CJSHead = require('@zepalang/onekit-js/head');
-    const CJSJSXRuntime = require('@zepalang/onekit-js/jsx-runtime');
-    const CJSQuery = require('@zepalang/onekit-js/query');
-    const CJSForms = require('@zepalang/onekit-js/forms');
-    const CJSTesting = require('@zepalang/onekit-js/testing');
-    const CJSRouter = require('@zepalang/onekit-js/router');
-    const CJSStorage = require('@zepalang/onekit-js/storage');
-    const CJSErgonomics = require('@zepalang/onekit-js/ergonomics');
+    const OneKit = require('onekitjs');
+    const CJSApi = require('onekitjs/api');
+    const CJSHead = require('onekitjs/head');
+    const CJSJSXRuntime = require('onekitjs/jsx-runtime');
+    const CJSQuery = require('onekitjs/query');
+    const CJSForms = require('onekitjs/forms');
+    const CJSTesting = require('onekitjs/testing');
+    const CJSRouter = require('onekitjs/router');
+    const CJSStorage = require('onekitjs/storage');
+    const CJSErgonomics = require('onekitjs/ergonomics');
     if (typeof OneKit.reactive !== 'function') throw new Error('CJS reactive export missing');
     if (typeof CJSHead.createHeadManager !== 'function' || typeof CJSHead.renderHead !== 'function') throw new Error('CJS head subpath export missing');
     if (typeof CJSJSXRuntime.jsx !== 'function' || typeof CJSJSXRuntime.jsxs !== 'function') throw new Error('CJS JSX runtime export missing');
@@ -91,7 +91,7 @@ try {
     if (typeof CJSErgonomics.state !== 'function') throw new Error('CJS ergonomics subpath export missing');
   `], { cwd: temp, stdio: 'inherit' });
 
-  execFileSync(process.execPath, [path.join(temp, 'node_modules', '@zepalang', 'onekit-js', 'bin', 'onekit.js'), '--help'], {
+  execFileSync(process.execPath, [path.join(temp, 'node_modules', 'onekitjs', 'bin', 'onekit.js'), '--help'], {
     cwd: temp,
     stdio: 'inherit'
   });
