@@ -46,7 +46,7 @@ export { disableScopeLeakWarnings, effectScope, enableScopeLeakWarnings, getActi
 // Main entry point with tree-shaking friendly exports
 // Core systems
 // Version info
-const VERSION = '3.2.1';
+const VERSION = '3.2.2';
 
 export { VERSION };
 //# sourceMappingURL=index.js.map
