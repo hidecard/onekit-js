@@ -150,6 +150,19 @@ export declare class Router<AppContext = unknown> {
     private pendingBrowserRestore;
     /** Last committed fullPath (base-removed), for restoring the URL. */
     private committedBrowserPath?;
+    /**
+     * Position tag of the committed history entry. Every entry the router
+     * commits is tagged in history.state with a monotonically increasing
+     * index, so a browser traversal's delta from the committed entry is
+     * known and a cancelled traversal can roll back with history.go(-delta),
+     * leaving the stack (and a later retry of Back/Forward) intact instead
+     * of overwriting the target entry via replaceState.
+     */
+    private browserHistoryIndex?;
+    /** Traversal delta awaiting commit; undefined when the entry is untagged. */
+    private pendingBrowserDelta?;
+    /** A rollback traversal is in flight; its popstate/hashchange is ours. */
+    private suppressBrowserNavigation;
     private activePrefetches;
     private readonly options;
     private readonly browserNavigationHandler;
@@ -207,11 +220,18 @@ export declare class Router<AppContext = unknown> {
     private resolveInternal;
     /**
      * Restore the committed URL after a browser-initiated navigation failed
-     * to commit, via replaceState so no extra history entry is created (and
-     * no hashchange/popstate fires). Only the latest navigation may restore:
-     * a superseded one leaves the URL to its successor.
+     * to commit. When the traversal delta is known (both entries tagged),
+     * roll back with history.go(-delta): no extra entry, the target entry
+     * survives for a later retry, and the rollback's own popstate/hashchange
+     * is suppressed. For untagged entries (created outside the router) the
+     * delta is unknowable, so fall back to replaceState in place. Only the
+     * latest navigation may restore: a superseded one leaves the URL to its
+     * successor.
      */
     private restoreCommittedUrlIfNeeded;
+    /** Router position tag of the current history entry, if it has one. */
+    private readHistoryIndex;
+    private historyStateWithIndex;
     private resolveInternalInner;
     private match;
     private recordsFor;

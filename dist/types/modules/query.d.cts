@@ -11,6 +11,14 @@ export interface QueryLoaderContext {
 export interface QueryOptions<T> {
     /** Freshness window in milliseconds. */
     staleTime?: number;
+    /**
+     * Evict this entry after it has been inactive (no subscribers and no
+     * in-flight load) for this many milliseconds. Overrides the client-level
+     * `gcTime`; `Infinity` disables eviction for this entry. Reads, writes,
+     * and fetches count as use and restart the timer. Unset means the
+     * client-level value applies (which itself defaults to never evicting).
+     */
+    gcTime?: number;
     /** Alias for staleTime used by route/cache policies. */
     revalidate?: number;
     /** Stable application-owned invalidation tags shared by routes and queries. */
@@ -71,6 +79,27 @@ export interface QueryClientOptions {
     persistence?: QueryPersistenceOptions;
     revalidateOnWindowFocus?: boolean;
     revalidateOnReconnect?: boolean;
+    /**
+     * Default inactivity eviction window in milliseconds for entries without
+     * subscribers or an in-flight load. A per-query `gcTime` overrides it.
+     * Unset or `Infinity` (the default) never evicts, preserving the
+     * historical unbounded cache.
+     */
+    gcTime?: number;
+    /**
+     * Soft cap on cached entries. When exceeded, least-recently-used inactive
+     * entries (no subscribers, no in-flight load) are evicted first; active
+     * entries are never evicted, so the cache may temporarily exceed the cap
+     * while entries are subscribed or loading. Unset or `Infinity` (the
+     * default) is unbounded.
+     */
+    maxEntries?: number;
+    /**
+     * Run mutations serially by default, as if each passed `queue: true`.
+     * A mutation can opt out with `queue: false` or join a named scope with
+     * `queue: '<scope>'`. Defaults to `false` (mutations run concurrently).
+     */
+    mutationQueue?: boolean;
 }
 export interface OptimisticUpdate<TVariables, TContext = unknown> {
     key: QueryKey;
@@ -87,6 +116,16 @@ export interface MutationOptions<TData, TVariables, TContext = unknown> {
     retry?: number | ((attempt: number, error: unknown) => boolean);
     retryDelay?: number | ((attempt: number, error: unknown) => number);
     signal?: AbortSignal;
+    /**
+     * Serial execution: `true` queues this mutation behind earlier queued
+     * mutations on the client's default queue, and a string queues it within
+     * that named scope only (different scopes run in parallel). The whole
+     * pipeline (`onMutate`, optimistic update, retries, `onSuccess`/
+     * `onError`/`onSettled`) holds the queue slot. `false` runs concurrently
+     * even when the client sets `mutationQueue: true`. Aborting while queued
+     * rejects without running hooks or the optimistic update.
+     */
+    queue?: boolean | string;
 }
 export declare class QueryClient {
     private records;
@@ -94,8 +133,15 @@ export declare class QueryClient {
     private readonly cleanupListeners;
     private persistTimer?;
     private disposed;
+    private readonly mutationQueues;
     constructor(options?: QueryClientOptions);
     private record;
+    private isInactive;
+    private clearGcTimer;
+    private scheduleGc;
+    /** Mark an entry most-recently-used and restart its inactivity timer. */
+    private touch;
+    private enforceMaxEntries;
     getState<T>(key: QueryKey): QueryState<T>;
     subscribe<T>(key: QueryKey, listener: (state: QueryState<T>) => void): () => void;
     fetch<T>(key: QueryKey, loader: (context?: QueryLoaderContext) => Promise<T> | T, options?: QueryOptions<T>): Promise<T>;
@@ -108,6 +154,7 @@ export declare class QueryClient {
     revalidateTag(tag: string): Promise<void>;
     cancel(key?: QueryKey): void;
     mutate<TData, TVariables, TContext = unknown>(variables: TVariables, options: MutationOptions<TData, TVariables, TContext>): Promise<TData>;
+    private runMutation;
     remove(key: QueryKey): void;
     clear(): void;
     /** Re-fetch queries with remembered loaders after focus or reconnect. */
