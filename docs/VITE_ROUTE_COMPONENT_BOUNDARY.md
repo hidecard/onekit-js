@@ -11,7 +11,7 @@ These features are safety and composition primitives. They are **not** a React S
 
 ```ts
 import { defineConfig } from 'vite';
-import { oneKitVitePlugin } from '@zepalang/onekit-js/vite';
+import { oneKitVitePlugin } from 'onekitjs/vite';
 
 export default defineConfig({
   plugins: [oneKitVitePlugin({
@@ -45,7 +45,7 @@ import routes, {
   fileRouteMiddleware,
   fileRoutePaths,
 } from 'virtual:onekit/routes';
-import { createRouter } from '@zepalang/onekit-js/router';
+import { createRouter } from 'onekitjs/router';
 
 const router = createRouter(routes, { mode: 'history' });
 ```

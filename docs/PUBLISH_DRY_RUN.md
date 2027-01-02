@@ -1,14 +1,14 @@
-# Publish Dry-Run Checklist — @zepalang/onekit-js 3.2.1 release line
+# Publish Dry-Run Checklist — onekitjs 3.2.1 release line
 
 > **Rename supersede note (2027-01-02):** the framework publishes as the new
-> package `@zepalang/onekit-js` under the `zepa-lang` npm account, not as
+> package `onekitjs` under the `zepa-lang` npm account, not as
 > `onekit-js` (which stays at `3.1.19`). The dated evidence below was
 > recorded before the rename under the old name and the 3.2.0 candidate;
 > treat pack counts/sizes and the Phase 3–7 commands as historical until
-> re-verified for `@zepalang/onekit-js@3.2.1` — do not execute them as
+> re-verified for `onekitjs@3.2.1` — do not execute them as
 > written. First publish of the new package needs an authenticated
 > `zepa-lang` session (trusted publishing/OIDC can be configured only after
-> the package exists); publish order is `@zepalang/onekit-js` first, then
+> the package exists); publish order is `onekitjs` first, then
 > regenerate `create-onekit/package-lock.json`, then `create-onekit` and
 > the `@onekit-js/*` integrations.
 
@@ -17,14 +17,14 @@
 - Base: remote `main` `5ea538b` (local Dec-17 clone had diverged through
   browser re-uploads; remote is the superset — work from remote `main`).
 - Registry truth re-checked: npm `latest` is `onekit-js@3.1.19` and
-  `create-onekit@1.0.9`; `@zepalang/onekit-js@3.2.1`, `create-onekit@1.0.10`, and all
+  `create-onekit@1.0.9`; `onekitjs@3.2.1`, `create-onekit@1.0.10`, and all
   three `@onekit-js/*` integrations return E404 (unpublished).
-- Candidates: `@zepalang/onekit-js@3.2.1` (engines `node >=20.19`, Node 18 dropped
+- Candidates: `onekitjs@3.2.1` (engines `node >=20.19`, Node 18 dropped
   2026-12-30), `create-onekit@1.0.10` (engines `>=20.19`, dependency floor
-  stays `@zepalang/onekit-js: ^3.2.1` until 3.2.1 is published), integrations
-  `@onekit-js/redis|deno-kv|vercel-global-config@0.1.0` (peer floor
-  `@zepalang/onekit-js >=3.2.1` unchanged).
-- `npm pack --dry-run` (2026-12-31): @zepalang/onekit-js 313 files / 2.2 MB packed /
+  stays `onekitjs: ^3.2.1` until 3.2.1 is published), integrations
+  `@zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0` (peer floor
+  `onekitjs >=3.2.1` unchanged).
+- `npm pack --dry-run` (2026-12-31): onekitjs 313 files / 2.2 MB packed /
   9.2 MB unpacked; create-onekit 4 files / 3.5 kB; redis 7 / 5.5 kB;
   deno-kv 7 / 5.7 kB; vercel-global-config 7 / 3.6 kB. No tarballs, logs,
   `node_modules`, or `.github` in the root tarball; LICENSE + README present
@@ -77,11 +77,11 @@ part of this release. Historical 2026-12-17 evidence follows.
 
 | Package | Version | engines | bin | files | publishConfig |
 |---|---|---|---|---|---|
-| `@zepalang/onekit-js` (root) | `3.2.0` | `node >=18` | `onekit` → `bin/onekit.js` | `dist, src, bin, lib, docs, examples, packages, README.md, CHANGELOG.md, MIGRATION_GUIDE.md` | `access: public` |
+| `onekitjs` (root) | `3.2.0` | `node >=18` | `onekit` → `bin/onekit.js` | `dist, src, bin, lib, docs, examples, packages, README.md, CHANGELOG.md, MIGRATION_GUIDE.md` | `access: public` |
 | `create-onekit` (`create-onekit/`) | `1.0.10` | `node >=18` | `create-onekit` → `bin/create-onekit.js` | `bin, README.md` | `access: public` |
-| `@onekit-js/redis` (`packages/redis`) | `0.1.0` | `node >=18` | — | `dist, README.md, LICENSE` | *(none — see findings)* |
-| `@onekit-js/deno-kv` (`packages/deno-kv`) | `0.1.0` | `deno >=1.40` (no node floor) | — | `dist, README.md, LICENSE` | *(none — see findings)* |
-| `@onekit-js/vercel-global-config` (`packages/vercel-global-config`) | `0.1.0` | `node >=18` | — | `dist, README.md, LICENSE` | *(none — see findings)* |
+| `@zepalang/onekit-redis` (`packages/redis`) | `0.1.0` | `node >=18` | — | `dist, README.md, LICENSE` | *(none — see findings)* |
+| `@zepalang/onekit-deno-kv` (`packages/deno-kv`) | `0.1.0` | `deno >=1.40` (no node floor) | — | `dist, README.md, LICENSE` | *(none — see findings)* |
+| `@zepalang/onekit-vercel-global-config` (`packages/vercel-global-config`) | `0.1.0` | `node >=18` | — | `dist, README.md, LICENSE` | *(none — see findings)* |
 
 Consistency checks that passed:
 
@@ -91,8 +91,8 @@ Consistency checks that passed:
 - Root runtime `dependencies` (rollup + plugins, `typescript`, `tslib`) are
   duplicated in `devDependencies` on purpose: `lib/cli/build.js` imports them
   at CLI runtime. Do not move them to dev-only.
-- Peer floors: integrations require `@zepalang/onekit-js >=3.2.1` (plus `redis >=5.0.0`
-  / `@vercel/global-config >=1.0.0`); creator depends on `@zepalang/onekit-js ^3.2.1`.
+- Peer floors: integrations require `onekitjs >=3.2.1` (plus `redis >=5.0.0`
+  / `@vercel/global-config >=1.0.0`); creator depends on `onekitjs ^3.2.1`.
   Both ranges already resolve to `3.2.0` once it is `latest`, so publish order
   is about verification, not resolvability.
 
@@ -106,11 +106,11 @@ chain is exercised for real in Phase 2 and by the publish workflow).
 
 | Package | Files | Packed | Unpacked | pack exit | publish --dry-run exit |
 |---|---|---|---|---|---|
-| `@zepalang/onekit-js@3.2.0` | 295 | 2,119,638 B (2.1 MB) | 8,842,478 B (8.8 MB) | 0 | 0 |
+| `onekitjs@3.2.0` | 295 | 2,119,638 B (2.1 MB) | 8,842,478 B (8.8 MB) | 0 | 0 |
 | `create-onekit@1.0.10` | 3 | 2,792 B | 6,985 B | 0 | 0 |
-| `@onekit-js/redis@0.1.0` | 6 | 4,765 B | 15,500 B | 0 | 0 |
-| `@onekit-js/deno-kv@0.1.0` | 6 | 4,953 B | 17,705 B | 0 | 0 |
-| `@onekit-js/vercel-global-config@0.1.0` | 6 | 2,948 B | 8,582 B | 0 | 0 |
+| `@zepalang/onekit-redis@0.1.0` | 6 | 4,765 B | 15,500 B | 0 | 0 |
+| `@zepalang/onekit-deno-kv@0.1.0` | 6 | 4,953 B | 17,705 B | 0 | 0 |
+| `@zepalang/onekit-vercel-global-config@0.1.0` | 6 | 2,948 B | 8,582 B | 0 | 0 |
 
 - Root tarball shasum `06c7bb0964cfe197b8b0f2cd01138e7e283fba1d`, identical
   across two packs taken either side of a full `dist/` rebuild — the build is
@@ -128,7 +128,7 @@ chain is exercised for real in Phase 2 and by the publish workflow).
   confirms this machine has no npm auth — a real local publish would fail
   until Smith logs in or provides a token (another reason to prefer the
   workflow route below).
-- Workspace form also verified: `npm pack --dry-run --workspace @onekit-js/redis`
+- Workspace form also verified: `npm pack --dry-run --workspace @zepalang/onekit-redis`
   from the repo root succeeds (6 files, 4,765 B), matching what
   `publish-integrations.yml` runs.
 
@@ -165,7 +165,7 @@ missing `files` content. Rules that follow:
    and suggests `npm pkg fix`. Harmless, but provenance/repository linking is
    cleaner with the `git+` form root and creator already use.
 4. **Starter dependency floor lags.** Generated starters pin
-   `@zepalang/onekit-js: ^3.2.1` (`lib/cli/create.js`), while the creator depends on
+   `onekitjs: ^3.2.1` (`lib/cli/create.js`), while the creator depends on
    `^3.1.19` and integrations peer-require `>=3.1.19`. All three resolve to
    `3.2.0` once published, so nothing breaks; the floor bump is Phase 7.
 5. **Root tarball embeds the integration packages.** `files` includes
@@ -190,13 +190,13 @@ missing `files` content. Rules that follow:
    (OIDC) is configured for each package on npmjs.com pointing at this repo
    and workflow file. If trusted publishing is not configured, the publish
    step fails with an auth error. Verify per package before tagging — for the
-   three never-published scoped packages, check whether the `@@zepalang/onekit-js`
+   three never-published scoped packages, check whether the `@onekitjs`
    scope/org exists and who can publish to it.
 9. **CHANGELOG is still `[Unreleased]`.** The 3.2.0 entry needs its version
    heading/date before the tag (parent integrates; not done in this dry-run).
    README correctly labels 3.2.0/1.0.10 as unpublished candidates today and
    must not be flipped until Phase 6 verification passes (Phase 8).
-10. **`@onekit-js/deno-kv` declares only `engines.deno`.** Correct for Deno
+10. **`@zepalang/onekit-deno-kv` declares only `engines.deno`.** Correct for Deno
     KV, but it means npm gives no Node warning if someone installs it in Node.
     Accept, or document in its README (already provider-owned per
     [PRODUCTION_READINESS.md](./PRODUCTION_READINESS.md)).
@@ -206,11 +206,11 @@ missing `files` content. Rules that follow:
 ### Phase 0 — Decision gate
 
 - [x] Smith explicitly approves publishing this exact set (approved 2026-12-17):
-      `@zepalang/onekit-js@3.2.0`, `create-onekit@1.0.10`,
-      `@onekit-js/redis|deno-kv|vercel-global-config@0.1.0`.
+      `onekitjs@3.2.0`, `create-onekit@1.0.10`,
+      `@zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0`.
 - [ ] Route chosen: workflow (preferred, provenance) or local (see below).
 - [ ] npm trusted publishing verified for all five packages, or a token
-      provided for the local route. `@@zepalang/onekit-js` scope ownership confirmed.
+      provided for the local route. `@onekitjs` scope ownership confirmed.
 - [ ] Findings 1–3 above fixed or explicitly accepted.
 
 ### Phase 1 — Pre-checks (clean tree, correct versions)
@@ -223,9 +223,9 @@ node -p "require('./create-onekit/package.json').version"   # 1.0.10
 for p in redis deno-kv vercel-global-config; do
   node -p "require('./packages/$p/package.json').name + '@' + require('./packages/$p/package.json').version"
 done                          # @onekit-js/<p>@0.1.0 x3
-npm view @zepalang/onekit-js@3.2.0 version        # expect E404 (not yet published)
+npm view onekitjs@3.2.0 version        # expect E404 (not yet published)
 npm view create-onekit@1.0.10 version   # expect E404
-npm view @onekit-js/redis@0.1.0 version # expect E404
+npm view @zepalang/onekit-redis@0.1.0 version # expect E404
 ```
 
 If any `npm view` returns a version, that version is already taken — stop;
@@ -246,7 +246,7 @@ node create-onekit/bin/create-onekit.js --help
 
 `verify:package` packs the root tarball and clean-installs it in a temp
 project (ESM + CJS subpath imports, CLI `--help`). Note it leaves
-`@zepalang/onekit-js-3.2.0.tgz` in the repo root — delete it or keep it out of the
+`onekitjs-3.2.0.tgz` in the repo root — delete it or keep it out of the
 release commit.
 
 ### Phase 3 — Pack and compare against evidence
@@ -254,9 +254,9 @@ release commit.
 ```bash
 npm pack --dry-run                                  # expect 295 files, ~2.1 MB
 npm pack --dry-run --prefix create-onekit           # expect 3 files, ~2.8 kB
-npm pack --dry-run --workspace @onekit-js/redis                 # 6 files, ~4.8 kB
-npm pack --dry-run --workspace @onekit-js/deno-kv               # 6 files, ~5.0 kB
-npm pack --dry-run --workspace @onekit-js/vercel-global-config  # 6 files, ~2.9 kB
+npm pack --dry-run --workspace @zepalang/onekit-redis                 # 6 files, ~4.8 kB
+npm pack --dry-run --workspace @zepalang/onekit-deno-kv               # 6 files, ~5.0 kB
+npm pack --dry-run --workspace @zepalang/onekit-vercel-global-config  # 6 files, ~2.9 kB
 ```
 
 Any count/size drift from the evidence table means the tree changed since the
@@ -276,7 +276,7 @@ before pushing the next tag.
 # 1. Library — triggers .github/workflows/publish-onekit.yml (tags v*.*.*)
 git tag v3.2.0
 git push origin v3.2.0
-# wait: workflow green + registry shows @zepalang/onekit-js@3.2.0 (Phase 5)
+# wait: workflow green + registry shows onekitjs@3.2.0 (Phase 5)
 
 # 2. Integrations — triggers publish-integrations.yml, one tag per package
 git tag onekit-redis-v0.1.0
@@ -304,9 +304,9 @@ Local route (only if Smith chooses it; no provenance — see below):
 ```bash
 npm login                     # Smith's account; 2FA as configured
 npm publish --access public                                   # root; prepublishOnly runs
-npm publish --access public --workspace @onekit-js/redis
-npm publish --access public --workspace @onekit-js/deno-kv
-npm publish --access public --workspace @onekit-js/vercel-global-config
+npm publish --access public --workspace @zepalang/onekit-redis
+npm publish --access public --workspace @zepalang/onekit-deno-kv
+npm publish --access public --workspace @zepalang/onekit-vercel-global-config
 npm publish --access public --prefix create-onekit
 ```
 
@@ -317,27 +317,27 @@ with a clean install, per the registry section of
 [PRODUCTION_READINESS.md](./PRODUCTION_READINESS.md):
 
 ```bash
-npm view @zepalang/onekit-js version dist-tags bin          # 3.2.0, latest=3.2.0, bin.onekit
+npm view onekitjs version dist-tags bin          # 3.2.0, latest=3.2.0, bin.onekit
 npm view create-onekit version dist-tags bin      # 1.0.10, latest=1.0.10
-npm view @onekit-js/redis version dist-tags
-npm view @onekit-js/deno-kv version dist-tags
-npm view @onekit-js/vercel-global-config version dist-tags
-npm view @zepalang/onekit-js@3.2.0 dist.integrity dist.shasum
+npm view @zepalang/onekit-redis version dist-tags
+npm view @zepalang/onekit-deno-kv version dist-tags
+npm view @zepalang/onekit-vercel-global-config version dist-tags
+npm view onekitjs@3.2.0 dist.integrity dist.shasum
 
 # Clean-install smoke test in a temp dir (not the repo):
 mkdir -p /tmp/onekit-verify && cd /tmp/onekit-verify
 npm init -y
-npm install @zepalang/onekit-js@3.2.0
-node -e "const k = require('@zepalang/onekit-js'); console.log(k.VERSION)"   # 3.2.0
-node --input-type=module -e "import { VERSION } from '@zepalang/onekit-js'; console.log(VERSION)"
-npx --package=@zepalang/onekit-js onekit --help
+npm install onekitjs@3.2.0
+node -e "const k = require('onekitjs'); console.log(k.VERSION)"   # 3.2.0
+node --input-type=module -e "import { VERSION } from 'onekitjs'; console.log(VERSION)"
+npx --package=onekitjs onekit --help
 npm create onekit@1.0.10 my-app    # starter generation end to end
 cd my-app && npm install && npm test && npm run build
 ```
 
 (Reminder from the registry audit: `npx onekit create` can never work —
 `onekit` is an unrelated package. Use `npm create onekit@latest` or
-`npx --package=@zepalang/onekit-js onekit create`.)
+`npx --package=onekitjs onekit create`.)
 
 Also confirm provenance badges on each package's npmjs.com page if the
 workflow route was used.
@@ -347,15 +347,15 @@ workflow route was used.
 After Phase 5 passes — never before, so no committed floor points at an
 unpublished version:
 
-- `lib/cli/create.js`: starter dependency `@zepalang/onekit-js: ^3.2.1` → `^3.2.0`.
-- `create-onekit/package.json`: `@zepalang/onekit-js: ^3.2.1` → `^3.2.0`
+- `lib/cli/create.js`: starter dependency `onekitjs: ^3.2.1` → `^3.2.0`.
+- `create-onekit/package.json`: `onekitjs: ^3.2.1` → `^3.2.0`
   (and refresh `create-onekit/package-lock.json`).
 - Integration peer floors `>=3.1.19`: raise to `>=3.2.0` only if the
   integrations actually require 3.2.0 APIs; otherwise leave the wider range.
 
 Consequence to accept consciously: these bumps land in the repo after the
 publish, so they only reach users in the **next** release
-(`@zepalang/onekit-js@3.2.1` / `create-onekit@1.0.11`). Until then the caret ranges
+(`onekitjs@3.2.1` / `create-onekit@1.0.11`). Until then the caret ranges
 already resolve to `3.2.0`, so installs are correct — the floor is about
 preventing a future downgrade pin to `3.1.19`, not about fixing breakage.
 If Smith wants the raised floor inside `3.2.0`/`1.0.10` themselves, that is a
@@ -396,7 +396,7 @@ trusted publishing, and use the workflow from the next version on.
 
 ## Rollback and unpublish limits
 
-- **Same version can never be republished.** Once `@zepalang/onekit-js@3.2.0` exists on
+- **Same version can never be republished.** Once `onekitjs@3.2.0` exists on
   npm, that version number is burned forever — even after unpublish. A bad
   publish means a new patch version (`3.2.1`), not a re-do.
 - **Unpublish window is narrow.** npm allows unpublishing only within 72
@@ -407,7 +407,7 @@ trusted publishing, and use the workflow from the next version on.
 - **Preferred recovery: deprecate + patch.**
 
   ```bash
-  npm deprecate @zepalang/onekit-js@3.2.0 "Broken release, use 3.2.1"
+  npm deprecate onekitjs@3.2.0 "Broken release, use 3.2.1"
   # fix, bump to 3.2.1, re-run Phases 1-5 with the new version/tag v3.2.1
   npm dist-tag add onekit-js@3.1.19 latest   # only if latest must roll back
   ```
@@ -440,8 +440,8 @@ Re-run the pack evidence before tagging; findings 5–10 remain open.
 
 Approval checklist for Smith:
 
-- [x] Publish `@zepalang/onekit-js@3.2.0` + `create-onekit@1.0.10` + (approved 2026-12-17)
-      `@onekit-js/redis|deno-kv|vercel-global-config@0.1.0`.
+- [x] Publish `onekitjs@3.2.0` + `create-onekit@1.0.10` + (approved 2026-12-17)
+      `@zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0`.
 - [ ] Route: workflow with provenance (trusted publishing confirmed) or local.
 - [ ] Findings 1–3, 7 fixed first, or accepted as-is.
 - [ ] Dependency floors bumped after publish (next patch) vs before tag

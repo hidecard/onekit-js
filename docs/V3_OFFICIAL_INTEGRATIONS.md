@@ -1,14 +1,14 @@
 # OneKit V3 Official Integration Packages
 
-The V3 integration packages are deliberately separate from `@zepalang/onekit-js` core. Each package wraps an application-provided vendor client and maps it to an explicit OneKit contract. This keeps the core Fetch/edge runtime portable and prevents an optional vendor SDK from becoming a transitive dependency for every application.
+The V3 integration packages are deliberately separate from `onekitjs` core. Each package wraps an application-provided vendor client and maps it to an explicit OneKit contract. This keeps the core Fetch/edge runtime portable and prevents an optional vendor SDK from becoming a transitive dependency for every application.
 
 ## Package matrix
 
 | Package | Vendor surface | OneKit capability | Runtime boundary |
 |---|---|---|---|
-| `@onekit-js/redis` | node-redis-compatible client | Serialized ISR cache and cross-instance regeneration lease | Node/server runtimes; the application owns connection lifecycle |
-| `@onekit-js/deno-kv` | `Deno.Kv`-compatible client | Serialized ISR cache and atomic expiring regeneration lease | Deno/Deno Deploy; the runtime owns KV availability and expiration |
-| `@onekit-js/vercel-global-config` | `@vercel/global-config`-compatible read client | Read-only runtime configuration | Node, edge, or browser-compatible server code; the application owns secret injection |
+| `@zepalang/onekit-redis` | node-redis-compatible client | Serialized ISR cache and cross-instance regeneration lease | Node/server runtimes; the application owns connection lifecycle |
+| `@zepalang/onekit-deno-kv` | `Deno.Kv`-compatible client | Serialized ISR cache and atomic expiring regeneration lease | Deno/Deno Deploy; the runtime owns KV availability and expiration |
+| `@zepalang/onekit-vercel-global-config` | `@vercel/global-config`-compatible read client | Read-only runtime configuration | Node, edge, or browser-compatible server code; the application owns secret injection |
 
 ## Redis
 
@@ -16,7 +16,7 @@ Redis's official Node guidance documents `redis`/node-redis as an async client w
 
 ```ts
 import { createClient } from 'redis';
-import { createRedisISRAdapters } from '@onekit-js/redis';
+import { createRedisISRAdapters } from '@zepalang/onekit-redis';
 
 const client = createClient({ url: process.env.REDIS_URL });
 await client.connect();
@@ -34,7 +34,7 @@ The lease uses `SET NX PX` and a token-checked release script. Redis provides th
 Deno documents KV keys as arrays, `list` as an async iterator, and atomic operations as explicit `check`/mutation/`commit` sequences.[2] The OneKit adapter uses these primitives directly. Cache entries use a namespaced key tuple, while lease acquisition checks a null versionstamp and writes a token with `expireIn`. Release checks the current versionstamp and token before deleting.
 
 ```ts
-import { createDenoKVISRAdapters } from '@onekit-js/deno-kv';
+import { createDenoKVISRAdapters } from '@zepalang/onekit-deno-kv';
 
 const kv = await Deno.openKv();
 const { cache, lock } = createDenoKVISRAdapters(kv, {
@@ -52,7 +52,7 @@ Vercel's current documentation states that Edge Config was renamed to **Global C
 
 ```ts
 import { createClient } from '@vercel/global-config';
-import { createVercelGlobalConfigReader } from '@onekit-js/vercel-global-config';
+import { createVercelGlobalConfigReader } from '@zepalang/onekit-vercel-global-config';
 
 const config = createVercelGlobalConfigReader({
   createClient,

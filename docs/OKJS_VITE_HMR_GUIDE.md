@@ -5,7 +5,7 @@
 ## 1. Project setup
 
 ```bash
-npm install @zepalang/onekit-js vite typescript
+npm install onekitjs vite typescript
 ```
 
 Vite configuration တွင် OneKit plugin ကို ထည့်ပါ။
@@ -13,7 +13,7 @@ Vite configuration တွင် OneKit plugin ကို ထည့်ပါ။
 ```ts
 // vite.config.ts
 import { defineConfig } from 'vite';
-import { oneKitVitePlugin } from '@zepalang/onekit-js/vite';
+import { oneKitVitePlugin } from 'onekitjs/vite';
 
 export default defineConfig({
   plugins: [oneKitVitePlugin()],
@@ -24,7 +24,7 @@ Application entrypoint သည် ပုံမှန် TypeScript/JavaScript fil
 
 ```ts
 // src/main.ts
-import { create, mount, register } from '@zepalang/onekit-js';
+import { create, mount, register } from 'onekitjs';
 import Counter from './Counter.okjs';
 import './style.css';
 
@@ -227,7 +227,7 @@ Conceptually generated module သည် အောက်ပါပုံစံန�
 import {
   defineComponent,
   hotUpdateComponent,
-} from '@zepalang/onekit-js';
+} from 'onekitjs';
 
 const options = {
   name: 'Counter',
@@ -280,7 +280,7 @@ npm install
 npm run dev
 ```
 
-Example package မရှိသေးသော local checkout တွင် `package.json` များကို project root မှ package installation နှင့်ချိတ်ဆက်ရန် သို့မဟုတ် `@zepalang/onekit-js` ကို npm registry မှ install လုပ်ရန်လိုသည်။ Browser တွင် `http://localhost:5173` ဖွင့်ပြီး `Counter.okjs` ကို ပြင်ပါ။ Template၊ script သို့မဟုတ် scoped CSS သိမ်းတိုင်း Vite HMR ဖြင့် update ဖြစ်ပါမည်။
+Example package မရှိသေးသော local checkout တွင် `package.json` များကို project root မှ package installation နှင့်ချိတ်ဆက်ရန် သို့မဟုတ် `onekitjs` ကို npm registry မှ install လုပ်ရန်လိုသည်။ Browser တွင် `http://localhost:5173` ဖွင့်ပြီး `Counter.okjs` ကို ပြင်ပါ။ Template၊ script သို့မဟုတ် scoped CSS သိမ်းတိုင်း Vite HMR ဖြင့် update ဖြစ်ပါမည်။
 
 ## 7. Production notes
 

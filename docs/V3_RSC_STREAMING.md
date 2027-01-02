@@ -31,7 +31,7 @@ Payload scripts are transport data only. The streaming renderer does not execute
 
 ## Experimental RSC-style records
 
-The `@zepalang/onekit-js/rsc` surface provides a deliberately small, bounded record protocol. `createRSCClientReference(moduleId, exportName)` describes a client-owned module without importing it on the server. `encodeRSCFlight()` produces versioned newline-delimited records; `decodeRSCFlight()` validates the version, record shape, serializable values, nesting depth, record count, payload size, cycles, non-finite numbers, and prototype-pollution-shaped keys. `resolveRSCFlight()` invokes only the resolver supplied by the application and returns resolved data; it never renders or executes a component implicitly.
+The `onekitjs/rsc` surface provides a deliberately small, bounded record protocol. `createRSCClientReference(moduleId, exportName)` describes a client-owned module without importing it on the server. `encodeRSCFlight()` produces versioned newline-delimited records; `decodeRSCFlight()` validates the version, record shape, serializable values, nesting depth, record count, payload size, cycles, non-finite numbers, and prototype-pollution-shaped keys. `resolveRSCFlight()` invokes only the resolver supplied by the application and returns resolved data; it never renders or executes a component implicitly.
 
 | Capability | OneKit V3 experimental scope | Not included |
 |---|---|---|

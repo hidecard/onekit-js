@@ -1,17 +1,17 @@
 # OneKit JS V3 Usage Guide
 
 **Published stable on npm:** `onekit-js@3.1.19` · `create-onekit@1.0.9`
-**Release candidates in this repository (not yet published):** `@zepalang/onekit-js@3.2.1` · `create-onekit@1.0.10`
+**Release candidates in this repository (not yet published):** `onekitjs@3.2.1` · `@zepalang/create-onekit@1.0.10`
 **License:** MIT  
 **Runtime:** Browser-first JavaScript and TypeScript
 
 OneKit is a compact reactive JavaScript framework for building component-based browser applications without requiring a large runtime or a prescribed application architecture. The V3 package exposes reactive state, components, templates, JSX helpers, routing, stores, SSR utilities, HTTP helpers, storage, accessibility utilities, security helpers, plugins, dependency injection, animations, and Web Components from one tree-shakeable entry point.
 
-> The examples in this guide use the public package entry point. They are intentionally small and can be copied into a Vite or OneKit CLI project. This guide documents the 3.2.1 candidate, which publishes under the new name `@zepalang/onekit-js`; until it is published that name does not resolve on npm, and the stable 3.1.19 package remains available under the old name `onekit-js@3.1.19`, which may not contain candidate-only APIs described here. Pin the exact version you tested.
+> The examples in this guide use the public package entry point. They are intentionally small and can be copied into a Vite or OneKit CLI project. This guide documents the 3.2.1 candidate, which publishes under the new name `onekitjs`; until it is published that name does not resolve on npm, and the stable 3.1.19 package remains available under the old name `onekit-js@3.1.19`, which may not contain candidate-only APIs described here. Pin the exact version you tested.
 
 ## Production status and limitations
 
-- **Node.js floor (split):** the `@zepalang/onekit-js` library and CLI support Node.js 20.19+ (`engines: >=20.19`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
+- **Node.js floor (split):** the `onekitjs` library and CLI support Node.js 20.19+ (`engines: >=20.19`). Generated starter projects use Vite 7 and declare `engines: ^20.19.0 || >=22.12.0`, so starter development/build requires Node.js 20.19+ on the 20 line or 22.12+; Node 18/21 and 22.0–22.11 are not supported for the starter toolchain.
 - **Stability:** streaming SSR, the secure route-data transport, prerender/SSG, ISR, file-route composition, RSC-style records, edge adapters, and the official provider integrations are **Experimental** (see [API_STABILITY.md](./API_STABILITY.md)). The unified route-data lifecycle RFC is **deferred pending owner approval** — no RFC-dependent API is Stable.
 - **Known limitations:** a guard-cancelled browser back/forward navigation to a history entry created outside the router restores the committed URL in place rather than rolling history back; and the Windows delegated-command fix still awaits real-Windows CI verification. Deployment, secrets, authorization, distributed cache/lock correctness, and vendor drivers remain application-owned. OneKit is not a drop-in React, Next.js, or NestJS replacement, and its RSC-style records are not React Flight compatibility.
 
@@ -20,13 +20,13 @@ OneKit is a compact reactive JavaScript framework for building component-based b
 Install the package in an existing project:
 
 ```bash
-npm install @zepalang/onekit-js
+npm install onekitjs
 ```
 
 For a TypeScript project, no separate type package is required because the package ships its declarations. Import only the features used by the application:
 
 ```ts
-import { reactive, effect, defineComponent, mount } from "@zepalang/onekit-js";
+import { reactive, effect, defineComponent, mount } from "onekitjs";
 ```
 
 The package also exposes subpath metadata for feature-oriented imports. Prefer the root import for the most stable public API unless a build system specifically requires a subpath.
@@ -37,8 +37,8 @@ The CLI is included in the package and provides a zero-configuration starter and
 
 ```bash
 npm create onekit@1.0.9 my-app
-# or: npx --yes --package=@zepalang/onekit-js onekit create my-app
-# or: npx create-onekit my-app
+# or: npx --yes --package=onekitjs onekit create my-app
+# or: npx @zepalang/create-onekit my-app
 cd my-app
 npm install
 npm run dev
@@ -61,7 +61,7 @@ onekit preview --cwd ./my-app -- --port 4173
 onekit test --cwd ./my-app -- --watch
 ```
 
-Use `onekit help` or `onekit --help` after a global install, or `npx --yes --package=@zepalang/onekit-js onekit help` without a global install.
+Use `onekit help` or `onekit --help` after a global install, or `npx --yes --package=onekitjs onekit help` without a global install.
 
 ### CLI diagnostics and error codes
 
@@ -96,7 +96,7 @@ When troubleshooting, read the bracketed code first. `INVALID_OPTION` indicates 
 `reactive` wraps an object in a Proxy and tracks reads made by effects. Nested objects are wrapped when accessed, and repeated access to the same nested object preserves proxy identity. Effects clean up stale conditional dependencies before each rerun.
 
 ```ts
-import { reactive, effect } from "@zepalang/onekit-js";
+import { reactive, effect } from "onekitjs";
 
 const state = reactive({ count: 0, label: "Clicks" });
 
@@ -117,7 +117,7 @@ void stop;
 `computed` creates a lazy value with a `.value` property. It recalculates after a dependency changes.
 
 ```ts
-import { reactive, computed, effect } from "@zepalang/onekit-js";
+import { reactive, computed, effect } from "onekitjs";
 
 const cart = reactive({ price: 20, quantity: 2 });
 const total = computed(() => cart.price * cart.quantity);
@@ -169,7 +169,7 @@ import {
   create,
   mount,
   unmount,
-} from "@zepalang/onekit-js";
+} from "onekitjs";
 
 const Counter = defineComponent({
   name: "Counter",
@@ -246,7 +246,7 @@ if (instance) {
 `compileTemplate` compiles an HTML string with interpolation and directive support. Component definitions normally use the `template` property, while standalone templates can be compiled directly.
 
 ```ts
-import { compileTemplate } from "@zepalang/onekit-js";
+import { compileTemplate } from "onekitjs";
 
 const element = compileTemplate(
   `<button @click="increment">{{label}}</button>`,
@@ -263,7 +263,7 @@ Keep untrusted HTML out of templates. OneKit sanitizes component HTML, filters u
 The JSX-compatible helpers are `h`, `jsx`, `jsxDEV`, `okjs`, `component`, and `Fragment`. The VDOM helpers are `createElement`, `render`, `patch`, and the compatibility alias `vdomPatch`. Renderer updates support keyed children, prop removal, event-handler replacement, style diffing, and refs.
 
 ```ts
-import { h, render, Fragment } from "@zepalang/onekit-js";
+import { h, render, Fragment } from "onekitjs";
 
 const view = h("main", { class: "shell" },
   h("h1", null, "OneKit"),
@@ -274,14 +274,14 @@ const view = h("main", { class: "shell" },
 document.querySelector("#app")?.appendChild(render(view));
 ```
 
-For TypeScript JSX projects, use the automatic runtime with `"jsx": "react-jsx"` and `"jsxImportSource": "@zepalang/onekit-js"` (or import `jsx`/`jsxs`/`Fragment` from `@zepalang/onekit-js/jsx-runtime`). Intrinsic elements are typed: known HTML/SVG tags accept their attributes, typed event handlers, `children`, a `string | number` `key`, and callback or `{ current }` refs; unknown tags and wrong attribute types are compile errors. `h` has matching overloads for intrinsic tags and function components, and `createJSXElement` is exported for runtime-style calls.
+For TypeScript JSX projects, use the automatic runtime with `"jsx": "react-jsx"` and `"jsxImportSource": "onekitjs"` (or import `jsx`/`jsxs`/`Fragment` from `onekitjs/jsx-runtime`). Intrinsic elements are typed: known HTML/SVG tags accept their attributes, typed event handlers, `children`, a `string | number` `key`, and callback or `{ current }` refs; unknown tags and wrong attribute types are compile errors. `h` has matching overloads for intrinsic tags and function components, and `createJSXElement` is exported for runtime-style calls.
 
 ## 7. Router
 
 The V3 router provides a factory-based application router. It supports static and dynamic paths, params, query parsing, history/hash/memory modes, guards, async loaders, redirects, 404 routes, browser back/forward, and subscriptions.
 
 ```ts
-import { createRouter } from "@zepalang/onekit-js";
+import { createRouter } from "onekitjs";
 
 const appRouter = createRouter([
   { path: "/", handler: () => { document.title = "Home"; } },
@@ -305,7 +305,7 @@ unsubscribe();
 The router resolves navigation and data first. Applications can still subscribe to matches and connect them to any renderer, or use the optional `createRouterView()` helper to bind committed matches to the existing VDOM patcher. The helper owns only subscription, target patching, and disposal; the application still decides how a `MatchedRoute` becomes a VNode or text. `router.prefetch(path)` runs applicable guards and the route loader without changing the current route, browser history, handlers, subscribers, or the committed route's loading/error boundaries (a prefetch loader failure rejects to the caller); use it for hover/focus or viewport-based data warming. Stop a router with `router.stop()` when its application scope is destroyed.
 
 ```ts
-import { createElement, createRouter, createRouterView } from "@zepalang/onekit-js";
+import { createElement, createRouter, createRouterView } from "onekitjs";
 
 const router = createRouter([
   { path: "/", loader: () => ({ title: "Home" }) },
@@ -330,8 +330,8 @@ await router.start();
 Route loaders can use the same `QueryClient` as the rest of the application. Add `queryKey` and optional `queryOptions` to a route and pass `queryClient` to the router; prefetched, hydrated, and previously loaded data can then be reused according to the query freshness policy. A router-level `loadingBoundary` tracks the latest loader attempt, while `errorBoundary` can convert a loader failure into a controlled fallback:
 
 ```ts
-import { createErrorBoundary, createLoadingBoundary, createQueryClient } from '@zepalang/onekit-js';
-import { createRouter } from '@zepalang/onekit-js/router';
+import { createErrorBoundary, createLoadingBoundary, createQueryClient } from 'onekitjs';
+import { createRouter } from 'onekitjs/router';
 
 const queries = createQueryClient();
 const loading = createLoadingBoundary<unknown>();
@@ -358,7 +358,7 @@ The loading boundary only tracks the latest completion state, so stale loader co
 For SSR preload planning, generate a JSON-safe route manifest from the same route tree on the server and make it available to the client bootstrap. The manifest contains normalized paths, parent relationships, loader/lazy-component flags, static query keys, and route metadata; function-valued query keys, loaders, guards, and component implementations are intentionally omitted:
 
 ```ts
-import { createRouteManifest } from '@zepalang/onekit-js/router';
+import { createRouteManifest } from 'onekitjs/router';
 
 const manifest = router.getManifest();
 // Equivalent for a route definition before creating the router:
@@ -373,7 +373,7 @@ Use the manifest to select preload candidates or avoid eagerly importing routes 
 OneKit does not require a specific bundler, but it provides a browser-safe adapter for import maps generated by tools such as `import.meta.glob`. Convert conventional `pages` or `app` file names into the existing `Route[]` and route manifest APIs without adding filesystem access to the runtime:
 
 ```ts
-import { createFileRoutes, createRouteManifest, routeHref } from '@zepalang/onekit-js';
+import { createFileRoutes, createRouteManifest, routeHref } from 'onekitjs';
 
 const modules = import.meta.glob('/src/pages/**/*.{ts,tsx}', { eager: true });
 const routes = createFileRoutes(modules, { root: '/src/pages' });
@@ -400,7 +400,7 @@ import {
   defineRoute,
   type RouteContextFor,
   type RouteLoaderData,
-} from '@zepalang/onekit-js';
+} from 'onekitjs';
 
 type Services = { api: { getUser(id: string): Promise<{ id: string }> } };
 const loadUser = async ({ to, context }: RouteContextFor<'/users/:id', Services>) =>
@@ -419,7 +419,7 @@ const router = createRouter([userRoute], {
 For typed route parameters, use `RouteParamsFor<Path>` with a route literal. Static paths require no parameters, named segments such as `:id` become required string properties, optional segments such as `:tab?` become optional properties, and catch-all segments use the `wildcard` property:
 
 ```ts
-import { routeHref, type RouteParamsFor } from '@zepalang/onekit-js';
+import { routeHref, type RouteParamsFor } from 'onekitjs';
 
 const params: RouteParamsFor<'/users/:id'> = { id: '42' };
 const href = routeHref('/users/:id', params); // /users/42
@@ -428,7 +428,7 @@ const href = routeHref('/users/:id', params); // /users/42
 Nested layouts can be declared without changing the normal `Route[]` contract. `defineLayoutRoute` keeps the parent layout and its child route literals together so the existing router and route manifest can compose them parent-to-leaf:
 
 ```ts
-import { defineLayoutRoute, defineRoute } from '@zepalang/onekit-js';
+import { defineLayoutRoute, defineRoute } from 'onekitjs';
 
 const dashboard = defineLayoutRoute('/dashboard', DashboardLayout, [
   defineRoute('/settings', { component: SettingsPage }),
@@ -464,7 +464,7 @@ These helpers infer only statically declared module types. They do not inspect r
 For applications that want directory-scoped infrastructure, pass the eager module map to `composeFileRouteInfrastructure()`. It returns page routes with root-to-leaf layout values and middleware values, but does not inject them into Router navigation or select a rendering strategy:
 
 ```ts
-import { composeFileRouteInfrastructure } from '@zepalang/onekit-js';
+import { composeFileRouteInfrastructure } from 'onekitjs';
 
 const composed = composeFileRouteInfrastructure(import.meta.glob('/src/app/**/*.{ts,tsx}', { eager: true }), {
   root: '/src/app',
@@ -480,7 +480,7 @@ const firstPage = composed[0];
 Define a named store with a `state()` factory, actions, and optional getters according to the store definition used by the project. Retrieve it with `useStore`, inspect all stores with `getAllStores`, and remove it with `removeStore`. Call `$reset()` to restore the initial state shape, or `$dispose()` when the store belongs to a disposable application scope. For SSR or concurrent requests, create a separate `createStoreRegistry()` per request so state and plugins do not cross request boundaries.
 
 ```ts
-import { defineStore, useStore } from "@zepalang/onekit-js";
+import { defineStore, useStore } from "onekitjs";
 
 const counter = defineStore("counter", () => ({
   state: () => ({ count: 0 }),
@@ -500,7 +500,7 @@ sameCounter.$reset();
 If the application uses a definition object rather than a setup callback, pass the object directly to `defineStore` or `createStore`. A registry exposes the same operations with `registry.defineStore()`, `registry.useStore()`, `registry.addPlugin()`, and `registry.dispose()`:
 
 ```ts
-import { createStoreRegistry } from "@zepalang/onekit-js";
+import { createStoreRegistry } from "onekitjs";
 
 const requestStores = createStoreRegistry();
 const requestUser = requestStores.defineStore("request-user", () => ({
@@ -515,7 +515,7 @@ requestStores.dispose();
 Use the plugin manager for application-wide extensions. `DependencyInjector` and the singleton `di` provide service registration and resolution.
 
 ```ts
-import { pluginManager, di } from "@zepalang/onekit-js";
+import { pluginManager, di } from "onekitjs";
 
 pluginManager.use({
   name: "logger",
@@ -545,7 +545,7 @@ import {
   setMeta,
   renderTitle,
   h,
-} from "@zepalang/onekit-js";
+} from "onekitjs";
 
 const context = createSSRContext();
 addToHead(context, renderTitle("OneKit page"));
@@ -563,7 +563,7 @@ import {
   clientOnly,
   getRuntimeEnvironment,
   serverOnly,
-} from '@zepalang/onekit-js';
+} from 'onekitjs';
 
 const environment = getRuntimeEnvironment();
 const serverValue = serverOnly(() => loadPrivateData());
@@ -595,7 +595,7 @@ Hydration diagnostics are additive and opt-in: each mismatch may carry a `key` f
 `StreamingRenderer.renderToStream()` accepts an optional `onError` callback. It receives the original render failure or `AbortError` once, before the stream is aborted, so a server adapter can map the error to its own request logging and recovery policy. Progressive boundaries can emit a visible fallback shell first and a continuation chunk when the async content settles:
 
 ```ts
-import { createStreamingBoundary, h, resumeStreamingBoundaryChunk } from "@zepalang/onekit-js";
+import { createStreamingBoundary, h, resumeStreamingBoundaryChunk } from "onekitjs";
 
 // Server: the fallback shell streams first; the resolved content follows
 // as a `<template data-okjs-boundary-content="profile-card">` chunk.
@@ -633,7 +633,7 @@ if (hydration.mismatches.length > 0) {
 For SSR data handoff, use one `QueryClient` per request on the server, dehydrate only after the relevant queries settle, serialize the snapshot through the application’s trusted transport, and hydrate a fresh client-side instance before rendering interactive views:
 
 ```ts
-import { createQueryClient } from '@zepalang/onekit-js';
+import { createQueryClient } from 'onekitjs';
 
 // Server request scope
 const serverQueries = createQueryClient();
@@ -665,7 +665,7 @@ const router = createRouter([
 For recoverable synchronous and asynchronous failures, use the framework boundary primitives:
 
 ```ts
-import { createErrorBoundary, createLoadingBoundary } from "@zepalang/onekit-js";
+import { createErrorBoundary, createLoadingBoundary } from "onekitjs";
 
 const errors = createErrorBoundary({
   fallback: (error) => h("p", {}, `Could not render: ${error.message}`),
@@ -683,7 +683,7 @@ await loading.run(() => fetchPage());
 The API module provides `request`, `get`, `post`, `put`, `del`, `patch`, and the `API` class.
 
 ```ts
-import { get, post } from "@zepalang/onekit-js";
+import { get, post } from "onekitjs";
 
 const response = await get("/api/items");
 const created = await post("/api/items", { name: "Notebook" });
@@ -697,7 +697,7 @@ Request options can include headers and other supported fetch settings. Keep aut
 Use the exported `localStorage`, `sessionStorage`, and `cache` wrappers, or create a namespaced wrapper from a browser Storage object.
 
 ```ts
-import { localStorage, createStorage } from "@zepalang/onekit-js";
+import { localStorage, createStorage } from "onekitjs";
 
 localStorage.set("theme", "light");
 const theme = localStorage.get("theme");
@@ -719,7 +719,7 @@ import {
   announce,
   trapFocus,
   createSkipLink,
-} from "@zepalang/onekit-js";
+} from "onekitjs";
 
 const dialog = document.querySelector("#dialog");
 if (dialog) {
@@ -739,7 +739,7 @@ Use semantic HTML first, then add ARIA only where it communicates state or relat
 The security helpers are exported from the root entry point. Use `sanitizeHTML`, `sanitizeInput`, and `sanitizeURL` for untrusted values. `validateJSON`, `validateSelector`, and `validateStorageKey` help reject malformed or dangerous input. `updateSecurityConfig`, `getSecurityConfig`, and `generateCSPHeader` support application-specific security policy configuration.
 
 ```ts
-import { sanitizeHTML, sanitizeURL, generateCSPHeader } from "@zepalang/onekit-js";
+import { sanitizeHTML, sanitizeURL, generateCSPHeader } from "onekitjs";
 
 const safeMarkup = sanitizeHTML(userProvidedMarkup);
 const safeHref = sanitizeURL(userProvidedUrl);
@@ -755,7 +755,7 @@ Sanitization is not a substitute for server-side authorization, CSRF protection,
 The utility module exports `debounce`, `throttle`, `deepClone`, and `generateId`.
 
 ```ts
-import { debounce, throttle, generateId } from "@zepalang/onekit-js";
+import { debounce, throttle, generateId } from "onekitjs";
 
 const saveLater = debounce(() => saveDraft(), 250);
 const onScroll = throttle(() => updateHeader(), 100);
@@ -769,7 +769,7 @@ The `animations` export contains the built-in DOM animation helpers. Prefer tran
 Register a component as a custom element with `registerWebComponent` or extend `OneKitWebComponent` for a custom implementation.
 
 ```ts
-import { registerWebComponent } from "@zepalang/onekit-js";
+import { registerWebComponent } from "onekitjs";
 
 registerWebComponent("user-badge", {
   name: "UserBadge",
@@ -787,7 +787,7 @@ Custom element names must contain a hyphen. Use the `options` argument to config
 The V3 head module provides a small framework-level metadata contract for application shells. It is safe to use in SSR adapters because `renderHead()` is a pure function and does not access browser globals.
 
 ```ts
-import { createHeadManager, renderHead } from '@zepalang/onekit-js/head';
+import { createHeadManager, renderHead } from 'onekitjs/head';
 
 const metadata = {
   title: 'Project dashboard',
@@ -817,7 +817,7 @@ head.dispose();
 For route-driven applications, pass the manager to the router and define `head` on route records. Parent and leaf metadata are composed from parent to leaf; scalar values use the leaf value, while Open Graph and Twitter maps are shallow-merged:
 
 ```ts
-import { createHeadManager, createRouter } from '@zepalang/onekit-js';
+import { createHeadManager, createRouter } from 'onekitjs';
 
 const head = createHeadManager();
 const router = createRouter([
@@ -843,7 +843,7 @@ The router updates the manager only after guards and loaders succeed, so failed 
 OneKit includes an **opt-in DevTools bridge** for framework inspection. It is disabled by default, safe to import during SSR, and must never be required for application execution. Enable it only in development or controlled diagnostics builds:
 
 ```ts
-import { enableDevTools, onDevToolsEvent } from '@zepalang/onekit-js';
+import { enableDevTools, onDevToolsEvent } from 'onekitjs';
 
 const bridge = enableDevTools({
   historySize: 100,
@@ -882,7 +882,7 @@ Snapshots and listener events are sanitized copies: cycles become `"[Circular]"`
 
 `measureDevTools(name, task)` is also available as a standalone helper for code that does not retain a bridge. It returns the task result unchanged, supports synchronous and asynchronous tasks, emits a `performance:measure` event, and rethrows task errors after recording an `error` measurement.
 
-For TypeScript projects using automatic JSX transforms, import `jsx`, `jsxs`, and `Fragment` from `@zepalang/onekit-js/jsx-runtime` or configure the compiler's JSX import source to that subpath. The runtime removes the JSX `children` field from element props and preserves the optional JSX key in the generated VNode.
+For TypeScript projects using automatic JSX transforms, import `jsx`, `jsxs`, and `Fragment` from `onekitjs/jsx-runtime` or configure the compiler's JSX import source to that subpath. The runtime removes the JSX `children` field from element props and preserves the optional JSX key in the generated VNode.
 
 This API is **experimental**. Event names and payload fields may change before a stable DevTools release. Do not use it as an application data bus, and do not enable it in production unless the diagnostic overhead and information exposure have been reviewed. Event payloads can include changed values and loader errors, so avoid enabling it where those values would violate privacy or security requirements.
 
@@ -911,7 +911,7 @@ OneKit surfaces failures through three layers. Use the smallest one that fits:
    scripts should branch on the exit code, not on message text.
 
 ```ts
-import { createErrorBoundary, createErrorReport, setErrorReporter } from "@zepalang/onekit-js";
+import { createErrorBoundary, createErrorReport, setErrorReporter } from "onekitjs";
 
 const unsubscribe = setErrorReporter((report) => {
   console.error(report.context, report.error.message);
@@ -969,7 +969,7 @@ git tag v3.2.1
 git push origin v3.2.1
 ```
 
-The creator package is published independently through `create-onekit-v1.0.10`. Its dependency remains `@zepalang/onekit-js@^3.2.1`, which is compatible with and resolves the newest 3.x release, including `3.2.1`, after it is published. Publish `@zepalang/onekit-js@3.2.1` before the creator package if you want clean-install verification to resolve the new framework release explicitly. A manual `npm publish --access public` remains possible for an authenticated npm session, but the tag workflow is preferred because it provides repeatable validation and npm provenance.
+The creator package is published independently through `create-onekit-v1.0.10`. Its dependency remains `onekitjs@^3.2.1`, which is compatible with and resolves the newest 3.x release, including `3.2.1`, after it is published. Publish `onekitjs@3.2.1` before the creator package if you want clean-install verification to resolve the new framework release explicitly. A manual `npm publish --access public` remains possible for an authenticated npm session, but the tag workflow is preferred because it provides repeatable validation and npm provenance.
 
 Never place an npm access token in source files, commit history, chat messages, or public documentation.
 
@@ -993,7 +993,7 @@ Never place an npm access token in source files, commit history, chat messages, 
 For a new application, prefer the small ergonomic layer exported from the package root. It keeps the existing lower-level V3 APIs available while reducing the number of concepts needed for a first component.
 
 ```ts
-import { createApp, state, derive, watchEffect } from '@zepalang/onekit-js';
+import { createApp, state, derive, watchEffect } from 'onekitjs';
 
 const todos = state({ items: [] as { id: number; title: string; done: boolean }[] });
 const openCount = derive(() => todos.items.filter((todo) => !todo.done).length);
@@ -1032,7 +1032,7 @@ For `.okjs` single-file components, the recommended V3 shape is:
 
 ```okjs
 <script lang="ts">
-import { state } from '@zepalang/onekit-js';
+import { state } from 'onekitjs';
 
 export default {
   name: 'Counter',
@@ -1054,11 +1054,11 @@ The existing `reactive`, `effect`, `watch`, `register`, `create`, and `mount` AP
 
 ## Testing, query, and forms foundations
 
-Since 3.1.19, OneKit includes a small DOM-first testing foundation from `@zepalang/onekit-js/testing`. `renderTest()` mounts a VNode into an isolated container and provides `rerender()` and `unmount()`; `cleanup()` removes containers registered by the helper; `fireEvent()`, `flush()`, and `waitFor()` support common synchronous and asynchronous component tests.
+Since 3.1.19, OneKit includes a small DOM-first testing foundation from `onekitjs/testing`. `renderTest()` mounts a VNode into an isolated container and provides `rerender()` and `unmount()`; `cleanup()` removes containers registered by the helper; `fireEvent()`, `flush()`, and `waitFor()` support common synchronous and asynchronous component tests.
 
 ```ts
-import { h } from "@zepalang/onekit-js";
-import { cleanup, fireEvent, renderTest, waitFor } from "@zepalang/onekit-js/testing";
+import { h } from "onekitjs";
+import { cleanup, fireEvent, renderTest, waitFor } from "onekitjs/testing";
 
 const view = renderTest(h("button", { onClick: save }, "Save"));
 fireEvent(view.container.querySelector("button")!, "click");
@@ -1067,7 +1067,7 @@ view.unmount();
 cleanup();
 ```
 
-The `@zepalang/onekit-js/query` entry point provides a framework-neutral `QueryClient` with request deduplication, stale-time reads, subscribers, manual `setData()`, invalidation, removal, cache clearing, retry, cancellation, mutation lifecycle hooks, shared cache tags, opt-in cache eviction, and an opt-in serial mutation queue. It is intentionally a small primitive rather than a replacement for a server-state ecosystem.
+The `onekitjs/query` entry point provides a framework-neutral `QueryClient` with request deduplication, stale-time reads, subscribers, manual `setData()`, invalidation, removal, cache clearing, retry, cancellation, mutation lifecycle hooks, shared cache tags, opt-in cache eviction, and an opt-in serial mutation queue. It is intentionally a small primitive rather than a replacement for a server-state ecosystem.
 
 ```ts
 const queries = createQueryClient();
@@ -1118,7 +1118,7 @@ await queries.mutate({ id }, { queue: "todos", mutationFn: publishTodo });
 A client can persist settled query state and revalidate remembered loaders after browser focus or network reconnect. Persistence is best-effort: use a storage adapter appropriate for the application, avoid storing secrets, and create one client per SSR request. The adapter may be synchronous or asynchronous. For browser caches that should not compete with the limited quota of Web Storage, OneKit also provides an optional IndexedDB adapter. It is safe to construct during SSR; on runtimes without IndexedDB, reads return `null` and writes become no-ops.
 
 ```ts
-import { createIndexedDBQueryStorage, createQueryClient } from "@zepalang/onekit-js";
+import { createIndexedDBQueryStorage, createQueryClient } from "onekitjs";
 
 const queryStorage = createIndexedDBQueryStorage({
   databaseName: "my-app-cache",
@@ -1144,7 +1144,7 @@ await queries.revalidate("manual");
 `QueryClient` persistence serializes settled states through `dehydrate()` and restores them without executing loaders. Serialization failures are ignored so cache persistence cannot break application startup. The IndexedDB adapter stores each configured persistence key as one record in the selected object store and closes its database connection after each operation. Do not persist authentication tokens or other sensitive data in browser storage, and use an explicit server-safe storage adapter during SSR. Cross-tab synchronization is intentionally application-controlled. `createQueryBroadcastSync()` provides a small opt-in invalidation bridge: it broadcasts only the normalized query key, never cached data or errors, and safely becomes inactive when `BroadcastChannel` is unavailable. A compatible custom channel can be injected for tests or other runtimes.
 
 ```ts
-import { createQueryBroadcastSync } from "@zepalang/onekit-js";
+import { createQueryBroadcastSync } from "onekitjs";
 
 const querySync = createQueryBroadcastSync(queries, {
   channelName: "my-app-query-sync",
@@ -1164,7 +1164,7 @@ Applications that need cross-tab data transfer, authenticated coordination, or c
 `createISRRenderer()` provides a small server-side stale-while-revalidate layer for concrete rendered pages. A fresh page is a cache hit, an expired page is returned as stale while one regeneration runs in the background, and a missing page is rendered synchronously. The same `tags` and `revalidate` vocabulary can be shared with `QueryClient`; use an injected durable cache for production deployments.
 
 ```ts
-import { createISRRenderer, createMemoryISRCache } from "@zepalang/onekit-js/isr";
+import { createISRRenderer, createMemoryISRCache } from "onekitjs/isr";
 
 const pages = createISRRenderer({
   cache: createMemoryISRCache(),
@@ -1178,11 +1178,11 @@ if (response.revalidation) await response.revalidation;
 await pages.revalidateTag("docs");
 ```
 
-The memory cache is a reference implementation only. Applications own authorization, persistence, distributed locking, eviction, and deployment policy; vendor-neutral helpers for webhook verification, observability counters, and response headers are in `@zepalang/onekit-js/deployment` (below). ISR does not create RSC/Flight payloads or replace a deployment adapter.
+The memory cache is a reference implementation only. Applications own authorization, persistence, distributed locking, eviction, and deployment policy; vendor-neutral helpers for webhook verification, observability counters, and response headers are in `onekitjs/deployment` (below). ISR does not create RSC/Flight payloads or replace a deployment adapter.
 
 ## Deployment helpers
 
-`@zepalang/onekit-js/deployment` (Experimental, additive) provides vendor-neutral building blocks; hosting, secrets, storage, and provider clients stay application-owned. It does not implement the deferred route-data lifecycle RFC.
+`onekitjs/deployment` (Experimental, additive) provides vendor-neutral building blocks; hosting, secrets, storage, and provider clients stay application-owned. It does not implement the deferred route-data lifecycle RFC.
 
 ```ts
 import {
@@ -1192,7 +1192,7 @@ import {
   generateSitemapXml,
   rewriteAssetManifest,
   verifyWebhookSignature,
-} from "@zepalang/onekit-js/deployment";
+} from "onekitjs/deployment";
 
 const collector = createISRObservabilityCollector(event => metrics.record(event.type));
 // pass collector.onEvent as createISRRenderer({ onEvent }) and export collector.snapshot()
@@ -1219,7 +1219,7 @@ import {
   createHmacSha256Signer,
   createRouteDataPayload,
   parseRouteDataPayload,
-} from "@zepalang/onekit-js";
+} from "onekitjs";
 
 // Server adapter: emit this string in a safe data script or response body.
 const signer = await createHmacSha256Signer(process.env.ROUTE_DATA_SECRET!);
@@ -1241,7 +1241,7 @@ if (payload) applyRouteDataPayload(payload, router, queries);
 
 A parser rejection returns `null` and must be treated as an untrusted or stale handoff; the application can continue with a normal navigation or query load. The transport is not a React Server Components or Flight runtime: it carries explicitly selected JSON-safe route/query data and does not serialize components, create client references, or implement Server Functions. See [`V3_SSR_ROUTE_DATA.md`](./V3_SSR_ROUTE_DATA.md) for limits and adapter responsibilities.
 
-The `@zepalang/onekit-js/forms` entry point provides typed values, touched state, synchronous or asynchronous validation, guarded submit, reset, and subscriptions. Application-specific schema adapters can be layered on top without coupling the framework to a validation library.
+The `onekitjs/forms` entry point provides typed values, touched state, synchronous or asynchronous validation, guarded submit, reset, and subscriptions. Application-specific schema adapters can be layered on top without coupling the framework to a validation library.
 
 ```ts
 const form = createForm({ email: "" }, values =>
