@@ -1,5 +1,5 @@
-import { createEdgeHandler } from 'onekitjs/edge';
-import { createServerApp } from 'onekitjs';
+import { createEdgeHandler } from 'getonekit/edge';
+import { createServerApp } from 'getonekit';
 
 const app = createServerApp();
 app.get('/health', context => context.json({ ok: true }));
