@@ -49,7 +49,7 @@ The extension supplies editor highlighting only. Runtime compilation and HMR are
 
 ```ts
 import { defineConfig } from 'vite';
-import { oneKitVitePlugin } from '@zepalang/onekit-js/vite';
+import { oneKitVitePlugin } from 'onekitjs/vite';
 
 export default defineConfig({
   plugins: [oneKitVitePlugin()],
