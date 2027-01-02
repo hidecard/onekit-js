@@ -1,4 +1,4 @@
-import { create, destroy, mount, register } from '@zepalang/onekit-js';
+import { create, destroy, mount, register } from 'onekitjs';
 import Counter from './Counter.okjs';
 import './style.css';
 
