@@ -6,7 +6,7 @@ The official OneKit JS project creator. The next release candidate is `create-on
 npm create onekit@latest my-app
 ```
 
-The package delegates project generation to the published `onekit-js` CLI implementation and requires Node.js 20.19 or newer.
+The package delegates project generation to the published `@zepalang/onekit-js` CLI implementation and requires Node.js 20.19 or newer.
 
 ## Usage
 
@@ -36,11 +36,11 @@ The generated project contains a Vite-compatible entrypoint, a starter component
 
 ## Requirements
 
-Node.js 20.19 or newer is required. The generated project installs `onekit-js` and its application dependencies from npm.
+Node.js 20.19 or newer is required. The generated project installs `@zepalang/onekit-js` and its application dependencies from npm.
 
 ## Development from the OneKit repository
 
-From the parent `onekit-js` repository, pack and install the creator together with the published runtime package in a temporary smoke-test project:
+From the parent OneKit repository, pack and install the creator together with the runtime package tarball in a temporary smoke-test project:
 
 ```bash
 cd create-onekit
@@ -50,11 +50,11 @@ npm pack
 mkdir -p /tmp/create-onekit-smoke
 cd /tmp/create-onekit-smoke
 npm init -y
-npm install /path/to/onekit-js/onekit-js-3.2.1.tgz /path/to/onekit-js/create-onekit/create-onekit-1.0.10.tgz
+npm install /path/to/onekit-js/zepalang-onekit-js-3.2.1.tgz /path/to/onekit-js/create-onekit/create-onekit-1.0.10.tgz
 npx create-onekit demo-app
 ```
 
-The package is published independently from `onekit-js`. Publishing `onekit-js` alone does not create the `npm create onekit` command.
+The package is published independently from `@zepalang/onekit-js`. Publishing `@zepalang/onekit-js` alone does not create the `npm create onekit` command.
 
 ## Publishing
 

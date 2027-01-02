@@ -15,7 +15,7 @@
     "access": "public"
   },
   "dependencies": {
-    "onekit-js": "^3.1.19"
+    "@zepalang/onekit-js": "^3.2.1"
   },
   "engines": {
     "node": ">=20.19"
