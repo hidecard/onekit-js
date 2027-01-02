@@ -156,7 +156,7 @@ export const MM_A: Record<string, MmPageLike> = {
       'Full root bundle သည် မသေးငယ်ပါ — <code>dist/onekit.esm.min.js</code> သည် 188 KB ခန့် (~58 KB gzip) ရှိသည်။ ESM သုံးစွဲသူများသည် မှန်ကန်သော <code>sideEffects</code> allowlist နှင့်အတူ per-module output ကို ရရှိသောကြောင့် tree-shaking အလုပ်လုပ်သည် — <code>{ reactive, effect }</code> ကိုသာ import လုပ်ခြင်းသည် ခန့်မှန်းခြေ <strong>4.0 KB minified / 1.7 KB gzip</strong> (Rollup) ရှိသည်။ အရွယ်အစား အရေးကြီးသော code တွင် <code>getonekit/reactive</code> ကဲ့သို့ subpath import များကို ဦးစားပေးပါ။',
       'Install footprint ကို တိုင်းတာထားသည် — သန့်ရှင်းသော <code>npm i getonekit</code> သည် <code>node_modules</code> <strong>package 2 ခု၊ ~12 MB</strong> ကို install လုပ်သည် (3.2.2 မှ စတင်ပြီး CLI library build များအတွက် Rollup + TypeScript တို့သည် optional peer များဖြစ်သည်)။ Runtime bundle သည် tree-shake ဖြစ်သည် — reactive သာ import လုပ်ခြင်းသည် <strong>~4 KB minified</strong> ရှိသည်။',
       'Version',
-      'ဤ documentation သည် <strong>getonekit 3.2.2</strong> ကို လွှမ်းခြုံထားသည်။ သင်စမ်းသပ်ခဲ့သော version အတိအကျကို pin လုပ်ထားပါ။ Release note များသည် <a href="/changelog">Changelog</a> စာမျက်နှာပေါ်တွင် ရှိသည်။',
+      'ဤ documentation သည် <strong>getonekit 3.2.3</strong> ကို လွှမ်းခြုံထားသည်။ သင်စမ်းသပ်ခဲ့သော version အတိအကျကို pin လုပ်ထားပါ။ Release note များသည် <a href="/changelog">Changelog</a> စာမျက်နှာပေါ်တွင် ရှိသည်။',
     ],
   },
   '/quick-start': {

@@ -11,7 +11,7 @@
 // (docs/GETTING_STARTED.md, docs/V3_USAGE.md, docs/FRAMEWORK_GUIDE.md,
 // docs/POSITIONING.md, docs/V3_OFFICIAL_INTEGRATIONS.md,
 // docs/V3_PRERENDER_SSG.md, docs/API_REFERENCE.md) and src/ exports of
-// getonekit@3.2.2 — no invented APIs. UI examples are .okjs
+// getonekit@3.2.3 — no invented APIs. UI examples are .okjs
 // single-file components (script + template); plain .ts samples are
 // entrypoint glue (main.ts) or API-reference usage only.
 //
@@ -172,7 +172,7 @@ onekit create my-app`),
       p('The full root bundle is not small: <code>dist/onekit.esm.min.js</code> is about 188 KB (~58 KB gzip). ESM consumers get per-module output with a truthful <code>sideEffects</code> allowlist, so tree-shaking works — importing only <code>{ reactive, effect }</code> measures roughly <strong>4.0 KB minified / 1.7 KB gzip</strong> (Rollup). Prefer subpath imports such as <code>getonekit/reactive</code> in size-sensitive code.'),
       p('Install footprint, measured: a clean <code>npm i getonekit</code> installs <strong>2 packages, ~12 MB</strong> of <code>node_modules</code> (from 3.2.2; Rollup + TypeScript for CLI library builds are optional peers). The runtime bundle is tree-shaken: reactive-only imports measure <strong>~4 KB minified</strong>.'),
       h2('version', 'Version'),
-      p('This documentation covers <strong>getonekit 3.2.2</strong>. Pin the exact version you tested. Release notes are on the <a href="/changelog">Changelog</a> page.'),
+      p('This documentation covers <strong>getonekit 3.2.3</strong>. Pin the exact version you tested. Release notes are on the <a href="/changelog">Changelog</a> page.'),
     ],
   },
   {
@@ -1667,10 +1667,10 @@ const feature = await config.get<{ enabled: boolean }>('feature');`),
     path: '/api',
     title: 'API Reference',
     section: 'Reference',
-    description: 'Overview of the 27 public entrypoints and 950 documented exports of getonekit 3.2.2.',
+    description: 'Overview of the 27 public entrypoints and 950 documented exports of getonekit 3.2.3.',
     keywords: 'api reference entrypoints exports subpaths getonekit core reactive router query forms ssr',
     blocks: [
-      p('OneKit 3.2.2 exposes <strong>27 public entrypoints</strong> — the root plus 26 feature subpaths — with <strong>950 documented exports</strong> (the <code>exports</code> map also carries <code>./cli/create</code> and <code>./package.json</code>). The full generated reference lives in the repository at <code>docs/API_REFERENCE.md</code> and is regenerated from the built declarations with <code>npm run docs:api</code>; a docs-verify gate checks that documentation code samples only import names that exist.'),
+      p('OneKit 3.2.3 exposes <strong>27 public entrypoints</strong> — the root plus 26 feature subpaths — with <strong>950 documented exports</strong> (the <code>exports</code> map also carries <code>./cli/create</code> and <code>./package.json</code>). The full generated reference lives in the repository at <code>docs/API_REFERENCE.md</code> and is regenerated from the built declarations with <code>npm run docs:api</code>; a docs-verify gate checks that documentation code samples only import names that exist.'),
       h2('entrypoints', 'Entrypoints'),
       table(['Entrypoint', 'Exports', 'What it is for'], [
         ['<code>getonekit</code>', '528', 'Everything: the normal application import.'],
@@ -1770,11 +1770,11 @@ console.log(VERSION); // '3.2.2'`),
     path: '/changelog',
     title: 'Changelog — 3.2.2',
     section: 'Reference',
-    description: 'What shipped in getonekit 3.2.2 and 3.2.1: the all-in-one backend foundation, hardening, and the new package name.',
+    description: 'What shipped in getonekit 3.2.3 and 3.2.1: the all-in-one backend foundation, hardening, and the new package name.',
     keywords: 'changelog release 3.2.2 3.2.1 notes version history getonekit create-onekit integrations',
     blocks: [
-      h2('release-3-2-1', 'getonekit 3.2.2 / 3.2.1'),
-      code('bash', `npm i getonekit@3.2.2
+      h2('release-3-2-1', 'getonekit 3.2.3 / 3.2.1'),
+      code('bash', `npm i getonekit@3.2.3
 npx @zepalang/create-onekit my-app`),
       p('Version 3.2.2 is the current publish (Rollup and TypeScript became optional peers, so a clean install is 2 packages / ~12 MB); 3.2.1 continued the V3 production-hardening line under the new package name <code>getonekit</code> (the GitHub repository stays <code>hidecard/onekit-js</code>). The creator is <code>@zepalang/create-onekit@1.0.10</code>, and the official integrations publish as <code>@zepalang/onekit-redis</code>, <code>@zepalang/onekit-deno-kv</code> and <code>@zepalang/onekit-vercel-global-config</code> (all 0.1.0). Node floor is split: library/CLI <code>&gt;=20.19</code>; generated Vite 7 starters <code>^20.19.0 || &gt;=22.12.0</code>.'),
       h2('highlights', 'Highlights'),

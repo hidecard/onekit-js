@@ -321,7 +321,7 @@ export const MM_B: Record<string, MmPageLike> = {
   },
   '/api': {
     title: 'API Reference (API ကိုးကားရန်)',
-    description: 'getonekit 3.2.2 ၏ public entrypoint 27 ခုနှင့် မှတ်တမ်းတင်ထားသော export 950 ခု၏ ခြုံငုံသုံးသပ်ချက်။',
+    description: 'getonekit 3.2.3 ၏ public entrypoint 27 ခုနှင့် မှတ်တမ်းတင်ထားသော export 950 ခု၏ ခြုံငုံသုံးသပ်ချက်။',
     keywords: 'api reference entrypoints exports subpaths getonekit core reactive router query forms ssr ကိုးကား',
     blocks: [
       'OneKit 3.2.2 သည် <strong>public entrypoint 27 ခု</strong> — root နှင့် feature subpath 26 ခု — ကို <strong>မှတ်တမ်းတင်ထားသော export 950 ခု</strong> နှင့်အတူ ထုတ်ပေးထားသည် (<code>exports</code> map တွင် <code>./cli/create</code> နှင့် <code>./package.json</code> တို့လည်း ပါဝင်သည်)။ ထုတ်ပေးထားသော reference အပြည့်အစုံသည် repository ရှိ <code>docs/API_REFERENCE.md</code> တွင် ရှိပြီး built declaration များမှ <code>npm run docs:api</code> ဖြင့် ပြန်ထုတ်ပေးသည် — docs-verify gate တစ်ခုသည် documentation code sample များသည် ရှိနေသော အမည်များကိုသာ import လုပ်ကြောင်း စစ်ဆေးပေးသည်။',
@@ -426,10 +426,10 @@ export const MM_B: Record<string, MmPageLike> = {
   },
   '/changelog': {
     title: 'Changelog — 3.2.2 (ပြောင်းလဲမှုမှတ်တမ်း)',
-    description: 'getonekit 3.2.2 နှင့် 3.2.1 တွင် ပါဝင်လာသည်များ — all-in-one backend အခြေခံ၊ hardening နှင့် package အမည်အသစ်။',
+    description: 'getonekit 3.2.3 နှင့် 3.2.1 တွင် ပါဝင်လာသည်များ — all-in-one backend အခြေခံ၊ hardening နှင့် package အမည်အသစ်။',
     keywords: 'changelog release 3.2.2 3.2.1 notes version history getonekit create-onekit integrations ပြောင်းလဲမှု',
     blocks: [
-      'getonekit 3.2.2 / 3.2.1',
+      'getonekit 3.2.3 / 3.2.1',
       'Version 3.2.2 သည် လက်ရှိ ထုတ်ဝေမှု ဖြစ်သည် (Rollup နှင့် TypeScript တို့သည် optional peer များ ဖြစ်လာသောကြောင့် သန့်ရှင်းသော install သည် package 2 ခု / ~12 MB ဖြစ်သည်)၊ 3.2.1 သည် V3 production-hardening လိုင်းကို package အမည်အသစ် <code>getonekit</code> အောက်တွင် ဆက်လက်လုပ်ဆောင်ခဲ့သည် (GitHub repository သည် <code>hidecard/onekit-js</code> အဖြစ် ကျန်ရှိသည်)။ Creator သည် <code>@zepalang/create-onekit@1.0.10</code> ဖြစ်ပြီး တရားဝင် integration များသည် <code>@zepalang/onekit-redis</code>၊ <code>@zepalang/onekit-deno-kv</code> နှင့် <code>@zepalang/onekit-vercel-global-config</code> (အားလုံး 0.1.0) အဖြစ် ထုတ်ဝေထားသည်။ Node floor ကို ခွဲထားသည် — library/CLI <code>&gt;=20.19</code> — ထုတ်ပေးထားသော Vite 7 starter များ <code>^20.19.0 || &gt;=22.12.0</code>။',
       'အဓိကအချက်များ',
       [
