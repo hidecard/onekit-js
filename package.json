@@ -1,5 +1,5 @@
 {
-  "name": "onekitjs",
+  "name": "getonekit",
   "version": "3.2.1",
   "description": "A compact reactive JavaScript framework with components, stores, SSR, JSX, templates, and a practical CLI.",
   "type": "module",

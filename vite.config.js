@@ -4,7 +4,7 @@ import { resolve } from 'path';
 export default defineConfig({
   resolve: {
     alias: {
-      'onekitjs': resolve(__dirname, './dist/onekit.esm.js')
+      'getonekit': resolve(__dirname, './dist/onekit.esm.js')
     }
   }
 });

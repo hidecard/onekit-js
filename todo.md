@@ -1,6 +1,6 @@
 # OneKit JS V3 — Current Release Status
 
-> **Current local release candidate:** `onekitjs@3.2.1` (renamed from `onekit-js` for this publish, 2027-01-02) and `create-onekit@1.0.10`.
+> **Current local release candidate:** `getonekit@3.2.1` (renamed from `onekit-js` for this publish, 2027-01-02) and `create-onekit@1.0.10`.
 >
 > **Branch:** `main` is canonical and the GitHub default branch since 2026-12-17 (V3 merged into main, workflow triggers cover `main` + `V3`, CI green on main; V3/V2 branches kept). The next release tags are `v3.2.1` and `create-onekit-v1.0.10` (`v3.2.0` GitHub release exists but its npm publish failed E404 trusted-publishing; 3.2.0 never reached npm).
 >
@@ -703,7 +703,7 @@
 - [x] Add isolated package TypeScript builds, optional vendor peer dependency policy, package READMEs, focused contract tests, and official integrations documentation.
 - [x] Register workspace/package build metadata and update README, API stability, and production-readiness documentation.
 - [ ] Publish the packages to npm and add platform-native Workers/Deno/Vercel environment typings only after provider-version and deployment acceptance tests are available.
-  - [ ] 2026-12-17: Smith approved publish, 3.2.0 npm publish failed E404 trusted-publishing, Smith chose 3.2.1 (onekitjs@3.2.1 after the 2027-01-02 rename decision + create-onekit@1.0.10 + @zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0, tag order in `docs/PUBLISH_DRY_RUN.md` Phase 4). Not published yet; platform typings remain separate.
+  - [ ] 2026-12-17: Smith approved publish, 3.2.0 npm publish failed E404 trusted-publishing, Smith chose 3.2.1 (getonekit@3.2.1 after the 2027-01-02 rename decision + create-onekit@1.0.10 + @zepalang/onekit-redis|deno-kv|vercel-global-config@0.1.0, tag order in `docs/PUBLISH_DRY_RUN.md` Phase 4). Not published yet; platform typings remain separate.
   - [ ] 2026-12-17: 3.2.1 publish also failed E404 after trusted publisher configured — cause: workflows lacked npm >=11.5.1 upgrade (Node 22 bundled npm 10.x, no OIDC exchange). Fix: `npm install -g 'npm@^11.5.1'` step added to all 3 publish workflows; re-publish after it lands on main.
 - [x] Add provider outage, retry/timeout, connection lifecycle, lease expiry, eviction, CDN header, authenticated revalidation webhook, observability exporter, and deployment-manifest acceptance suites.
   - [x] 2026-12-17: `tests/provider-acceptance.test.ts` (29 tests, fakes only) pins outage/retry-timeout-absence/lifecycle/lease-expiry/eviction/observability contracts; CDN headers, webhook auth, exporter, manifest and queue have no framework API and are acceptance-tested as app-owned wiring in `examples/production-adapters/`. Three outage bugs reproduced and fixed (lease-release masking regeneration, throwing scheduler breaking stale serve, throwing `waitUntil` breaking edge scheduling).

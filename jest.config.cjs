@@ -26,6 +26,6 @@ module.exports = {
   moduleFileExtensions: ['ts', 'js'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
-    '^onekitjs/isr$': '<rootDir>/src/modules/isr.ts',
+    '^getonekit/isr$': '<rootDir>/src/modules/isr.ts',
   },
 };
