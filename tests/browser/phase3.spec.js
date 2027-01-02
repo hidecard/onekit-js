@@ -45,7 +45,7 @@ test.describe('OneKit Phase 3 real-browser contracts', () => {
     expect(backAtC.historyLength).toBe(started.historyLength + 2);
   });
 
-  test('guard-cancelled Back restores the committed URL without trapping Forward', async ({ page }) => {
+  test('guard-cancelled Back rolls history back without trapping Forward', async ({ page }) => {
     await page.goto('/tests/browser/phase3-fixture.html');
 
     await page.evaluate(() => window.OneKitPhase3.startRouter());
@@ -59,8 +59,9 @@ test.describe('OneKit Phase 3 real-browser contracts', () => {
     await page.evaluate(() => window.OneKitPhase3.setBlockA(true));
 
     // Real Back lands on /phase3/a; its guard cancels, so the router must
-    // restore the committed /phase3/b URL in place (replaceState): same
-    // history length, same view, router state untouched.
+    // roll history forward to the committed /phase3/b entry: same history
+    // length, same view, router state untouched, and the /phase3/a entry
+    // itself is not overwritten.
     await page.goBack();
     await expect.poll(async () => page.evaluate(() => window.OneKitPhase3.routerSnapshot()))
       .toMatchObject({ currentPath: '/phase3/b', urlPath: '/phase3/b', view: 'b' });
@@ -68,8 +69,12 @@ test.describe('OneKit Phase 3 real-browser contracts', () => {
     expect(restored.historyLength).toBe(before.historyLength);
     expect(restored.commits).toEqual(before.commits);
 
-    // Forward entries survive the restore: b again, then c.
+    // The stack is intact: once unblocked, Back reaches the original
+    // /phase3/a entry, and Forward walks b then c again.
     await page.evaluate(() => window.OneKitPhase3.setBlockA(false));
+    await page.goBack();
+    await expect.poll(async () => page.evaluate(() => window.OneKitPhase3.routerSnapshot()))
+      .toMatchObject({ currentPath: '/phase3/a', urlPath: '/phase3/a', view: 'a' });
     await page.goForward();
     await expect.poll(async () => page.evaluate(() => window.OneKitPhase3.routerSnapshot()))
       .toMatchObject({ currentPath: '/phase3/b', urlPath: '/phase3/b', view: 'b' });
