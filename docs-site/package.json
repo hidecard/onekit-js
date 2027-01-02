@@ -1,1 +1,25 @@
-{"dependencies":{"getonekit":"3.2.1"},"description":"Official OneKit JS documentation website — built with OneKit itself (getonekit) + Tailwind CSS. No React/Vue.","devDependencies":{"@tailwindcss/vite":"^4.1.0","tailwindcss":"^4.1.0","typescript":"^5.9.3","vite":"^7.2.6"},"engines":{"node":">=20.19"},"name":"onekit-docs-site","private":true,"scripts":{"build":"tsc --noEmit && vite build","dev":"vite","preview":"vite preview","type-check":"tsc --noEmit"},"type":"module","version":"3.2.1"}
+{
+  "dependencies": {
+    "getonekit": "3.2.1"
+  },
+  "description": "Official OneKit JS documentation website — built with OneKit itself (getonekit) as .okjs single-file components + Tailwind CSS. No React/Vue.",
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.6"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "name": "onekit-docs-site",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "type-check": "tsc --noEmit"
+  },
+  "type": "module",
+  "version": "3.2.1"
+}
