@@ -1,41 +1,39 @@
 {
-  "name": "onekit-okjs",
-  "displayName": "OneKit OKJS",
-  "description": "Syntax highlighting, language configuration, and snippets for OneKit .okjs single-file components.",
-  "version": "0.1.0",
-  "publisher": "ArkarYan",
-  "license": "MIT",
-  "icon": "icon.png",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/hidecard/onekit-js.git",
-    "directory": "extensions/vscode-okjs"
+  "bugs": {
+    "url": "https://github.com/hidecard/onekit-js/issues"
   },
-  "engines": {
-    "vscode": ">=1.85.0"
-  },
-  "categories": ["Programming Languages", "Snippets"],
-  "keywords": ["onekit", "okjs", "reactive", "component", "vite"],
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
   "contributes": {
-    "languages": [
-      {
-        "id": "okjs",
-        "aliases": ["OneKit OKJS", "okjs"],
-        "extensions": [".okjs"],
-        "configuration": "./language-configuration.json"
-      }
-    ],
     "grammars": [
       {
-        "language": "okjs",
-        "scopeName": "source.okjs",
-        "path": "./syntaxes/okjs.tmLanguage.json",
         "embeddedLanguages": {
-          "meta.embedded.block.typescript": "typescript",
-          "meta.embedded.block.javascript": "javascript",
           "meta.embedded.block.css": "css",
-          "meta.embedded.block.html": "html"
-        }
+          "meta.embedded.block.html": "html",
+          "meta.embedded.block.javascript": "javascript",
+          "meta.embedded.block.typescript": "typescript",
+          "meta.embedded.directive.okjs": "typescript",
+          "meta.embedded.expression.okjs": "typescript"
+        },
+        "language": "okjs",
+        "path": "./syntaxes/okjs.tmLanguage.json",
+        "scopeName": "source.okjs"
+      }
+    ],
+    "languages": [
+      {
+        "aliases": [
+          "OneKit OKJS",
+          "okjs"
+        ],
+        "configuration": "./language-configuration.json",
+        "extensions": [
+          ".okjs"
+        ],
+        "firstLine": "^\\s*<(script|template|style)\\b",
+        "id": "okjs"
       }
     ],
     "snippets": [
@@ -45,20 +43,41 @@
       }
     ]
   },
-  "scripts": {
-    "package": "vsce package --no-dependencies"
-  },
-  "files": [
-    "package.json",
-    "README.md",
-    "LICENSE",
-    "icon.png",
-    "language-configuration.json",
-    "syntaxes/okjs.tmLanguage.json",
-    "snippets/okjs.json",
-    "examples/*.okjs"
-  ],
+  "description": "Syntax highlighting, language configuration, and snippets for OneKit .okjs single-file components (script, template, style).",
   "devDependencies": {
     "@vscode/vsce": "^3.6.0"
-  }
+  },
+  "displayName": "OneKit OKJS (.okjs)",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "galleryBanner": {
+    "color": "#5757d5",
+    "theme": "dark"
+  },
+  "homepage": "https://github.com/hidecard/onekit-js",
+  "icon": "icon.png",
+  "keywords": [
+    "onekit",
+    "okjs",
+    "single-file component",
+    "sfc",
+    "reactive",
+    "vite",
+    "template",
+    "myanmar"
+  ],
+  "license": "MIT",
+  "name": "onekit-okjs",
+  "publisher": "ArkarYan",
+  "repository": {
+    "directory": "vscode-onekit",
+    "type": "git",
+    "url": "https://github.com/hidecard/onekit-js.git"
+  },
+  "scripts": {
+    "package": "vsce package --no-dependencies",
+    "vscode:prepublish": "node -e \"for (const f of ['package.json','language-configuration.json','syntaxes/okjs.tmLanguage.json','snippets/okjs.json']) JSON.parse(require('fs').readFileSync(f,'utf8')); console.log('JSON OK')\""
+  },
+  "version": "0.1.0"
 }
