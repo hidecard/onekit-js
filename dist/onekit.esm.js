@@ -5016,6 +5016,19 @@ class Router {
     pendingBrowserRestore = false;
     /** Last committed fullPath (base-removed), for restoring the URL. */
     committedBrowserPath;
+    /**
+     * Position tag of the committed history entry. Every entry the router
+     * commits is tagged in history.state with a monotonically increasing
+     * index, so a browser traversal's delta from the committed entry is
+     * known and a cancelled traversal can roll back with history.go(-delta),
+     * leaving the stack (and a later retry of Back/Forward) intact instead
+     * of overwriting the target entry via replaceState.
+     */
+    browserHistoryIndex;
+    /** Traversal delta awaiting commit; undefined when the entry is untagged. */
+    pendingBrowserDelta;
+    /** A rollback traversal is in flight; its popstate/hashchange is ours. */
+    suppressBrowserNavigation = false;
     activePrefetches = new Set();
     options;
     browserNavigationHandler = () => { void this.handleBrowserNavigation(); };
@@ -5106,6 +5119,7 @@ class Router {
         for (const prefetch of this.activePrefetches)
             prefetch.abort();
         this.activePrefetches.clear();
+        this.suppressBrowserNavigation = false;
         this.started = false;
         this.startPromise = undefined;
     }
@@ -5204,7 +5218,21 @@ class Router {
      * with a boundary they commit its fallback and never reach here.
      */
     async handleBrowserNavigation() {
+        if (this.suppressBrowserNavigation) {
+            this.suppressBrowserNavigation = false;
+            const committed = this.current?.fullPath ?? this.committedBrowserPath;
+            // Our own rollback landing back on the committed entry: not a new
+            // navigation, and guards must not run again for it. If it landed
+            // anywhere else (the stack changed under us), process it normally.
+            if (committed !== undefined && this.readBrowserPath() === committed)
+                return;
+        }
         this.pendingBrowserRestore = true;
+        const targetIndex = this.readHistoryIndex();
+        const delta = targetIndex !== undefined && this.browserHistoryIndex !== undefined
+            ? targetIndex - this.browserHistoryIndex
+            : undefined;
+        this.pendingBrowserDelta = delta === 0 ? undefined : delta;
         try {
             await this.resolveInternal(this.readBrowserPath(), false, 0, undefined, true);
         }
@@ -5291,9 +5319,13 @@ class Router {
     }
     /**
      * Restore the committed URL after a browser-initiated navigation failed
-     * to commit, via replaceState so no extra history entry is created (and
-     * no hashchange/popstate fires). Only the latest navigation may restore:
-     * a superseded one leaves the URL to its successor.
+     * to commit. When the traversal delta is known (both entries tagged),
+     * roll back with history.go(-delta): no extra entry, the target entry
+     * survives for a later retry, and the rollback's own popstate/hashchange
+     * is suppressed. For untagged entries (created outside the router) the
+     * delta is unknowable, so fall back to replaceState in place. Only the
+     * latest navigation may restore: a superseded one leaves the URL to its
+     * successor.
      */
     restoreCommittedUrlIfNeeded(navigationToken) {
         if (!this.pendingBrowserRestore)
@@ -5301,19 +5333,51 @@ class Router {
         if (navigationToken !== this.navigationToken)
             return;
         this.pendingBrowserRestore = false;
+        const delta = this.pendingBrowserDelta;
+        this.pendingBrowserDelta = undefined;
         if (typeof window === 'undefined' || this.options.mode === 'memory')
             return;
         const target = this.current?.fullPath ?? this.committedBrowserPath;
-        if (!target || this.readBrowserPath() === target)
+        if (!target)
+            return;
+        if (delta) {
+            this.suppressBrowserNavigation = true;
+            try {
+                window.history.go(-delta);
+                return;
+            }
+            catch {
+                this.suppressBrowserNavigation = false;
+                // Fall through to the in-place restore below.
+            }
+        }
+        if (this.readBrowserPath() === target)
             return;
         const applied = this.applyBase(target);
         try {
-            window.history.replaceState({}, '', this.options.mode === 'hash' ? `#${applied}` : applied);
+            window.history.replaceState(this.historyStateWithIndex(this.browserHistoryIndex ?? this.readHistoryIndex() ?? 0, true), '', this.options.mode === 'hash' ? `#${applied}` : applied);
         }
         catch {
             // A URL the browser refuses to replace must not mask the original
             // navigation outcome.
         }
+    }
+    /** Router position tag of the current history entry, if it has one. */
+    readHistoryIndex() {
+        if (typeof window === 'undefined')
+            return undefined;
+        const state = window.history.state;
+        const index = state?.__onekitRouterIndex;
+        return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? index : undefined;
+    }
+    historyStateWithIndex(index, preserveExisting = false) {
+        const existing = preserveExisting && typeof window !== 'undefined'
+            ? window.history.state
+            : null;
+        const base = existing && typeof existing === 'object' && !Array.isArray(existing)
+            ? existing
+            : {};
+        return { ...base, __onekitRouterIndex: index };
     }
     async resolveInternalInner(input, push, redirectDepth, memoryTargetIndex, browserInitiated, navigationToken, controller) {
         const isCurrentNavigation = () => navigationToken === this.navigationToken && !controller.signal.aborted;
@@ -5641,16 +5705,31 @@ class Router {
      */
     commit(location, push = false) {
         this.pendingBrowserRestore = false;
+        this.pendingBrowserDelta = undefined;
         this.committedBrowserPath = location.fullPath;
         if (typeof window === 'undefined' || this.options.mode === 'memory')
             return;
         const target = this.applyBase(location.fullPath);
         const url = this.options.mode === 'hash' ? `#${target}` : target;
         if (push) {
-            window.history.pushState({}, '', url);
+            // The new entry sits one past wherever the browser currently is
+            // (pushState truncates forward entries), which may differ from the
+            // committed index when a traversal was still pending.
+            const index = (this.readHistoryIndex() ?? this.browserHistoryIndex ?? -1) + 1;
+            this.browserHistoryIndex = index;
+            window.history.pushState(this.historyStateWithIndex(index), '', url);
+            return;
         }
-        else if (this.readBrowserPath() !== location.fullPath) {
-            window.history.replaceState({}, '', url);
+        const index = this.readHistoryIndex() ?? this.browserHistoryIndex ?? 0;
+        this.browserHistoryIndex = index;
+        if (this.readBrowserPath() !== location.fullPath) {
+            window.history.replaceState(this.historyStateWithIndex(index), '', url);
+        }
+        else if (this.readHistoryIndex() !== index) {
+            // Tag the entry in place (initial entry, or one created outside the
+            // router) so a later traversal from it has a known delta. Existing
+            // application state on the entry is preserved.
+            window.history.replaceState(this.historyStateWithIndex(index, true), '', url);
         }
     }
 }
@@ -6883,6 +6962,21 @@ function createIndexedDBQueryStorage(options = {}) {
         },
     };
 }
+function validateGcTime(gcTime) {
+    if (gcTime === undefined || gcTime === Infinity)
+        return;
+    if (typeof gcTime !== 'number' || Number.isNaN(gcTime) || gcTime < 0) {
+        throw new TypeError('gcTime must be a non-negative number of milliseconds or Infinity');
+    }
+}
+function validateMaxEntries(maxEntries) {
+    if (maxEntries === undefined || maxEntries === Infinity)
+        return;
+    if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+        throw new TypeError('maxEntries must be a positive integer or Infinity');
+    }
+}
+const DEFAULT_MUTATION_QUEUE = Symbol('onekit-default-mutation-queue');
 function isPlainRecord$2(value) {
     if (value === null || typeof value !== 'object' || Array.isArray(value))
         return false;
@@ -7200,7 +7294,10 @@ class QueryClient {
     cleanupListeners = [];
     persistTimer;
     disposed = false;
+    mutationQueues = new Map();
     constructor(options = {}) {
+        validateGcTime(options.gcTime);
+        validateMaxEntries(options.maxEntries);
         this.options = options;
         this.restorePersisted();
         if (typeof window !== 'undefined') {
@@ -7230,38 +7327,117 @@ class QueryClient {
                 },
                 tags: new Set(options.tags ?? []),
                 listeners: new Set(),
+                gcTime: options.gcTime,
             };
             this.records.set(normalized, record);
+            this.touch(normalized, record);
+            // The just-created entry is exempt: a subscriber may not have attached
+            // yet, and evicting the entry an operation is about to use would lose it.
+            this.enforceMaxEntries(normalized);
         }
-        else if (options.tags) {
-            for (const tag of options.tags)
-                record.tags.add(tag);
+        else {
+            if (options.tags)
+                for (const tag of options.tags)
+                    record.tags.add(tag);
+            if (options.gcTime !== undefined)
+                record.gcTime = options.gcTime;
+            this.touch(normalized, record);
         }
         return record;
+    }
+    isInactive(record) {
+        return record.listeners.size === 0 && !record.promise;
+    }
+    clearGcTimer(record) {
+        if (record.gcTimer !== undefined) {
+            clearTimeout(record.gcTimer);
+            record.gcTimer = undefined;
+        }
+    }
+    scheduleGc(normalized, record) {
+        this.clearGcTimer(record);
+        if (this.disposed || !this.isInactive(record))
+            return;
+        const gcTime = record.gcTime ?? this.options.gcTime;
+        if (gcTime === undefined || gcTime === Infinity)
+            return;
+        const timer = setTimeout(() => {
+            record.gcTimer = undefined;
+            // Re-check at fire time: a subscriber or load may have claimed the
+            // entry without going through a path that clears the timer.
+            if (this.records.get(normalized) !== record || !this.isInactive(record))
+                return;
+            this.records.delete(normalized);
+            this.schedulePersist();
+        }, Math.min(gcTime, 2_147_483_647));
+        // Eviction bookkeeping must not keep a Node process alive on its own.
+        timer.unref?.();
+        record.gcTimer = timer;
+    }
+    /** Mark an entry most-recently-used and restart its inactivity timer. */
+    touch(normalized, record) {
+        if (this.records.get(normalized) === record) {
+            this.records.delete(normalized);
+            this.records.set(normalized, record);
+        }
+        this.scheduleGc(normalized, record);
+    }
+    enforceMaxEntries(except) {
+        const maxEntries = this.options.maxEntries;
+        if (maxEntries === undefined || maxEntries === Infinity)
+            return;
+        if (this.records.size <= maxEntries)
+            return;
+        let evicted = false;
+        // Map order is least- to most-recently-used (see touch()).
+        for (const [normalized, record] of Array.from(this.records.entries())) {
+            if (this.records.size <= maxEntries)
+                break;
+            if (normalized === except || !this.isInactive(record))
+                continue;
+            this.clearGcTimer(record);
+            this.records.delete(normalized);
+            evicted = true;
+        }
+        if (evicted)
+            this.schedulePersist();
     }
     getState(key) {
         // Reading state must not create a cache record (unbounded growth from
         // probing keys), and callers get a copy they cannot use to corrupt it.
-        const record = this.records.get(normalizeKey(key));
-        return record ? { ...record.state } : { status: 'idle', updatedAt: 0 };
+        const normalized = normalizeKey(key);
+        const record = this.records.get(normalized);
+        if (!record)
+            return { status: 'idle', updatedAt: 0 };
+        this.touch(normalized, record);
+        return { ...record.state };
     }
     subscribe(key, listener) {
         const normalized = normalizeKey(key);
         const record = this.record(key);
         record.listeners.add(listener);
+        this.clearGcTimer(record);
         return () => {
             record.listeners.delete(listener);
+            if (record.listeners.size !== 0 || this.records.get(normalized) !== record)
+                return;
             // Observer-created records with no data, loader, or listeners are
-            // garbage; settled cache entries are retained for reuse.
-            if (record.listeners.size === 0 && record.state.status === 'idle'
-                && !record.loader && !record.promise && this.records.get(normalized) === record) {
+            // garbage; settled cache entries are retained for reuse (subject to
+            // gcTime/maxEntries eviction from this point).
+            if (record.state.status === 'idle' && !record.loader && !record.promise) {
+                this.clearGcTimer(record);
                 this.records.delete(normalized);
+                return;
             }
+            this.touch(normalized, record);
+            this.enforceMaxEntries(normalized);
         };
     }
     async fetch(key, loader, options = {}) {
         if (options.signal?.aborted)
             throw abortReason$1(options.signal);
+        validateGcTime(options.gcTime);
+        const normalized = normalizeKey(key);
         const record = this.record(key, options);
         record.loader = loader;
         // The caller's signal belongs to this call only; remembering it would
@@ -7282,6 +7458,7 @@ class QueryClient {
             && Date.now() - record.state.updatedAt < freshness;
         if (isFresh)
             return record.state.data;
+        this.clearGcTimer(record);
         const controller = new AbortController();
         const generation = ++record.generation;
         const previousState = { ...record.state };
@@ -7400,6 +7577,15 @@ class QueryClient {
                 record.waiters = undefined;
                 record.previousState = undefined;
                 record.invalidatedDuringFlight = false;
+                // Settling makes the entry evictable: start its gcTime window and
+                // let maxEntries reclaim older inactive entries.
+                if (this.records.get(normalized) === record) {
+                    this.touch(normalized, record);
+                    // Exempt the just-settled entry: if subscribed entries hold the
+                    // cap, evicting the result the caller just received would be
+                    // surprising; the cap reasserts on the next operation.
+                    this.enforceMaxEntries(normalized);
+                }
             }
         });
         return joined;
@@ -7418,6 +7604,7 @@ class QueryClient {
         record.invalidatedDuringFlight = false;
         record.state = { status: 'success', data, updatedAt: Date.now() };
         this.notify(record);
+        this.enforceMaxEntries(normalizeKey(key));
         this.schedulePersist();
     }
     getData(key) {
@@ -7441,7 +7628,7 @@ class QueryClient {
         this.invalidate(key);
     }
     invalidateTag(tag) {
-        for (const record of this.records.values()) {
+        for (const record of Array.from(this.records.values())) {
             if (!record.tags.has(tag))
                 continue;
             if (record.promise)
@@ -7457,7 +7644,7 @@ class QueryClient {
     }
     async revalidateTag(tag) {
         const jobs = [];
-        for (const record of this.records.values()) {
+        for (const record of Array.from(this.records.values())) {
             if (!record.tags.has(tag) || !record.loader || record.promise)
                 continue;
             jobs.push(this.fetch(record.key, record.loader, record.options));
@@ -7492,9 +7679,53 @@ class QueryClient {
             }
             rejectPromise?.(controller ? abortReason$1(controller.signal) : new DOMException('The operation was aborted', 'AbortError'));
         }
+        for (const record of records) {
+            const normalized = normalizeKey(record.key);
+            if (this.records.get(normalized) === record)
+                this.touch(normalized, record);
+        }
+        this.enforceMaxEntries();
     }
-    async mutate(variables, options) {
-        // A pre-aborted mutation never starts: no hooks, no optimistic write.
+    mutate(variables, options) {
+        // A pre-aborted mutation never starts or queues: no hooks, no
+        // optimistic write, and it does not hold a queue slot.
+        if (options.signal?.aborted)
+            return Promise.reject(abortReason$1(options.signal));
+        const queue = options.queue ?? (this.options.mutationQueue ? true : false);
+        if (queue === false)
+            return this.runMutation(variables, options);
+        if (typeof queue === 'string' && queue.length === 0) {
+            return Promise.reject(new TypeError('mutation queue scope must be a non-empty string'));
+        }
+        const queueKey = queue === true ? DEFAULT_MUTATION_QUEUE : queue;
+        const previous = this.mutationQueues.get(queueKey) ?? Promise.resolve();
+        let started = false;
+        const result = previous.then(() => {
+            started = true;
+            // Aborted while queued: runMutation's pre-check rejects before any
+            // hook or optimistic write, and the queue moves on.
+            return this.runMutation(variables, options);
+        });
+        const tail = result.then(() => undefined, () => undefined);
+        this.mutationQueues.set(queueKey, tail);
+        void tail.then(() => {
+            if (this.mutationQueues.get(queueKey) === tail)
+                this.mutationQueues.delete(queueKey);
+        });
+        const signal = options.signal;
+        if (!signal)
+            return result;
+        // Reject promptly when aborted while still queued. Once running, the
+        // mutation's own abort handling (rollback, onError, onSettled) decides
+        // when the caller settles, exactly as for unqueued mutations.
+        return new Promise((resolve, reject) => {
+            const abort = () => { if (!started)
+                reject(abortReason$1(signal)); };
+            signal.addEventListener('abort', abort, { once: true });
+            result.then(value => { signal.removeEventListener('abort', abort); resolve(value); }, error => { signal.removeEventListener('abort', abort); reject(error); });
+        });
+    }
+    async runMutation(variables, options) {
         if (options.signal?.aborted)
             throw abortReason$1(options.signal);
         const { controller, dispose } = createController(options.signal);
@@ -7618,18 +7849,24 @@ class QueryClient {
     }
     remove(key) {
         this.cancel(key);
-        this.records.delete(normalizeKey(key));
+        const normalized = normalizeKey(key);
+        const record = this.records.get(normalized);
+        if (record)
+            this.clearGcTimer(record);
+        this.records.delete(normalized);
         this.schedulePersist();
     }
     clear() {
         this.cancel();
+        for (const record of this.records.values())
+            this.clearGcTimer(record);
         this.records.clear();
         this.schedulePersist();
     }
     /** Re-fetch queries with remembered loaders after focus or reconnect. */
     async revalidate(reason = 'manual') {
         const jobs = [];
-        for (const record of this.records.values()) {
+        for (const record of Array.from(this.records.values())) {
             if (!record.loader || record.promise)
                 continue;
             jobs.push(this.fetchFromRecord(record, reason));
@@ -7639,6 +7876,8 @@ class QueryClient {
     /** Remove browser event listeners and flush the last pending persistence update. */
     dispose() {
         this.disposed = true;
+        for (const record of this.records.values())
+            this.clearGcTimer(record);
         for (const cleanup of this.cleanupListeners.splice(0))
             cleanup();
         if (this.persistTimer) {
@@ -7723,9 +7962,11 @@ class QueryClient {
                     if (typeof tag === 'string' && tag)
                         record.tags.add(tag);
             this.records.set(normalized, record);
+            this.touch(normalized, record);
             if (options.notify)
                 this.notify(record);
         }
+        this.enforceMaxEntries();
         this.schedulePersist();
     }
     async fetchFromRecord(record, _reason) {
