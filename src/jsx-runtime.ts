@@ -1,4 +1,4 @@
-// Automatic JSX runtime entry point (`jsxImportSource: "onekit-js"`).
+// Automatic JSX runtime entry point (`jsxImportSource: "@zepalang/onekit-js"`).
 // TypeScript looks for the `JSX` namespace exported from this module and
 // calls `jsx`/`jsxs` (or `jsxDEV` in development) with
 // `(type, props, key?)` — children arrive inside props.
