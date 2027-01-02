@@ -7,18 +7,36 @@
     "packages/*"
   ],
   "main": "dist/onekit.cjs",
-  "module": "dist/onekit.esm.js",
+  "module": "dist/esm/index.js",
   "browser": "dist/onekit.js",
   "types": "./dist/types/index.d.ts",
+  "sideEffects": [
+    "./dist/esm/core/index.js",
+    "./dist/esm/modules/animation.js",
+    "./dist/esm/modules/component.js",
+    "./dist/esm/modules/store.js",
+    "./dist/esm/modules/template.js",
+    "./dist/onekit.js",
+    "./dist/onekit.min.js",
+    "./dist/onekit.esm.js",
+    "./dist/onekit.esm.min.js",
+    "./dist/onekit.cjs",
+    "./dist/entries/*.cjs",
+    "./src/core/index.ts",
+    "./src/modules/animation.ts",
+    "./src/modules/component.ts",
+    "./src/modules/store.ts",
+    "./src/modules/template.ts"
+  ],
   "bin": {
     "onekit": "bin/onekit.js"
   },
   "exports": {
     ".": {
-      "browser": "./dist/onekit.esm.js",
+      "browser": "./dist/esm/index.js",
       "import": {
         "types": "./dist/types/index.d.ts",
-        "default": "./dist/onekit.esm.js"
+        "default": "./dist/esm/index.js"
       },
       "require": {
         "types": "./dist/types/index.d.cts",

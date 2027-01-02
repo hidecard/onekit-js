@@ -1,5 +1,9 @@
 node_modules/
-dist/
+# dist/ artifacts are force-added; per-module ESM is a package entry
+# point (exports/module) and is committed normally.
+dist/*
+!dist/esm/
+!dist/esm/**
 dist-docs/
 coverage/
 benchmark-results/
@@ -15,3 +19,4 @@ benchmark-results/
 
 # Keep release artifacts only when explicitly force-added.
 !dist/.gitkeep
+
