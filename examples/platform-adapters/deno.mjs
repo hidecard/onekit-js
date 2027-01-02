@@ -1,7 +1,7 @@
 // Deno entrypoint (app-owned). Run: deno run --allow-net --allow-env deno.mjs
 // Env access stays app-owned: Deno.env.get('API_KEY').
-import { createServerApp } from 'onekitjs';
-import { createEdgeHandler } from 'onekitjs/edge';
+import { createServerApp } from 'getonekit';
+import { createEdgeHandler } from 'getonekit/edge';
 
 const app = createServerApp();
 app.get('/health', (ctx) => ctx.json({ ok: true, runtime: 'deno' }));
