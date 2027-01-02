@@ -3,6 +3,11 @@
 // component. Buttons and output are template syntax; the output
 // element is a div with pre-wrap because the template sanitizer
 // strips pre/code elements.
+//
+// Labels/messages follow the docs language: App.okjs persists the
+// choice in localStorage ('onekit-docs-lang') and remounts
+// playgrounds on a switch, so reading it in data()/methods is
+// enough. The JSON payload itself stays English.
 import { createQueryClient } from 'getonekit/query';
 
 const BTN =
@@ -10,23 +15,63 @@ const BTN =
 const BTN_PRIMARY = `${BTN} bg-brand-600 text-white hover:bg-brand-500`;
 const BTN_GHOST = `${BTN} border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800`;
 
+const STRINGS = {
+  en: {
+    fetchLabel: 'Fetch profile',
+    invalidateLabel: 'Invalidate cache',
+    loaderRunsLabel: 'loader runs',
+    initialOutput: 'No data yet — fetch once, then fetch again inside staleTime (10s).',
+    invalidatedOutput: 'Cache invalidated — the next fetch will run the loader again.',
+    resolved: (ms: number) =>
+      `// resolved in ${ms}ms ${ms < 50 ? '(cache hit)' : '(loader ran)'}`,
+    errorPrefix: 'Error',
+  },
+  mm: {
+    fetchLabel: 'Profile ရယူရန်',
+    invalidateLabel: 'Cache ကို ပယ်ဖျက်ရန်',
+    loaderRunsLabel: 'loader အလုပ်လုပ်သည့်အကြိမ်',
+    initialOutput: 'ဒေတာ မရှိသေးပါ — တစ်ကြိမ် ရယူပြီး staleTime (10s) အတွင်း ထပ်ရယူကြည့်ပါ။',
+    invalidatedOutput: 'Cache ပယ်ဖျက်ပြီး — နောက်တစ်ကြိမ် ရယူလျှင် loader ထပ်မံ အလုပ်လုပ်ပါမည်။',
+    resolved: (ms: number) =>
+      `// ${ms}ms အတွင်း ပြီးမြောက်သည် ${ms < 50 ? '(cache မှ ရသည်)' : '(loader အလုပ်လုပ်ခဲ့သည်)'}`,
+    errorPrefix: 'အမှား',
+  },
+};
+
+function strings() {
+  try {
+    return localStorage.getItem('onekit-docs-lang') === 'mm'
+      ? STRINGS.mm
+      : STRINGS.en;
+  } catch {
+    return STRINGS.en;
+  }
+}
+
 export default {
   name: 'QueryPlayground',
 
-  data: () => ({
-    runs: 0,
-    fetching: false,
-    output: 'No data yet — fetch once, then fetch again inside staleTime (10s).',
-    btnPrimary: BTN_PRIMARY,
-    btnGhost: BTN_GHOST,
-  }),
+  data: () => {
+    const t = strings();
+    return {
+      fetchLabel: t.fetchLabel,
+      invalidateLabel: t.invalidateLabel,
+      loaderRunsLabel: t.loaderRunsLabel,
+      runs: 0,
+      fetching: false,
+      output: t.initialOutput,
+      btnPrimary: BTN_PRIMARY,
+      btnGhost: BTN_GHOST,
+    };
+  },
 
   methods: {
     onInvalidate(this: any) {
       this._queries.invalidateQueries(['profile']);
-      this.state.output = 'Cache invalidated — the next fetch will run the loader again.';
+      this.state.output = strings().invalidatedOutput;
     },
     onFetch(this: any) {
+      const t = strings();
       this.state.fetching = true;
       const started = performance.now();
       void this._queries
@@ -34,10 +79,10 @@ export default {
         .then((data: { name: string; fetchedAt: string }) => {
           const ms = Math.max(0, Math.round(performance.now() - started));
           this.state.runs = this._loaderRuns;
-          this.state.output = `${JSON.stringify(data, null, 2)}\n// resolved in ${ms}ms ${ms < 50 ? '(cache hit)' : '(loader ran)'}`;
+          this.state.output = `${JSON.stringify(data, null, 2)}\n${t.resolved(ms)}`;
         })
         .catch((error: unknown) => {
-          this.state.output = `Error: ${error instanceof Error ? error.message : String(error)}`;
+          this.state.output = `${t.errorPrefix}: ${error instanceof Error ? error.message : String(error)}`;
         })
         .finally(() => {
           this.state.fetching = false;
@@ -64,9 +109,9 @@ export default {
 <template>
   <div>
     <div class="flex flex-wrap items-center gap-3">
-      <button type="button" ok-on.click="onFetch()" ok-bind.class="btnPrimary" ok-bind.disabled="fetching">Fetch profile</button>
-      <button type="button" ok-on.click="onInvalidate()" ok-bind.class="btnGhost">Invalidate cache</button>
-      <p class="text-sm text-slate-500 dark:text-slate-400">loader runs: <span class="font-mono font-semibold">{{runs}}</span></p>
+      <button type="button" ok-on.click="onFetch()" ok-bind.class="btnPrimary" ok-bind.disabled="fetching">{{fetchLabel}}</button>
+      <button type="button" ok-on.click="onInvalidate()" ok-bind.class="btnGhost">{{invalidateLabel}}</button>
+      <p class="text-sm text-slate-500 dark:text-slate-400">{{loaderRunsLabel}}: <span class="font-mono font-semibold">{{runs}}</span></p>
     </div>
     <div class="mt-4 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-100 p-3 font-mono text-[13px] text-slate-700 dark:bg-slate-900 dark:text-slate-200">{{output}}</div>
   </div>

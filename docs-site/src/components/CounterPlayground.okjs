@@ -2,12 +2,44 @@
 // Live counter specimen — reactive state + effect + watch, as a .okjs
 // single-file component. Mounted by App.okjs into the playground
 // placeholder on pages that include the counter block.
+//
+// Labels follow the docs language: App.okjs persists the choice in
+// localStorage ('onekit-docs-lang') and remounts playgrounds on a
+// switch, so reading it in data() is enough.
 import { effect, watch } from 'getonekit/reactive';
+
+const STRINGS = {
+  en: {
+    resetLabel: 'Reset',
+    effectRunsLabel: 'effect runs',
+    lastChangeLabel: 'last change',
+    decrementLabel: 'Decrement',
+    incrementLabel: 'Increment',
+  },
+  mm: {
+    resetLabel: 'ပြန်စရန်',
+    effectRunsLabel: 'effect အလုပ်လုပ်သည့်အကြိမ်',
+    lastChangeLabel: 'နောက်ဆုံးပြောင်းလဲမှု',
+    decrementLabel: 'လျှော့ရန်',
+    incrementLabel: 'တိုးရန်',
+  },
+};
+
+function strings() {
+  try {
+    return localStorage.getItem('onekit-docs-lang') === 'mm'
+      ? STRINGS.mm
+      : STRINGS.en;
+  } catch {
+    return STRINGS.en;
+  }
+}
 
 export default {
   name: 'CounterPlayground',
 
   data: () => ({
+    ...strings(),
     count: 0,
     runs: 0,
     last: '—',
@@ -52,11 +84,11 @@ export default {
 <template>
   <div class="flex flex-wrap items-center gap-4">
     <div class="flex items-center gap-2">
-      <button type="button" ok-on.click="decrement()" class="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800" aria-label="Decrement">−</button>
+      <button type="button" ok-on.click="decrement()" class="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800" ok-bind.aria-label="decrementLabel">−</button>
       <span class="min-w-16 text-center font-mono text-3xl font-bold text-slate-900 dark:text-white">{{count}}</span>
-      <button type="button" ok-on.click="increment()" class="inline-flex items-center justify-center rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" aria-label="Increment">+</button>
+      <button type="button" ok-on.click="increment()" class="inline-flex items-center justify-center rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" ok-bind.aria-label="incrementLabel">+</button>
     </div>
-    <button type="button" ok-on.click="reset()" class="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Reset</button>
-    <p class="text-sm text-slate-500 dark:text-slate-400">effect runs: <span class="font-mono font-semibold">{{runs}}</span> · last change: <span class="font-mono font-semibold">{{last}}</span></p>
+    <button type="button" ok-on.click="reset()" class="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">{{resetLabel}}</button>
+    <p class="text-sm text-slate-500 dark:text-slate-400">{{effectRunsLabel}}: <span class="font-mono font-semibold">{{runs}}</span> · {{lastChangeLabel}}: <span class="font-mono font-semibold">{{last}}</span></p>
   </div>
 </template>

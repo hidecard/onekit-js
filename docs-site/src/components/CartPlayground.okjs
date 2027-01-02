@@ -4,10 +4,44 @@
 // same ok-for limitation documented in TodoPlayground.okjs (directives
 // inside repeated items do not attach); quantity buttons delegate to
 // the container, and the totals are template interpolation.
+//
+// Labels/item names follow the docs language: App.okjs persists the
+// choice in localStorage ('onekit-docs-lang') and remounts
+// playgrounds on a switch, so reading it in data()/mounted() is
+// enough.
 import { computed, effect } from 'getonekit/reactive';
 
 const BTN_GHOST =
   'inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800';
+
+const STRINGS = {
+  en: {
+    itemNames: ['Keyboard', 'Mouse', 'USB-C cable'],
+    subtotalLabel: 'Subtotal (computed)',
+    taxLabel: 'Tax 5% (computed)',
+    totalLabel: 'Total (computed)',
+    decreaseAria: (name: string) => `Decrease ${name}`,
+    increaseAria: (name: string) => `Increase ${name}`,
+  },
+  mm: {
+    itemNames: ['ကီးဘုတ်', 'မောက်စ်', 'USB-C ကြိုး'],
+    subtotalLabel: 'စုစုပေါင်းခွဲ (computed)',
+    taxLabel: 'အခွန် 5% (computed)',
+    totalLabel: 'စုစုပေါင်း (computed)',
+    decreaseAria: (name: string) => `${name} အရေအတွက် လျှော့ရန်`,
+    increaseAria: (name: string) => `${name} အရေအတွက် တိုးရန်`,
+  },
+};
+
+function strings() {
+  try {
+    return localStorage.getItem('onekit-docs-lang') === 'mm'
+      ? STRINGS.mm
+      : STRINGS.en;
+  } catch {
+    return STRINGS.en;
+  }
+}
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -18,17 +52,23 @@ interface CartItem { name: string; price: number; quantity: number }
 export default {
   name: 'CartPlayground',
 
-  data: () => ({
-    items: [
-      { name: 'Keyboard', price: 49, quantity: 1 },
-      { name: 'Mouse', price: 25, quantity: 2 },
-      { name: 'USB-C cable', price: 9, quantity: 3 },
-    ] as CartItem[],
-    rowsHtml: '',
-    subtotalText: '',
-    taxText: '',
-    totalText: '',
-  }),
+  data: () => {
+    const t = strings();
+    return {
+      subtotalLabel: t.subtotalLabel,
+      taxLabel: t.taxLabel,
+      totalLabel: t.totalLabel,
+      items: [
+        { name: t.itemNames[0], price: 49, quantity: 1 },
+        { name: t.itemNames[1], price: 25, quantity: 2 },
+        { name: t.itemNames[2], price: 9, quantity: 3 },
+      ] as CartItem[],
+      rowsHtml: '',
+      subtotalText: '',
+      taxText: '',
+      totalText: '',
+    };
+  },
 
   methods: {
     onRowsClick(this: any, event: Event) {
@@ -43,6 +83,7 @@ export default {
   },
 
   mounted(this: any) {
+    const t = strings();
     const money = (n: number) => `$${n.toFixed(2)}`;
     const subtotal = computed(() =>
       (this.state.items as CartItem[]).reduce((sum, item) => sum + item.price * item.quantity, 0),
@@ -57,9 +98,9 @@ export default {
       <div class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
         <span class="flex-1 text-sm font-medium text-slate-800 dark:text-slate-100">${escapeHtml(item.name)}
           <span class="text-slate-400">· ${money(item.price)}</span></span>
-        <button type="button" data-dec="${index}" class="${BTN_GHOST} !px-2.5 !py-1" aria-label="Decrease ${escapeHtml(item.name)}">−</button>
+        <button type="button" data-dec="${index}" class="${BTN_GHOST} !px-2.5 !py-1" aria-label="${escapeHtml(t.decreaseAria(item.name))}">−</button>
         <span class="min-w-8 text-center font-mono text-sm font-semibold">${item.quantity}</span>
-        <button type="button" data-inc="${index}" class="${BTN_GHOST} !px-2.5 !py-1" aria-label="Increase ${escapeHtml(item.name)}">+</button>
+        <button type="button" data-inc="${index}" class="${BTN_GHOST} !px-2.5 !py-1" aria-label="${escapeHtml(t.increaseAria(item.name))}">+</button>
         <span class="min-w-16 text-right font-mono text-sm">${money(item.price * item.quantity)}</span>
       </div>`,
         )
@@ -80,9 +121,9 @@ export default {
   <div>
     <div ok-html="rowsHtml" ok-on.click="onRowsClick($event)" class="space-y-2"></div>
     <div class="mt-4 space-y-1 border-t border-slate-200 pt-3 text-sm dark:border-slate-800">
-      <div class="flex justify-between"><span class="text-slate-500">Subtotal (computed)</span><span class="font-mono font-semibold">{{subtotalText}}</span></div>
-      <div class="flex justify-between"><span class="text-slate-500">Tax 5% (computed)</span><span class="font-mono font-semibold">{{taxText}}</span></div>
-      <div class="flex justify-between text-base"><span class="font-semibold text-slate-900 dark:text-white">Total (computed)</span><span class="font-mono font-bold text-brand-600 dark:text-brand-300">{{totalText}}</span></div>
+      <div class="flex justify-between"><span class="text-slate-500">{{subtotalLabel}}</span><span class="font-mono font-semibold">{{subtotalText}}</span></div>
+      <div class="flex justify-between"><span class="text-slate-500">{{taxLabel}}</span><span class="font-mono font-semibold">{{taxText}}</span></div>
+      <div class="flex justify-between text-base"><span class="font-semibold text-slate-900 dark:text-white">{{totalLabel}}</span><span class="font-mono font-bold text-brand-600 dark:text-brand-300">{{totalText}}</span></div>
     </div>
   </div>
 </template>

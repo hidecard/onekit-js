@@ -11,6 +11,11 @@
 // delegation on the list container — the same markup and behavior as
 // the previous innerHTML version. The form above the list is plain
 // template syntax (ok-model + ok-on.submit.prevent).
+//
+// Labels/seeds follow the docs language: App.okjs persists the
+// choice in localStorage ('onekit-docs-lang') and remounts
+// playgrounds on a switch, so reading it in data()/mounted() is
+// enough.
 import { computed, effect } from 'getonekit/reactive';
 
 interface Todo { id: number; title: string; done: boolean }
@@ -21,6 +26,42 @@ const BTN_PRIMARY = `${BTN} bg-brand-600 text-white hover:bg-brand-500`;
 const INPUT =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
 
+const STRINGS = {
+  en: {
+    placeholder: 'Add a task…',
+    newTaskLabel: 'New task',
+    addLabel: 'Add',
+    removeLabel: 'Remove',
+    emptyLabel: 'Your list is clear.',
+    seeds: ['npm i getonekit', 'Read the Reactive State page', 'Ship something with OneKit'],
+    toggleAria: (title: string) => `Toggle ${title}`,
+    removeAria: (title: string) => `Remove ${title}`,
+    summary: (remaining: number, total: number) => `${remaining} remaining · ${total} total`,
+  },
+  mm: {
+    placeholder: 'လုပ်စရာ ထည့်ရန်…',
+    newTaskLabel: 'လုပ်စရာအသစ်',
+    addLabel: 'ထည့်ရန်',
+    removeLabel: 'ဖယ်ရှားရန်',
+    emptyLabel: 'သင့်စာရင်း ရှင်းနေပါသည်။',
+    seeds: ['npm i getonekit', 'Reactive State စာမျက်နှာကို ဖတ်ရန်', 'OneKit ဖြင့် တစ်ခုခု ထုတ်လုပ်ရန်'],
+    toggleAria: (title: string) => `${title} ကို အမှတ်အသားပြောင်းရန်`,
+    removeAria: (title: string) => `${title} ကို ဖယ်ရှားရန်`,
+    summary: (remaining: number, total: number) =>
+      `ကျန်ရှိသည် ${remaining} ခု · စုစုပေါင်း ${total} ခု`,
+  },
+};
+
+function strings() {
+  try {
+    return localStorage.getItem('onekit-docs-lang') === 'mm'
+      ? STRINGS.mm
+      : STRINGS.en;
+  } catch {
+    return STRINGS.en;
+  }
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
@@ -28,18 +69,24 @@ function escapeHtml(value: string): string {
 export default {
   name: 'TodoPlayground',
 
-  data: () => ({
-    items: [
-      { id: 1, title: 'npm i getonekit', done: true },
-      { id: 2, title: 'Read the Reactive State page', done: false },
-      { id: 3, title: 'Ship something with OneKit', done: false },
-    ] as Todo[],
-    draft: '',
-    listHtml: '',
-    summary: '',
-    btnPrimary: BTN_PRIMARY,
-    inputCls: INPUT,
-  }),
+  data: () => {
+    const t = strings();
+    return {
+      placeholder: t.placeholder,
+      newTaskLabel: t.newTaskLabel,
+      addLabel: t.addLabel,
+      items: t.seeds.map((title, index) => ({
+        id: index + 1,
+        title,
+        done: index === 0,
+      })) as Todo[],
+      draft: '',
+      listHtml: '',
+      summary: '',
+      btnPrimary: BTN_PRIMARY,
+      inputCls: INPUT,
+    };
+  },
 
   methods: {
     add(this: any) {
@@ -62,6 +109,7 @@ export default {
   },
 
   mounted(this: any) {
+    const t = strings();
     const remaining = computed(
       () => (this.state.items as Todo[]).filter((item) => !item.done).length,
     );
@@ -73,14 +121,14 @@ export default {
               (item) => `
         <li class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
           <input type="checkbox" data-toggle="${item.id}" ${item.done ? 'checked' : ''}
-            class="h-4 w-4 accent-brand-600" aria-label="Toggle ${escapeHtml(item.title)}" />
+            class="h-4 w-4 accent-brand-600" aria-label="${escapeHtml(t.toggleAria(item.title))}" />
           <span class="flex-1 text-sm ${item.done ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-slate-100'}">${escapeHtml(item.title)}</span>
-          <button type="button" data-remove="${item.id}" class="text-sm font-medium text-slate-400 hover:text-red-500" aria-label="Remove ${escapeHtml(item.title)}">Remove</button>
+          <button type="button" data-remove="${item.id}" class="text-sm font-medium text-slate-400 hover:text-red-500" aria-label="${escapeHtml(t.removeAria(item.title))}">${escapeHtml(t.removeLabel)}</button>
         </li>`,
             )
             .join('')
-        : '<li class="text-sm text-slate-500">Your list is clear.</li>';
-      this.state.summary = `${remaining.value} remaining · ${items.length} total`;
+        : `<li class="text-sm text-slate-500">${escapeHtml(t.emptyLabel)}</li>`;
+      this.state.summary = t.summary(remaining.value, items.length);
     });
   },
 
@@ -93,8 +141,8 @@ export default {
 <template>
   <div>
     <form ok-on.submit.prevent="add()" class="flex gap-2">
-      <input data-todo-input ok-model="draft" ok-bind.class="inputCls" type="text" placeholder="Add a task…" aria-label="New task" />
-      <button type="submit" ok-bind.class="btnPrimary">Add</button>
+      <input data-todo-input ok-model="draft" ok-bind.class="inputCls" type="text" ok-bind.placeholder="placeholder" ok-bind.aria-label="newTaskLabel" />
+      <button type="submit" ok-bind.class="btnPrimary">{{addLabel}}</button>
     </form>
     <ul ok-html="listHtml" ok-on.change="onListChange($event)" ok-on.click="onListClick($event)" class="mt-4 space-y-2"></ul>
     <p class="mt-4 text-sm text-slate-500 dark:text-slate-400">{{summary}}</p>
