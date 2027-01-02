@@ -15,7 +15,7 @@ import {
   hydrate,
   renderToString,
   setMeta,
-} from 'onekitjs';
+} from 'getonekit';
 
 function App(props) {
   return h('main', { id: 'app' },
