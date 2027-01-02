@@ -1,0 +1,68 @@
+<script lang="ts">
+// Protected CRUD screen. Rows come from the items store; every row's
+// ok-model / ok-on directives attach per row with the item in scope.
+import { state } from 'getonekit';
+import { auth, items } from '../stores/app';
+import { go } from '../app-router';
+
+export default {
+  name: 'ItemsPage',
+
+  setup: () => {
+    const draft = state({ title: '', editingId: 0 });
+
+    function submit() {
+      if (draft.editingId) items.update(draft.editingId, draft.title);
+      else items.add(draft.title);
+      draft.title = '';
+      draft.editingId = 0;
+    }
+    function edit(id: number, title: string) {
+      draft.editingId = id;
+      draft.title = title;
+    }
+    function cancelEdit() {
+      draft.editingId = 0;
+      draft.title = '';
+    }
+    function signOut() {
+      auth.logout();
+      go('/login');
+    }
+
+    return { auth, items, draft, submit, edit, cancelEdit, signOut };
+  },
+};
+</script>
+
+<template>
+  <main class="card wide">
+    <header class="row-between">
+      <div>
+        <p class="eyebrow">Protected route · /items</p>
+        <h1>Items</h1>
+        <p class="hint">Signed in as {{auth.$state.user}}</p>
+      </div>
+      <button type="button" class="ghost" ok-on.click="signOut()">Sign out</button>
+    </header>
+
+    <form class="row" ok-on.submit.prevent="submit()">
+      <input ok-model="draft.title" type="text" placeholder="Item title" aria-label="Item title" />
+      <button type="submit">{{draft.editingId ? 'Save' : 'Add'}}</button>
+      <button type="button" class="ghost" ok-if="draft.editingId" ok-on.click="cancelEdit()">Cancel</button>
+    </form>
+
+    <ul class="list">
+      <li ok-for="item in items.$state.list" ok-bind.key="item.id">
+        <input type="checkbox" ok-model="item.done" aria-label="Done" />
+        <span ok-bind.class="item.done ? 'done' : ''">{{item.title}}</span>
+        <button type="button" class="ghost" ok-on.click="edit(item.id, item.title)">Edit</button>
+        <button type="button" class="ghost danger" ok-on.click="items.remove(item.id)">Delete</button>
+      </li>
+      <li class="hint" ok-if="items.$state.list.length === 0">No items yet — add the first one above.</li>
+    </ul>
+
+    <p class="hint">{{items.remaining.value}} remaining · state lives in the
+      <code>items</code> store (<code>src/stores/app.ts</code>)</p>
+  </main>
+</template>
